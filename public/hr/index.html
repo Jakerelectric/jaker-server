@@ -3,48 +3,75 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>傑克電機 人資系統</title>
+<title>傑克電機｜員工入口</title>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2430;--mute:#6b7280;--line:#e3e6eb;--pri:#1f5fa8;--pri2:#e8f0fa;--ok:#1d7a46;--warn:#b26a00;--bad:#b42318;--r:10px}
-*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
-a{color:var(--pri)}button,input,select,textarea{font:inherit}
-header{position:sticky;top:0;z-index:5;background:#16365c;color:#fff;display:flex;align-items:center;gap:12px;padding:0 16px;height:52px}
-header b{font-size:16px;letter-spacing:1px;white-space:nowrap}header .who{margin-left:auto;font-size:13px;opacity:.9;white-space:nowrap}
-nav{display:flex;gap:2px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line);padding:0 8px;position:sticky;top:52px;z-index:4}
-nav a{padding:11px 12px;text-decoration:none;color:var(--ink);white-space:nowrap;border-bottom:3px solid transparent;position:relative}
-nav a.on{border-color:var(--pri);color:var(--pri);font-weight:600}
-.dot{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;text-align:center;padding:0 5px;margin-left:4px}
-main{max-width:1100px;margin:0 auto;padding:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
-.card h2{font-size:17px;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h2 .sp{flex:1}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2933;--sub:#616e7c;--mute:#616e7c;--line:#e4e7eb;--brand:#1f4e79;--pri:#1f4e79;--soft:#e8f0f8;--pri2:#e8f0f8;--lock:#f3f4f6;--warn:#b45309;--ok:#2f7d4f;--red:#b42318;--bad:#b42318;--r:10px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;line-height:1.6}
+a{color:var(--brand)}button,input,select,textarea{font:inherit}
+header{background:var(--brand);color:#fff;padding:14px 18px}
+header h1{margin:0;font-size:18px}header p{margin:2px 0 0;font-size:13px;opacity:.85}
+.wrap{max-width:980px;margin:0 auto;padding:14px}
+.bar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bar .lb{font-size:13px;color:var(--sub)}.bar .me{font-weight:600}
+.role{font-size:13px;background:var(--soft);color:var(--brand);padding:3px 10px;border-radius:99px}
+.bar .out{margin-left:auto;font-size:13px}
+.nav{display:flex;gap:0;margin-top:14px;border-bottom:2px solid var(--line);overflow-x:auto}
+.nav a{font-size:15px;font-weight:600;padding:8px 16px;color:var(--sub);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.nav a.on{color:var(--brand);border-bottom-color:var(--brand)}
+.dot{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;line-height:18px;text-align:center;padding:0 5px;margin-left:4px;font-weight:600}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 10px}
+.tab{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;cursor:pointer;font-size:14px;color:var(--ink)}
+.tab.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+main{display:block;margin-top:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.card h2 .sp{flex:1}
+.card h3{font-size:14px;margin:14px 0 6px;color:var(--brand)}
+.who{font-size:12px;color:var(--sub);font-weight:normal}
+.head{display:flex;gap:16px;align-items:center;margin-bottom:10px}
+.photo{width:84px;height:104px;border-radius:8px;background:var(--lock);border:1px dashed #c5ccd3;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--sub);flex:none;text-align:center;overflow:hidden}
+.photo img{width:100%;height:100%;object-fit:cover}
+.name{font-size:20px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 16px}
+.cols{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.f .k{font-size:12px;color:var(--sub)}.f .v{font-weight:500;white-space:pre-wrap}
+.purpose{background:var(--soft);border-left:4px solid var(--brand);padding:8px 12px;border-radius:0 8px 8px 0;margin-bottom:10px}
+.purpose .k{font-size:12px;color:var(--sub)}
+.locked{background:var(--lock);border-radius:8px;padding:16px;text-align:center;color:var(--sub);font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{color:var(--mute);font-weight:600;white-space:nowrap}
-.tw{overflow-x:auto}
-.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;cursor:pointer;color:var(--ink)}
-.btn.p{background:var(--pri);border-color:var(--pri);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.bad{color:var(--bad);border-color:#f0c7c3}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--sub);font-weight:500;white-space:nowrap}
+.tw{overflow-x:auto}.r{text-align:right}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 14px;cursor:pointer;color:var(--ink);text-decoration:none;display:inline-block}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.bad{color:var(--red);border-color:#f0c7c3}
 .btn.s{padding:3px 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
-label.f{display:block;margin-bottom:10px}label.f>span{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
-input[type=text],input[type=number],input[type=date],input[type=datetime-local],input[type=password],select,textarea{width:100%;padding:8px 10px;border:1px solid #cfd4db;border-radius:8px;background:#fff}
-textarea{min-height:80px;resize:vertical}
+label.f{display:block;margin-bottom:10px}label.f>span{display:block;font-size:12px;color:var(--sub);margin-bottom:3px}
+input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+textarea{min-height:72px;resize:vertical}
 .fg{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eef0f3;color:#374151;white-space:nowrap}
-.tag.ok{background:#e3f4ea;color:var(--ok)}.tag.warn{background:#fff3df;color:var(--warn)}.tag.bad{background:#fde8e6;color:var(--bad)}.tag.pri{background:var(--pri2);color:var(--pri)}
-.mute{color:var(--mute);font-size:13px}.big{font-size:26px;font-weight:700}
-.stat{display:flex;gap:18px;flex-wrap:wrap}.stat>div{min-width:90px}
-.empty{color:var(--mute);text-align:center;padding:18px}
-.ann{border-left:4px solid var(--line);padding:6px 0 6px 12px;margin-bottom:12px}.ann.pin{border-color:var(--pri)}.ann h3{margin:0;font-size:15px}.ann .body{white-space:pre-wrap;font-size:14px;margin-top:4px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2430;color:#fff;padding:10px 18px;border-radius:8px;z-index:50;max-width:90vw}
-.toast.err{background:var(--bad)}
+.tag{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--lock);color:var(--sub);white-space:nowrap}
+.tag.ok{background:#e6f4ea;color:var(--ok)}.tag.warn{background:#fff3df;color:var(--warn)}.tag.bad{background:#fde8e6;color:var(--red)}.tag.pri{background:var(--soft);color:var(--brand)}
+.mute,.note{color:var(--sub);font-size:13px}.big{font-size:24px;font-weight:700;color:var(--brand)}
+.warnline{color:var(--warn);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.stat{background:var(--soft);border-radius:8px;padding:10px;text-align:center}
+.stat .num{font-size:24px;font-weight:700;color:var(--brand)}.stat .lb{font-size:12px;color:var(--sub)}
+.stat.w{background:#fff3df}.stat.w .num{color:var(--warn)}
+.bar2{height:10px;background:var(--lock);border-radius:99px;overflow:hidden;display:flex;margin:10px 0 4px}.bar2 span{display:block;height:100%}
+.empty{color:var(--sub);font-size:14px;padding:10px 0}
+.ann{border-left:4px solid var(--brand);padding:8px 12px;margin-bottom:10px;background:#fafbfc;border-radius:0 8px 8px 0}
+.ann.top{border-left-color:var(--red)}.ann .t{font-weight:700}.ann .m{font-size:12px;color:var(--sub)}.ann .body{white-space:pre-wrap;margin-top:2px}
+.mon{font-weight:700;color:var(--brand);margin:12px 0 4px}
+.ev{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);align-items:flex-start}.ev .d{width:96px;flex:none;font-weight:600;font-size:14px}.ev .x{flex:1}
+input.q{margin-bottom:10px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2933;color:#fff;padding:10px 18px;border-radius:8px;z-index:50;max-width:90vw}.toast.err{background:var(--red)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;z-index:40;overflow:auto;padding:30px 12px}
-.modal>div{background:#fff;border-radius:var(--r);width:min(760px,100%);padding:18px}
-.modal h3{margin:0 0 12px}
+.modal>div{background:#fff;border-radius:10px;width:min(760px,100%);padding:18px}.modal h3{margin:0 0 12px}
 .login{max-width:360px;margin:12vh auto}
-.side{border:1px dashed #cfd4db;border-radius:8px;padding:10px;background:#fafbfc;margin:8px 0}
-.items td input{padding:5px 6px}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:12px}.cal div{min-height:44px;background:#fafbfc;border-radius:4px;padding:2px 4px}
-.cal .h{background:none;min-height:0;text-align:center;color:var(--mute)}.cal .off{background:#fde8e6}.cal .ev{background:var(--pri2)}.cal .td{outline:2px solid var(--pri)}
-@media (max-width:600px){main{padding:10px}.card{padding:12px}header b{font-size:15px}}
+.side{border:1px dashed #c5ccd3;border-radius:8px;padding:10px;background:#fafbfc;margin:8px 0}
+.items td input,.items td select{padding:5px 6px}
+@media (max-width:600px){.wrap{padding:10px}.card{padding:12px}.nav a{padding:8px 10px}.head{align-items:flex-start}.photo{width:64px;height:80px}}
 </style>
 </head>
 <body>
@@ -91,7 +118,7 @@ const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
 
 /* ---------------- 登入 ---------------- */
 function showLogin() {
-  $('#app').innerHTML = '<div class="login card"><h2>傑克電機 人資系統</h2><p class="mute">用行政服務入口的員工編號與密碼登入。</p>' +
+  $('#app').innerHTML = '<div class="login card"><h2>傑克電機｜員工入口</h2><p class="mute">用行政服務入口的員工編號與密碼登入。</p>' +
     '<form id="lf"><label class="f"><span>員工編號</span><input type="text" name="empId" autocomplete="username" required></label>' +
     '<label class="f"><span>密碼</span><input type="password" name="pin" autocomplete="current-password" required></label><button class="btn p" style="width:100%">登入</button></form></div>';
   $('#lf').onsubmit = async e => {
@@ -105,13 +132,14 @@ function showLogin() {
 
 /* ---------------- 版面 ---------------- */
 const PAGES = [
-  ['home', '公佈欄'], ['me', '我的資料'], ['leave', '請假'], ['trip', '出差'], ['approve', '簽核'], ['people', '人員'], ['admin', '系統設定']
+  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['trip', '🚗 出差'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
 ];
 async function boot() {
   if (!TOKEN) return showLogin();
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
-  $('#app').innerHTML = '<header><b>傑克電機 人資系統</b><span class="who">' + esc(ME.name) + '（' + esc(ME.id) + '）　<a href="#" id="lo" style="color:#cfe0f5">登出</a></span></header><nav id="nav"></nav><main id="main"></main>';
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・人員資料・請假・出差・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
+    (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
   $('#lo').onclick = e => { e.preventDefault(); setToken(''); showLogin(); };
   window.onhashchange = render; render();
 }
@@ -132,48 +160,54 @@ async function refreshMe() { try { ME = await api('me'); $('#nav').innerHTML = n
 
 /* ---------------- 公佈欄 ---------------- */
 const VIEWS = {};
+let HOME_TAB = 'ann'; try { HOME_TAB = localStorage.getItem('hr.homeTab') || 'ann'; } catch (e) {}
 VIEWS.home = async m => {
-  const b = await api('board');
-  const anns = b.anns.map(a => '<div class="ann' + (a.pinned ? ' pin' : '') + '"><h3>' + (a.pinned ? '📌 ' : '') + esc(a.title) + '</h3><div class="mute">' + esc(d10(a.publish_on)) + (a.publisher ? '　' + esc(a.publisher) : '') +
-    (a.file_id ? '　<a href="/hr/file/' + a.file_id + '" target="_blank">附件</a>' : '') + '</div><div class="body">' + esc(a.body || '') + '</div>' +
-    (a.need_ack ? (a.acked ? '<span class="tag ok">已確認</span>' : '<button class="btn s p" data-ack="' + a.id + '">我已閱讀</button>') : '') +
-    (b.canPublish ? ' <button class="btn s" data-edit="' + a.id + '">修改</button> <button class="btn s bad" data-rm="' + a.id + '">下架</button>' + (a.need_ack ? ' <button class="btn s" data-reads="' + a.id + '">閱讀狀況</button>' : '') : '') + '</div>').join('') || '<div class="empty">目前沒有公告</div>';
-  const away = b.week.away.map(a => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.unit) + '</td><td>' + esc(d16(a.start_at).slice(5)) + ' ～ ' + esc(d16(a.end_at).slice(5)) + '</td><td>' + esc(a.agent || '') + '</td></tr>').join('');
-  const docs = groupBy(b.docs, 'category');
-  const today = ME.today, yr = today.slice(0, 4);
-  m.innerHTML = '<div class="grid"><div><div class="card"><h2>公告<span class="sp"></span>' + (b.canPublish ? '<button class="btn s p" id="newAnn">發布公告</button>' : '') + '</h2>' + anns + '</div>' +
-    '<div class="card"><h2>本週休假（' + esc(b.week.from.slice(5)) + ' ～ ' + esc(b.week.to.slice(5)) + '）</h2>' + (away ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>代理人</th></tr>' + away + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div></div>' +
-    '<div><div class="card"><h2>年行事曆<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="impCal">匯入</button> <button class="btn s" id="newCal">新增</button>' : '') + '</h2><div class="row" style="margin-bottom:6px"><button class="btn s" id="pm">‹</button><b id="ml"></b><button class="btn s" id="nm">›</button></div><div id="cal"></div><div id="calList" style="margin-top:8px"></div></div>' +
-    '<div class="card"><h2>規章與表單<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newDoc">上傳</button>' : '') + '</h2>' +
-    (Object.keys(docs).map(k => '<div class="mute" style="margin-top:6px">' + esc(k) + '</div>' + docs[k].map(d => '<div class="row"><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute">' + esc(d.version || '') + (d.effective_on ? '　' + esc(d10(d.effective_on)) + ' 生效' : '') + '</span>' + (b.canPublish ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>' +
-    '<div class="card"><h2>分機表<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div></div></div>';
-  // 分機
-  const extRows = b.people.map(p => ({ dept: p.unit, name: p.name, title: p.title, ext: p.ext })).concat(b.exts.map(x => Object.assign({ shared: true }, x)));
-  const drawExt = q => { $('#extt').innerHTML = '<tr><th>部門</th><th>姓名</th><th>職稱</th><th>分機</th></tr>' + extRows.filter(x => !q || [x.dept, x.name, x.title, x.ext].join(' ').includes(q))
-    .map(x => '<tr><td>' + esc(x.dept) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.title || '') + '</td><td><b>' + esc(x.ext) + '</b>' + (x.shared && b.canPublish ? ' <button class="btn s bad" data-rmext="' + x.id + '">刪</button>' : '') + '</td></tr>').join(''); };
-  drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
-  // 行事曆
-  let cm = today.slice(0, 7);
-  const drawCal = () => {
-    $('#ml').textContent = cm.replace('-', ' 年 ') + ' 月';
-    const first = new Date(cm + '-01T00:00:00Z'), days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-    const ev = b.cal.filter(c => d10(c.day).startsWith(cm));
-    let h = '日一二三四五六'.split('').map(x => '<div class="h">' + x + '</div>').join('') + '<div style="background:none"></div>'.repeat(first.getUTCDay());
-    for (let d = 1; d <= days; d++) { const k = cm + '-' + String(d).padStart(2, '0'), es = ev.filter(e => d10(e.day) === k), wd = new Date(k + 'T00:00:00Z').getUTCDay();
-      const off = es.some(e => e.kind === '假日' && !e.workday) || ((wd === 0 || wd === 6) && !es.some(e => e.workday));
-      h += '<div class="' + (off ? 'off ' : '') + (es.length ? 'ev ' : '') + (k === today ? 'td' : '') + '"><b>' + d + '</b>' + es.map(e => '<div>' + esc(e.title) + '</div>').join('') + '</div>'; }
-    $('#cal').innerHTML = '<div class="cal">' + h + '</div>';
-    $('#calList').innerHTML = ev.map(e => '<div class="row mute">' + esc(d10(e.day).slice(5)) + ' <span class="tag">' + esc(e.kind) + (e.workday ? '·補班' : '') + '</span> ' + esc(e.title) + (b.canPublish ? ' <button class="btn s bad" data-rmcal="' + e.id + '">刪</button>' : '') + '</div>').join('');
+  const b = await api('board'), P = b.canPublish, today = ME.today;
+  const TABS = [['ann', '公告事項'], ['cal', '年行事曆'], ['away', '本週休假人員'], ['ext', '分機表'], ['doc', '規章與表單']];
+  let calYear = today.slice(0, 4);
+  const sec = {
+    ann: () => '<div class="card"><h2>公告事項<span class="sp"></span><span class="who">全公司都看得到・置頂的放最上面</span>' + (P ? '<button class="btn s p" id="newAnn">發布公告</button>' : '') + '</h2>' +
+      (b.anns.map(a => '<div class="ann' + (a.pinned ? ' top' : '') + '"><div class="t">' + (a.pinned ? '📌 ' : '') + esc(a.title) + (a.need_ack ? ' ' + (a.acked ? '<span class="tag ok">已確認</span>' : '<span class="tag bad">請確認</span>') : '') + '</div>' +
+        '<div class="m">' + esc(a.publisher || '') + (a.publisher ? '・' : '') + esc(d10(a.publish_on).replace(/-/g, '/')) + (a.file_id ? '・<a href="/hr/file/' + a.file_id + '" target="_blank">附件</a>' : '') + '</div>' +
+        '<div class="body">' + esc(a.body || '') + '</div>' +
+        ((a.need_ack && !a.acked) || P ? '<div class="row" style="margin-top:6px">' + (a.need_ack && !a.acked ? '<button class="btn s p" data-ack="' + a.id + '">我已閱讀</button>' : '') +
+          (P ? '<button class="btn s" data-edit="' + a.id + '">修改</button><button class="btn s bad" data-rm="' + a.id + '">下架</button>' + (a.need_ack ? '<button class="btn s" data-reads="' + a.id + '">閱讀狀況</button>' : '') : '') + '</div>' : '') + '</div>').join('') || '<div class="empty">目前沒有公告</div>') +
+      '<div class="note">發布權限：' + esc(b.publishers || '') + '各自發布自己的公告。</div></div>',
+    cal: () => {
+      const ev = b.cal.filter(c => d10(c.day).startsWith(calYear));
+      const months = {}; ev.forEach(e => (months[+d10(e.day).slice(5, 7)] = months[+d10(e.day).slice(5, 7)] || []).push(e));
+      const wk = d => '日一二三四五六'[new Date(d + 'T00:00:00Z').getUTCDay()];
+      return '<div class="card"><h2>年行事曆<span class="sp"></span><button class="btn s" id="py">‹</button><b>' + calYear + ' 年</b><button class="btn s" id="ny">›</button>' + (P ? '<button class="btn s" id="impCal">匯入</button><button class="btn s p" id="newCal">新增</button>' : '') + '</h2>' +
+        (Object.keys(months).length ? Object.keys(months).sort((x, y) => x - y).map(mo => '<div class="mon">' + mo + ' 月</div>' + months[mo].map(e => { const d = d10(e.day);
+          return '<div class="ev"' + (d < today ? ' style="opacity:.55"' : '') + '><div class="d">' + d.slice(5).replace('-', '/') + '（' + wk(d) + '）</div><div class="x">' + esc(e.title) + ' <span class="tag ' + (e.kind === '假日' ? (e.workday ? 'warn' : 'bad') : e.kind === '人事' ? 'pri' : '') + '">' + esc(e.kind) + (e.workday ? '・補班' : '') + '</span></div>' +
+            (P ? '<button class="btn s bad" data-rmcal="' + e.id + '">刪</button>' : '') + '</div>'; }).join('')).join('') : '<div class="empty">' + calYear + ' 年還沒有行事曆' + (P ? '，可以按「匯入」整批匯入' : '') + '</div>') + '</div>';
+    },
+    away: () => '<div class="card"><h2>本週休假人員<span class="sp"></span><span class="who">' + esc(b.week.from.slice(5).replace('-', '/')) + ' ～ ' + esc(b.week.to.slice(5).replace('-', '/')) + '・只顯示誰不在，不顯示假別</span></h2>' +
+      (b.week.away.length ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>職務代理人</th></tr>' + b.week.away.map(a => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.unit) + '</td><td>' + esc(d16(a.start_at).slice(5).replace('-', '/')) + ' ～ ' + esc(d16(a.end_at).slice(5).replace('-', '/')) + '</td><td>' + esc(a.agent || '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div>',
+    ext: () => '<div class="card"><h2>分機表<span class="sp"></span>' + (P ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div>',
+    doc: () => { const docs = groupBy(b.docs, 'category');
+      return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
+        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3><table>' + docs[k].map(d => '<tr><td><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a></td><td class="mute">' + esc(d.version || '') + '</td><td class="mute">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '') + '</td><td>' + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</td></tr>').join('') + '</table>').join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
   };
-  const mv = n => { const d = new Date(cm + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); cm = d.toISOString().slice(0, 7); drawCal(); };
-  $('#pm').onclick = () => mv(-1); $('#nm').onclick = () => mv(1); drawCal();
+  const draw = () => {
+    m.innerHTML = '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
+    if (HOME_TAB === 'ext') {
+      const extRows = b.people.map(p => ({ dept: p.unit, name: p.name, title: p.title, ext: p.ext })).concat(b.exts.map(x => Object.assign({ shared: true }, x)));
+      const drawExt = q => { $('#extt').innerHTML = '<tr><th>部門</th><th>姓名</th><th>職稱</th><th>分機</th></tr>' + extRows.filter(x => !q || [x.dept, x.name, x.title, x.ext].join(' ').includes(q))
+        .map(x => '<tr><td>' + esc(x.dept) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.title || '') + '</td><td><b>' + esc(x.ext) + '</b>' + (x.shared && P ? ' <button class="btn s bad" data-rmext="' + x.id + '">刪</button>' : '') + '</td></tr>').join(''); };
+      drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
+    }
+  };
+  draw();
   const re = () => VIEWS.home(m);
   m.onclick = async e => {
-    const t = e.target, d = t.dataset;
-    if (d.ack) { await run('annAck', { id: +d.ack }, '已確認'); refreshMe(); re(); }
+    const t = e.target.closest('button,a') || e.target, d = t.dataset;
+    if (d.tab) { HOME_TAB = d.tab; try { localStorage.setItem('hr.homeTab', HOME_TAB); } catch (err) {} draw(); }
+    else if (t.id === 'py' || t.id === 'ny') { calYear = String(+calYear + (t.id === 'ny' ? 1 : -1)); m.querySelector('.card').outerHTML = sec.cal(); }
+    else if (d.ack) { await run('annAck', { id: +d.ack }, '已確認'); refreshMe(); re(); }
     else if (d.rm && confirm('確定下架這則公告？')) { await run('annRemove', { id: +d.rm }, '已下架'); re(); }
     else if (d.edit) annForm(b.anns.find(a => a.id == d.edit), re, b.publishers);
-    else if (d.reads) { const r = await run('annReads', { id: +d.reads }); modal('<h3>閱讀狀況</h3><p><b>已讀 ' + r.read.length + '</b>：' + r.read.map(x => esc(x.name)).join('、') + '</p><p><b style="color:var(--bad)">未讀 ' + r.unread.length + '</b>：' + r.unread.map(x => esc(x.name)).join('、') + '</p><button class="btn" data-close>關閉</button>'); }
+    else if (d.reads) { const r = await run('annReads', { id: +d.reads }); modal('<h3>閱讀狀況</h3><p><b>已讀 ' + r.read.length + '</b>：' + r.read.map(x => esc(x.name)).join('、') + '</p><p><b style="color:var(--red)">未讀 ' + r.unread.length + '</b>：' + r.unread.map(x => esc(x.name)).join('、') + '</p><button class="btn" data-close>關閉</button>'); }
     else if (d.rmdoc && confirm('確定下架？')) { await run('docRemove', { id: +d.rmdoc }); re(); }
     else if (d.rmext && confirm('確定刪除？')) { await run('extRemove', { id: +d.rmext }); re(); }
     else if (d.rmcal && confirm('確定刪除這天的行事曆？')) { await run('calRemove', { id: +d.rmcal }); re(); }
@@ -264,6 +298,74 @@ function calImport(after) {
     };
   });
 }
+/* 人員匯入：只讀工號、姓名、部門、職稱、直屬主管、到職日、職等，其他欄位（薪資、生日等）一律不讀 */
+function rocDay(v) {
+  if (v instanceof Date) return parseDay(v);
+  const s = String(v == null ? '' : v).trim();
+  let m = /^(\d{2,3})(\d{2})(\d{2})$/.exec(s);   // 800821、1140301（民國）
+  if (m && s.length <= 7) { const y = +m[1] + 1911; return y + '-' + m[2] + '-' + m[3]; }
+  return parseDay(s);
+}
+const UNIT_ALIAS = [[/製一|製1/, '製造1'], [/製二|製2/, '製造2'], [/製三|製3/, '製造3'], [/^開發/, '研發'], [/客服/, '客戶服務'], [/倉儲/, '倉庫']];
+function guessUnit(txt, units) {
+  let t = String(txt || '').replace(/\*+/g, '').trim(); if (!t) return '';
+  UNIT_ALIAS.forEach(([re, to]) => { t = t.replace(re, to); });
+  const parts = t.split(/[\/／]/).map(x => x.trim()).filter(Boolean);
+  for (const part of parts.slice().reverse()) { const u = units.find(u => u.name === part) || units.find(u => u.name.startsWith(part)) || units.find(u => part.length >= 2 && u.name.includes(part)); if (u) return u.code; }
+  return '';
+}
+function peopleImport(units, after) {
+  modal('<h3>匯入人員</h3><p class="mute">上傳人員清單 Excel，系統只讀「工號、姓名、部門、職稱、直屬主管、到職日、職等」這幾欄，<b>薪資、生日、保險等其他欄位不會讀取也不會存</b>。到職日可以是民國（800821、1140301、115.06.03）。已經有的人會更新，空白的欄位不會蓋掉原資料。</p>' +
+    '<label class="f"><span>Excel 檔</span><input type="file" id="pf" accept=".xlsx,.xls,.csv"></label><div id="pp"></div>' +
+    '<div class="row" style="margin-top:12px"><button class="btn p" id="pgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', (box, close) => {
+    let rows = [], map = {};
+    const show = () => {
+      const depts = Array.from(new Set(rows.map(r => r.dept).filter(Boolean)));
+      const use = rows.filter(r => r.on);
+      $('#pgo', box).disabled = !use.length;
+      $('#pp', box).innerHTML = rows.length ? '<h3>部門對應到單位（' + depts.length + '）</h3><p class="note">系統先猜了一次，請確認；對不到的會留空，之後可以在人員資料裡改。</p><div class="tw" style="max-height:220px;overflow:auto"><table>' +
+        depts.map(d => '<tr><td>' + esc(d) + '</td><td><select data-map="' + esc(d) + '">' + opt(units.map(u => ({ v: u.code, t: u.name })), map[d], '（不設定）') + '</select></td></tr>').join('') + '</table></div>' +
+        '<h3>人員（勾選的會匯入：' + use.length + ' / ' + rows.length + '）</h3><div class="tw" style="max-height:300px;overflow:auto"><table><tr><th></th><th>工號</th><th>姓名</th><th>部門</th><th>職稱</th><th>直屬主管</th><th>到職日</th><th>狀態</th></tr>' +
+        rows.map((r, i) => '<tr' + (r.warn ? ' style="background:#fff8ec"' : '') + '><td><input type="checkbox" data-on="' + i + '"' + (r.on ? ' checked' : '') + '></td><td>' + esc(r.emp_id || '（無）') + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.dept) + '</td><td>' + esc(r.title) + '</td><td>' + esc(r.boss) + '</td><td>' + esc(r.join_date || '') + '</td><td>' +
+          '<select data-st="' + i + '" style="width:auto">' + opt(['在職', '留停', '離職'], r.status) + '</select>' + (r.warn ? '<div class="warnline">' + esc(r.warn) + '</div>' : '') + '</td></tr>').join('') + '</table></div>' : '';
+    };
+    $('#pf', box).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { cellDates: true });
+        const t = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+        const hi = t.findIndex(r => r.some(c => /工號|員工編號/.test(String(c))) && r.some(c => /姓名/.test(String(c))));
+        if (hi < 0) throw new Error('找不到「工號」和「姓名」的標題列。');
+        const h = t[hi].map(c => String(c).replace(/\s+/g, ''));
+        const col = re => h.findIndex(x => re.test(x));
+        const ci = { id: col(/^工號$|員工編號/), name: col(/^姓名$/), dept: col(/^部門|單位名稱/), title: col(/職稱/), boss: col(/直屬主管/), join: col(/到職日/), grade: col(/^職等$/) };
+        rows = t.slice(hi + 1).map(r => {
+          const g = k => ci[k] >= 0 ? String(r[ci[k]] == null ? '' : r[ci[k]]).trim() : '';
+          const name = g('name').replace(/\s+/g, ''); if (!name) return null;
+          let id = g('id'); if (!/^[A-Za-z0-9_-]+$/.test(id)) id = '';
+          const dept = g('dept'), x = { emp_id: id, name, dept, title: g('title'), boss: g('boss').replace(/\s+/g, ''), join_date: ci.join >= 0 ? rocDay(r[ci.join]) : null, grade: g('grade'), status: '在職', on: !!id, warn: '' };
+          if (!id) x.warn = '沒有工號，不會匯入（請在系統裡手動新增）';
+          if (/留停/.test(dept)) { x.status = '留停'; x.warn = '部門欄寫「' + dept + '」，先設為留停'; }
+          else if (/離職|逃跑|離開/.test(dept)) { x.status = '離職'; x.warn = '部門欄寫「' + dept + '」，先設為離職，請確認'; }
+          return x;
+        }).filter(Boolean);
+        map = {}; rows.forEach(r => { if (r.dept && !(r.dept in map)) map[r.dept] = guessUnit(r.dept, units); });
+        show();
+      } catch (err) { toast(err.message, true); }
+    };
+    box.addEventListener('change', e => { const d = e.target.dataset; if (d.map !== undefined) map[d.map] = e.target.value; if (d.on !== undefined) { rows[+d.on].on = e.target.checked; show(); } if (d.st !== undefined) rows[+d.st].status = e.target.value; });
+    $('#pgo', box).onclick = async () => {
+      $('#pgo', box).disabled = true;
+      try {
+        const r = await api('peopleImport', { rows: rows.filter(x => x.on).map(x => ({ emp_id: x.emp_id, name: x.name, unit_code: map[x.dept] || '', title: x.title, grade: x.grade, join_date: x.join_date, status: x.status, supervisor_name: x.boss })) });
+        close();
+        modal('<h3>匯入完成</h3><p>新增 <b>' + r.added + '</b> 人，更新 <b>' + r.updated + '</b> 人。</p>' + (r.noBoss.length ? '<p class="warnline">這些直屬主管在系統裡找不到，相關同仁的直屬主管先空著（會改用單位主管）：' + r.noBoss.map(esc).join('、') + '。<br>把他們新增到人員後再匯入一次就會對上。</p>' : '') +
+          (r.bad.length ? '<p class="warnline">略過：' + r.bad.map(esc).join('、') + '</p>' : '') + '<button class="btn p" data-close>好</button>');
+        after();
+      } catch (err) { toast(err.message, true); $('#pgo', box).disabled = false; }
+    };
+  });
+}
 function groupBy(a, k) { const o = {}; a.forEach(x => (o[x[k] || '其他'] = o[x[k] || '其他'] || []).push(x)); return o; }
 function formModal(title, inner, save, after) {
   modal('<h3>' + esc(title) + '</h3><form>' + inner + '<div class="row" style="margin-top:12px"><button class="btn p">儲存</button><button type="button" class="btn" data-close>取消</button></div></form>', (box, close) => {
@@ -285,45 +387,75 @@ function annForm(a, after, publishers) {
 /* ---------------- 我的資料／人員 ---------------- */
 VIEWS.me = m => personView(m, ME.id);
 VIEWS.person = (m, id) => personView(m, id);
+const RELNOTE = { self: '這是你自己的資料', boss: '你是直屬主管', gm: '總經理', hr: '人資', admin: '系統管理員' };
+const lines = t => String(t || '').split(/\r?\n/).map(x => x.replace(/^\s*(\d+[.、)]|[-•・])\s*/, '').trim()).filter(Boolean);
+const kv = (k, v) => '<div class="f"><div class="k">' + k + '</div><div class="v">' + (v === '' || v == null ? '<span class="mute">—</span>' : esc(v)) + '</div></div>';
 async function personView(m, id) {
-  const p = await api('person', { id }), e = p.emp, a = p.annual;
+  const p = await api('person', { id }), e = p.emp, a = p.annual, all = p.canEditAll;
   const F = (k, t, type, extra) => '<label class="f"><span>' + t + '</span>' + (type === 'select' ? '<select name="' + k + '">' + extra + '</select>' : '<input type="' + (type || 'text') + '" name="' + k + '" value="' + esc(type === 'date' ? d10(e[k]) : e[k] == null ? '' : e[k]) + '">') + '</label>';
-  const all = p.canEditAll;
-  const basic = all ? '<div class="fg">' + F('emp_id', '員工編號') + F('name', '姓名') + F('unit_code', '單位', 'select', opt(p.units.map(u => ({ v: u.code, t: u.name })), e.unit_code, '（未設定）')) + F('title', '職稱') +
-    F('grade', '職等（1–10）', 'number') + F('step', '職級', 'number') + F('supervisor_id', '直屬主管', 'select', opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), e.supervisor_id, '（依單位主管）')) +
-    F('join_date', '到職日', 'date') + F('leave_date', '離職日', 'date') + F('status', '狀態', 'select', opt(['在職', '留停', '離職'], e.status)) + '</div>'
-    : '<table><tr><th>員工編號</th><td>' + esc(e.emp_id) + '</td><th>單位</th><td>' + esc(e.unit) + '</td></tr><tr><th>職稱</th><td>' + esc(e.title || '') + '</td><th>到職日</th><td>' + esc(d10(e.join_date)) + '</td></tr><tr><th>直屬主管</th><td>' + esc(e.boss_name || '') + '</td><th>職等</th><td>' + esc(e.grade || '') + '</td></tr></table>';
-  const contact = '<div class="fg">' + ['ext:分機', 'mobile:手機', 'email:Email', 'emg_name:緊急聯絡人', 'emg_relation:關係', 'emg_phone:緊急聯絡電話'].map(x => { const [k, t] = x.split(':'); return p.canEditContact ? F(k, t) : '<label class="f"><span>' + t + '</span>' + esc(e[k] || '') + '</label>'; }).join('') + '</div>';
   const jd = p.jd || {};
-  const JDF = [['goal', '職務目標'], ['purpose', '工作目的'], ['duties', '工作職責'], ['authority', '權限'], ['erp', 'ERP 作業'], ['iso', 'ISO 文件'], ['kpi', '績效指標'], ['agent', '職務代理人'], ['subordinates', '管理部屬'], ['pending', '待補充事項'], ['version', '版次']];
-  const jdHtml = all ? '<form id="jdf">' + JDF.map(([k, t]) => '<label class="f"><span>' + t + '</span>' + (['goal', 'agent', 'subordinates', 'version'].includes(k) ? '<input type="text" name="' + k + '" value="' + esc(jd[k] || '') + '">' : '<textarea name="' + k + '">' + esc(jd[k] || '') + '</textarea>') + '</label>').join('') + '<button class="btn p">儲存職務說明書</button></form>'
-    : (p.jd ? JDF.filter(([k]) => jd[k]).map(([k, t]) => '<div style="margin-bottom:8px"><div class="mute">' + t + '</div><div style="white-space:pre-wrap">' + esc(jd[k]) + '</div></div>').join('') : '<div class="empty">人資還沒建立職務說明書</div>');
-  const lv = p.leaves.slice(0, 50).map(l => '<tr><td>' + esc(l.no) + '</td><td>' + esc(l.type_name) + '</td><td>' + esc(d16(l.start_at)) + '<br>' + esc(d16(l.end_at)) + '</td><td>' + esc(l.hours) + '</td><td>' + statusTag(l.status) + (l.paper ? ' <span class="tag">紙本</span>' : '') + '</td><td><a href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a></td></tr>').join('');
-  const rv = p.reviews.map(r => '<tr><td>' + esc(r.period) + '</td><td>' + esc(r.score == null ? '' : r.score) + '</td><td>' + esc(r.rank || '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善：' + esc(r.improve) + '</div>' : '') + (r.self_note ? '<div class="mute">本人回饋：' + esc(r.self_note) + '</div>' : '') + '</td></tr>').join('');
-  const other = Object.entries(p.otherTypes).map(([k, h]) => '<div><div class="mute">' + esc(k) + '</div><b>' + h + '</b> 小時</div>').join('');
-  m.innerHTML = '<div class="card"><h2>' + esc(e.name) + ' <span class="mute">' + esc(e.unit) + '　' + esc(e.title || '') + '</span><span class="sp"></span>' + (p.rel !== 'self' ? '<a class="btn s" href="#people">回人員列表</a>' : '') + '</h2>' +
-    '<div class="stat">' + (a ? '<div><div class="mute">特休（' + esc(a.period.label) + '）</div><span class="big">' + (a.left / 8).toFixed(1).replace(/\.0$/, '') + '</span> 天可用<div class="mute">共 ' + a.totalHours / 8 + ' 天，已休 ' + a.used + ' 時、簽核中 ' + a.booked + ' 時、預計 ' + a.plan + ' 時</div><div class="mute">' + esc(a.period.start) + ' ～ ' + esc(a.period.end) + '（不含）</div></div>' : '<div class="mute">還沒填到職日，無法計算特休</div>') +
-    (a ? '<div><div class="mute">年資</div><span class="big">' + Math.floor(a.seniorityMonths / 12) + '</span> 年 ' + a.seniorityMonths % 12 + ' 個月</div>' : '') + other + '</div>' +
-    (all && a ? '<div class="row" style="margin-top:8px"><button class="btn s" id="adj">調整特休天數</button>' + (p.adjust.length ? '<span class="mute">本年度已調整 ' + a.adjustDays + ' 天</span>' : '') + '</div>' : '') + '</div>' +
-    '<div class="grid"><div class="card"><h2>基本資料</h2><form id="pf">' + basic + '<h2 style="margin-top:10px">聯絡資料</h2>' + contact + (all || p.canEditContact ? '<button class="btn p">儲存</button>' : '') + '</form></div>' +
-    '<div class="card"><h2>職務說明書</h2>' + jdHtml + '</div></div>' +
-    (p.relatives ? '<div class="card"><h2>在職親屬<span class="sp"></span>' + (p.canEditRelatives ? '<button class="btn s p" id="addRel">新增</button>' : '') + '</h2>' +
+  const yrs = a ? Math.floor(a.seniorityMonths / 12) + ' 年 ' + a.seniorityMonths % 12 + ' 個月' : '';
+  // 基本資料
+  const head = '<div class="head"><div class="photo">' + (e.photo_file ? '<img src="/hr/file/' + e.photo_file + '" alt="">' : '照片<br>待上傳') + '</div><div><div class="name">' + esc(e.name) + '</div>' +
+    '<div>' + esc(e.unit || '') + (e.title ? '・' + esc(e.title) : '') + '</div>' + (jd.goal ? '<div class="mute">「' + esc(jd.goal) + '」</div>' : '') + '<div class="mute">直屬主管：' + esc(e.boss_name || '—') + '</div></div></div>';
+  const basic = all ? '<form id="pf"><div class="fg">' + F('emp_id', '員工編號') + F('name', '姓名') + F('unit_code', '單位', 'select', opt(p.units.map(u => ({ v: u.code, t: u.name })), e.unit_code, '（未設定）')) + F('title', '職稱') +
+      F('grade', '職等（1–10）', 'number') + F('step', '職級', 'number') + F('supervisor_id', '直屬主管', 'select', opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), e.supervisor_id, '（依單位主管）')) +
+      F('join_date', '到職日', 'date') + F('leave_date', '離職日', 'date') + F('status', '狀態', 'select', opt(['在職', '留停', '離職'], e.status)) + '</div>' +
+      '<label class="f"><span>照片（可不換）</span><input type="file" name="_photo" accept="image/*"></label><button class="btn p">儲存基本資料</button></form>'
+    : '<div class="grid">' + kv('員工編號', e.emp_id) + kv('職等', e.grade ? e.grade + ' 等' : '') + kv('到職日', d10(e.join_date).replace(/-/g, '/')) + kv('年資', yrs) + '</div>';
+  // 聯絡資料
+  const CF = [['mobile', '手機'], ['ext', '公司分機'], ['email', '公司 Email'], ['emg_name', '緊急聯絡人'], ['emg_relation', '關係'], ['emg_phone', '緊急聯絡電話']];
+  const contact = p.canEditContact ? '<form id="cf"><div class="fg">' + CF.map(([k, t]) => F(k, t)).join('') + '</div><button class="btn p">儲存聯絡資料</button></form>' : '<div class="grid">' + CF.map(([k, t]) => kv(t, e[k])).join('') + '</div>';
+  // 工作職掌
+  const duties = lines(jd.duties), erp = lines(jd.erp);
+  const jdHtml = p.jd ? (jd.purpose ? '<div class="purpose"><div class="k">職務目的</div>' + esc(jd.purpose) + '</div>' : '') +
+      '<div class="grid">' + kv('直屬主管', e.boss_name) + kv('管理部屬', jd.subordinates) + kv('職務代理人', jd.agent) + '</div>' +
+      (duties.length ? '<h3>主要職責</h3><ol style="margin:0;padding-left:22px">' + duties.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
+      (jd.authority ? '<h3>權限</h3><div>' + esc(jd.authority) + '</div>' : '') +
+      (erp.length ? '<h3>鼎新 ERP 負責作業</h3><ul style="margin:0;padding-left:22px">' + erp.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+      (jd.iso ? '<h3>ISO 9001 責任</h3><div>' + esc(jd.iso) + '</div>' : '') + (jd.kpi ? '<h3>績效指標</h3><div>' + esc(jd.kpi) + '</div>' : '') +
+      (jd.pending ? '<p class="warnline">⚠ 待確認：' + esc(jd.pending) + '</p>' : '')
+    : '<div class="empty">人資還沒建立職務說明書</div>';
+  // 休假情況
+  const dd = h => (Math.round(h / 8 * 10) / 10).toString();
+  const leaveStats = a ? '<div class="stats"><div class="stat"><div class="num">' + dd(a.totalHours) + '</div><div class="lb">今年特休（天）</div></div><div class="stat"><div class="num">' + dd(a.used) + '</div><div class="lb">已休</div></div>' +
+      '<div class="stat"><div class="num">' + dd(a.booked) + '</div><div class="lb">已申請未休</div></div><div class="stat"><div class="num">' + dd(a.plan) + '</div><div class="lb">預計休假</div></div><div class="stat w"><div class="num">' + dd(a.left) + '</div><div class="lb">尚未安排</div></div></div>' +
+      (a.totalHours ? '<div class="bar2"><span style="width:' + (a.used / a.totalHours * 100) + '%;background:#9aa5b1"></span><span style="width:' + (a.booked / a.totalHours * 100) + '%;background:var(--ok)"></span><span style="width:' + (a.plan / a.totalHours * 100) + '%;background:var(--brand)"></span></div><div class="note">灰＝已休，綠＝已申請，藍＝預計，空白＝尚未安排</div>' : '') +
+      (a.left > 0 && a.period.end <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10) ? '<p class="warnline">⚠ 特休年度到 ' + esc(dayBefore(a.period.end).replace(/-/g, '/')) + ' 為止，還有 ' + dd(a.left) + ' 天特休未安排，請與主管協調排休。</p>' : '') +
+      (all ? '<div class="row" style="margin-top:6px"><button class="btn s" id="adj">調整特休天數</button>' + (a.adjustDays ? '<span class="note">本年度已調整 ' + a.adjustDays + ' 天</span>' : '') + '</div>' : '')
+    : '<div class="empty">還沒填到職日，無法計算特休</div>';
+  const other = Object.entries(p.otherTypes);
+  const lv = p.leaves.slice(0, 50).map(l => '<tr><td>' + esc(d10(l.start_at).replace(/-/g, '/')) + '</td><td>' + esc(l.type_name) + '</td><td>' + dd(l.hours) + '</td><td>' + statusTag(l.status) + (l.paper ? ' <span class="tag">紙本</span>' : '') + '</td><td><a href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a></td></tr>').join('');
+  const rv = p.reviews.map(r => '<tr><td>' + esc(r.period.replace('Q', ' 第') + (r.period.includes('Q') ? '季' : '')) + '</td><td>' + esc(r.score == null ? '' : r.score) + ' ' + (r.rank ? '<span class="tag ' + (r.rank === '優' ? 'ok' : r.rank === '丙' ? 'bad' : 'pri') + '">' + esc(r.rank) + '</span>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善建議：' + esc(r.improve) + '</div>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.self_note || '—') + '</td></tr>').join('');
+  m.innerHTML = (p.rel !== 'self' ? '<div class="row" style="margin-bottom:8px"><a class="btn s" href="#people">‹ 回人員列表</a></div>' : '') +
+    '<div class="card"><h2>基本資料<span class="sp"></span><span class="who">' + esc(RELNOTE[p.rel] || '') + '</span></h2>' + head + basic + '</div>' +
+    '<div class="card"><h2>聯絡資料與緊急聯絡人<span class="sp"></span><span class="who">本人、主管、人資看得到</span></h2>' + contact + '</div>' +
+    '<div class="card"><h2>工作職掌<span class="sp"></span><span class="who">' + (jd.version ? esc(jd.version) : '') + '</span>' + (all ? '<button class="btn s" id="jde">編輯</button>' : '') + '</h2>' + jdHtml + '</div>' +
+    '<div class="card"><h2>休假情況<span class="sp"></span><span class="who">' + (a ? esc(a.period.label) + '・' + esc(a.period.start.replace(/-/g, '/')) + ' ～ ' + esc(dayBefore(a.period.end).replace(/-/g, '/')) + '・週年制' : '') + '</span></h2>' + leaveStats +
+      (other.length ? '<h3>其他假別（今年已請）</h3><div>' + other.map(([k, h]) => esc(k) + ' ' + dd(h) + ' 天').join('、') + '</div>' : '') +
+      '<h3>請假紀錄與預計休假</h3>' + (lv ? '<div class="tw"><table><tr><th>日期</th><th>假別</th><th>天數</th><th>狀態</th><th></th></tr>' + lv + '</table></div><p class="note">「預計」是本人先登記的休假規劃，方便主管排人力；正式請假仍要送請假單。</p>' : '<div class="empty">沒有請假紀錄</div>') + '</div>' +
+    (p.relatives ? '<div class="card"><h2>在職親屬<span class="sp"></span><span class="who">只有人資、總經理看得到</span>' + (p.canEditRelatives ? '<button class="btn s p" id="addRel">新增</button>' : '') + '</h2>' +
       (p.relatives.length ? '<div class="tw"><table><tr><th>關係</th><th>姓名</th><th>單位</th><th>備註</th><th></th></tr>' + p.relatives.map(r => '<tr><td>' + esc(r.relation) + '</td><td><a href="#person/' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' + (r.status && r.status !== '在職' ? ' <span class="tag bad">' + esc(r.status) + '</span>' : '') + '</td><td>' + esc(r.unit) + '</td><td>' + esc(r.note || '') + '</td><td>' + (p.canEditRelatives ? '<button class="btn s bad" data-rmrel="' + esc(r.id) + '">移除</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">沒有登記在職親屬</div>') +
-      '<p class="mute">只有人資、總經理看得到。設定一次就會雙向顯示；主管簽親屬的單時會看到提醒。</p></div>' : '') +
-    '<div class="card"><h2>請假紀錄</h2>' + (lv ? '<div class="tw"><table><tr><th>單號</th><th>假別</th><th>時間</th><th>時數</th><th>狀態</th><th></th></tr>' + lv + '</table></div>' : '<div class="empty">沒有請假紀錄</div>') + '</div>' +
-    '<div class="card"><h2>考績<span class="sp"></span>' + (p.canReview ? '<button class="btn s p" id="rvb">填考績</button>' : '') + (p.canSelfNote && p.reviews.length ? '<button class="btn s" id="rvs">寫回饋</button>' : '') + '</h2>' + (rv ? '<div class="tw"><table><tr><th>期別</th><th>分數</th><th>等第</th><th>評語</th></tr>' + rv + '</table></div>' : '<div class="empty">沒有考績紀錄</div>') + '</div>';
+      '<p class="note">設定一次就會雙向顯示；主管簽親屬的單時會看到提醒。</p></div>' : '') +
+    '<div class="card"><h2>每季考績與主管意見<span class="sp"></span><span class="who">本人、主管、人資、總經理看得到</span>' + (p.canReview ? '<button class="btn s p" id="rvb">填考績</button>' : '') + (p.canSelfNote && p.reviews.length ? '<button class="btn s" id="rvs">寫本人回饋</button>' : '') + '</h2>' +
+      (rv ? '<div class="tw"><table><tr><th>季別</th><th>分數・等第</th><th>主管意見</th><th>本人回饋</th></tr>' + rv + '</table></div>' : '<div class="empty">沒有考績紀錄</div>') + '<p class="note">等第：90 分以上「優」、85–89「甲」、75–84「乙」、74 以下「丙」。</p></div>';
   const re = () => personView(m, e.emp_id);
-  $('#pf').onsubmit = async ev => { ev.preventDefault(); const v = formData(ev.target); if (!all) v.emp_id = e.emp_id; await run('personSave', v, '已儲存'); re(); };
-  if ($('#jdf')) $('#jdf').onsubmit = async ev => { ev.preventDefault(); await run('jdSave', Object.assign(formData(ev.target), { emp_id: e.emp_id }), '已儲存'); re(); };
+  if ($('#pf')) $('#pf').onsubmit = async ev => { ev.preventDefault(); const v = formData(ev.target); v.photo = await fileToB64(ev.target._photo.files[0]); Object.assign(v, pick(e, CF.map(x => x[0]))); await run('personSave', v, '已儲存'); re(); };
+  if ($('#cf')) $('#cf').onsubmit = async ev => { ev.preventDefault(); const v = Object.assign(all ? pick(e, ['emp_id', 'name', 'unit_code', 'title', 'grade', 'step', 'supervisor_id', 'join_date', 'leave_date', 'status']) : {}, formData(ev.target), { emp_id: e.emp_id });
+    if (all) { v.join_date = d10(v.join_date); v.leave_date = d10(v.leave_date); } await run('personSave', v, '已儲存'); re(); };
+  const JDF = [['goal', '職務目標（一句話）', 1], ['purpose', '職務目的'], ['duties', '主要職責（一行一項）'], ['authority', '權限'], ['erp', '鼎新 ERP 負責作業（一行一項）'], ['iso', 'ISO 9001 責任'], ['kpi', '績效指標'], ['agent', '職務代理人', 1], ['subordinates', '管理部屬', 1], ['pending', '待確認事項'], ['version', '版次說明', 1]];
+  if ($('#jde')) $('#jde').onclick = () => formModal('編輯工作職掌：' + e.name, JDF.map(([k, t, one]) => '<label class="f"><span>' + t + '</span>' + (one ? '<input type="text" name="' + k + '" value="' + esc(jd[k] || '') + '">' : '<textarea name="' + k + '">' + esc(jd[k] || '') + '</textarea>') + '</label>').join(''), v => api('jdSave', Object.assign(v, { emp_id: e.emp_id })), re);
   if ($('#adj')) $('#adj').onclick = () => formModal('調整特休（本年度）', '<p class="mute">例如：前公司年資併計、遞延到本年度、或特休轉換。減少請填負數。</p><label class="f"><span>天數</span><input type="number" step="0.5" name="days" required></label><label class="f"><span>原因</span><input type="text" name="reason" required></label>', v => api('adjustSave', Object.assign(v, { emp_id: e.emp_id })), re);
   if ($('#addRel')) $('#addRel').onclick = () => formModal('新增在職親屬：' + e.name, '<label class="f"><span>親屬</span><select name="relative_id" required>' + opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇同仁') + '</select></label>' +
     '<label class="f"><span>對方是' + esc(e.name) + '的</span><select name="relation" required>' + opt(p.relationNames, '', '選擇關係') + '</select></label><label class="f"><span>備註</span><input type="text" name="note"></label>',
     v => api('relativeSave', Object.assign(v, { emp_id: e.emp_id })), re);
   m.onclick = async ev => { const rid = ev.target.dataset.rmrel; if (rid && confirm('移除這筆親屬關係？（雙方都會移除）')) { await run('relativeRemove', { emp_id: e.emp_id, relative_id: rid }, '已移除'); re(); } };
   const yq = () => { const d = new Date(), q = Math.floor(d.getMonth() / 3); return q === 0 ? (d.getFullYear() - 1) + 'Q4' : d.getFullYear() + 'Q' + q; };
-  if ($('#rvb')) $('#rvb').onclick = () => formModal('填考績：' + e.name, '<div class="fg"><label class="f"><span>期別</span><input type="text" name="period" value="' + yq() + '" placeholder="2026Q3"></label><label class="f"><span>分數（0–100）</span><input type="number" name="score"></label></div><p class="mute">等第：90 以上優、85 甲、75 乙、以下丙</p><label class="f"><span>評語</span><textarea name="comment"></textarea></label><label class="f"><span>需要改善</span><textarea name="improve"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
-  if ($('#rvs')) $('#rvs').onclick = () => formModal('考績回饋', '<label class="f"><span>期別</span><select name="period">' + opt(p.reviews.map(r => r.period)) + '</select></label><label class="f"><span>我的回饋</span><textarea name="self_note"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
+  if ($('#rvb')) $('#rvb').onclick = () => formModal('填考績：' + e.name, '<div class="fg"><label class="f"><span>季別</span><input type="text" name="period" value="' + yq() + '" placeholder="2026Q3"></label><label class="f"><span>分數（0–100）</span><input type="number" name="score"></label></div><label class="f"><span>主管意見</span><textarea name="comment"></textarea></label><label class="f"><span>改善建議</span><textarea name="improve"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
+  if ($('#rvs')) $('#rvs').onclick = () => formModal('本人回饋', '<label class="f"><span>季別</span><select name="period">' + opt(p.reviews.map(r => r.period)) + '</select></label><label class="f"><span>我的回饋</span><textarea name="self_note"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
 }
+const dayBefore = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+const pick = (o, ks) => { const r = {}; ks.forEach(k => { r[k] = o[k] == null ? '' : o[k]; }); return r; };
 VIEWS.people = async m => {
   const p = await api('people');
   const units = new Map(p.units.map(u => [u.code, u]));
@@ -332,8 +464,9 @@ VIEWS.people = async m => {
     const rows = p.list.filter(x => !q || [x.emp_id, x.name, x.unit, x.title].join(' ').includes(q));
     $('#pl').innerHTML = '<tr><th>員工編號</th><th>姓名</th><th>單位</th><th>職稱</th><th>分機</th><th>狀態</th></tr>' + rows.map(x => '<tr><td>' + esc(x.emp_id) + '</td><td><a href="#person/' + encodeURIComponent(x.emp_id) + '">' + esc(x.name) + '</a></td><td>' + esc(x.unit) + '</td><td>' + esc(x.title || '') + '</td><td>' + esc(x.ext || '') + '</td><td>' + (x.status === '在職' ? '' : '<span class="tag bad">' + esc(x.status) + '</span>') + '</td></tr>').join('');
   };
-  m.innerHTML = '<div class="card"><h2>人員（' + p.list.length + '）<span class="sp"></span>' + (p.canEdit ? '<button class="btn s p" id="np">新增人員</button>' : '') + '</h2><input type="text" id="pq" placeholder="搜尋"><div class="tw"><table id="pl"></table></div></div>';
+  m.innerHTML = '<div class="card"><h2>人員（' + p.list.length + '）<span class="sp"></span>' + (p.canEdit ? '<button class="btn s" id="imp">匯入 Excel</button><button class="btn s p" id="np">新增人員</button>' : '') + '</h2><input type="text" id="pq" placeholder="搜尋"><div class="tw"><table id="pl"></table></div></div>';
   draw(); $('#pq').oninput = e => { q = e.target.value.trim(); draw(); };
+  if ($('#imp')) $('#imp').onclick = () => peopleImport(p.units, () => VIEWS.people(m));
   if ($('#np')) $('#np').onclick = () => formModal('新增人員', '<div class="fg"><label class="f"><span>員工編號（跟行政服務一樣）</span><input type="text" name="emp_id" required></label><label class="f"><span>姓名</span><input type="text" name="name" required></label><label class="f"><span>單位</span><select name="unit_code">' + opt(p.units.map(u => ({ v: u.code, t: u.name })), '', '（未設定）') + '</select></label><label class="f"><span>到職日</span><input type="date" name="join_date"></label></div>',
     async v => { await api('personSave', v); location.hash = 'person/' + encodeURIComponent(v.emp_id); }, null);
   void units;
@@ -507,7 +640,8 @@ VIEWS.admin = async m => {
   const d = await api('adminData');
   const byRole = {}; d.roles.forEach(r => (byRole[r.role] = byRole[r.role] || []).push(r));
   const staffOpt = opt(d.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇人員');
-  m.innerHTML = '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
+  m.innerHTML = (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/pm/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">Claude 改好的程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。需要專案系統的「管理員」身分。</p></div>' : '') +
+    '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
     '<div class="card"><h2>組織單位<span class="sp"></span><button class="btn s p" id="nu">新增單位</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>上層</th><th>層級</th><th>主管</th><th></th></tr>' +

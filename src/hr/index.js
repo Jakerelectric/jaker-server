@@ -337,6 +337,40 @@ async function setupHr(app, { cfg, ROOT, log }) {
       audit(c.me.id, e ? '修改人員資料' : '新增人員', id, f);
       return API.person(Object.assign(c, { org: await loadOrg() }), { id });
     },
+    /** 人員批次匯入：rows=[{emp_id,name,unit_code,title,grade,join_date,status,supervisor_name}]；空白欄位不覆蓋原資料 */
+    async peopleImport(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資可以匯入人員。');
+      const rows = (Array.isArray(a.rows) ? a.rows : []).slice(0, 1000);
+      if (!rows.length) fail('沒有資料。');
+      const units = new Set(c.org.units.keys());
+      let added = 0, updated = 0; const bad = [];
+      for (const r of rows) {
+        const id = S(r.emp_id);
+        if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !S(r.name)) { bad.push((r.name || '') + ' ' + id + '：沒有工號或姓名'); continue; }
+        const f = { name: clip(r.name, 60).replace(/\s+/g, '') };
+        if (S(r.unit_code) && units.has(S(r.unit_code))) f.unit_code = S(r.unit_code);
+        if (S(r.title)) f.title = clip(r.title, 60);
+        if (num(r.grade) && num(r.grade) >= 1 && num(r.grade) <= 10) f.grade = num(r.grade);
+        if (dateOrNull(r.join_date)) f.join_date = r.join_date;
+        if (['在職', '留停', '離職'].includes(r.status)) f.status = r.status;
+        const cols = Object.keys(f), old = c.org.emp(id);
+        if (old) { await sql('UPDATE hr_employees SET ' + cols.map(k => '`' + k + '`=?').join(',') + ', updated_at=?, updated_by=? WHERE emp_id=?', cols.map(k => f[k]).concat([nowStr(), c.me.id, id])); updated++; }
+        else { await sql('INSERT INTO hr_employees (emp_id,' + cols.map(k => '`' + k + '`').join(',') + ',created_at,updated_at,updated_by) VALUES (?' + ',?'.repeat(cols.length) + ',?,?,?)', [id].concat(cols.map(k => f[k]), [nowStr(), nowStr(), c.me.id])); added++; }
+      }
+      // 直屬主管：用姓名對到人員（同名的不自動對）
+      const org = await loadOrg(), byName = new Map(), dupName = new Set();
+      for (const e of org.emps.values()) { const n = String(e.name || '').replace(/\s+/g, ''); if (byName.has(n)) dupName.add(n); byName.set(n, e.emp_id); }
+      const noBoss = new Set();
+      for (const r of rows) {
+        const n = S(r.supervisor_name).replace(/\s+/g, ''), id = S(r.emp_id);
+        if (!n || !org.emps.has(id)) continue;
+        if (!byName.has(n) || dupName.has(n)) { noBoss.add(n + (dupName.has(n) ? '（同名不只一位）' : '')); continue; }
+        const bid = byName.get(n); if (bid === id) continue;
+        await sql('UPDATE hr_employees SET supervisor_id=? WHERE emp_id=?', [bid, id]);
+      }
+      audit(c.me.id, '匯入人員', '', { added, updated, bad: bad.length });
+      return { added, updated, bad, noBoss: Array.from(noBoss) };
+    },
     async jdSave(c, a) {
       if (!(c.hr || c.admin)) fail('只有人資可以修改職務說明書。');
       const id = S(a.emp_id); if (!c.org.emp(id)) fail('找不到這位同仁。');
