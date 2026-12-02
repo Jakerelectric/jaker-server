@@ -648,7 +648,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const u = a.unit || {}; const code = S(u.code).toUpperCase(); if (!/^[A-Z0-9_-]{1,20}$/.test(code)) fail('單位代碼請用英文、數字。');
       if (u.parent_code && S(u.parent_code).toUpperCase() === code) fail('上層單位不能是自己。');
       await sql('INSERT INTO hr_units (code,name,parent_code,level,manager_id,sort,enabled,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),parent_code=VALUES(parent_code),level=VALUES(level),manager_id=VALUES(manager_id),sort=VALUES(sort),enabled=VALUES(enabled),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by)',
-        [code, clip(u.name, 60), S(u.parent_code).toUpperCase() || null, ['部', '課', '組'].includes(u.level) ? u.level : '課', S(u.manager_id) || null, num(u.sort), u.enabled === false ? 0 : 1, nowStr(), nowStr(), c.me.id]);
+        [code, clip(u.name, 60), S(u.parent_code).toUpperCase() || null, ['董事會', '部', '課', '組'].includes(u.level) ? u.level : '課', S(u.manager_id) || null, num(u.sort), u.enabled === false ? 0 : 1, nowStr(), nowStr(), c.me.id]);
       audit(c.me.id, '修改組織單位', code);
       return API.adminData(Object.assign(c, { org: await loadOrg() }));
     }
@@ -687,7 +687,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   }
   /** 主管簽假參考：同部門（同一個最上層單位）＋主管自己的部屬，在這段時間也請假的人（不顯示假別與事由） */
   function teamOf(c, empId) {
-    const top = code => { let k = code, last = null, g = 0; while (k && g++ < 10) { last = k; const u = c.org.units.get(k); k = u ? u.parent_code : null; } return last; };
+    const top = code => c.org.deptOf(code);
     const e = c.org.emp(empId), t = e ? top(e.unit_code) : null;
     return Array.from(c.org.emps.values()).filter(x => x.status !== '離職' && x.emp_id !== empId &&
       ((t && top(x.unit_code) === t) || c.org.chain(x.emp_id).includes(c.me.id))).map(x => x.emp_id);

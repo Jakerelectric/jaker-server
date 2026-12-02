@@ -43,12 +43,22 @@ class Org {
     while (cur && !seen.has(cur) && out.length < 12) { out.push(cur); seen.add(cur); cur = this.bossOf(cur); }
     return out;
   }
-  /** 所屬「部」（最上層單位）的主管 */
+  /** 所屬的「部」：往上找到最上層、但不算「董事會」那一層 */
+  deptOf(code) {
+    let last = null, guard = 0;
+    while (code && guard++ < 10) {
+      const u = this.units.get(code); if (!u) break;
+      if (u.level === '董事會') break;
+      last = code; code = u.parent_code;
+    }
+    return last;
+  }
+  isTopDept(u) { if (u.level === '董事會') return false; const p = u.parent_code && this.units.get(u.parent_code); return !p || p.level === '董事會'; }
+  /** 所屬「部」的主管 */
   deptHead(id) {
     const e = this.emp(id); if (!e) return null;
-    let code = e.unit_code, last = null, guard = 0;
-    while (code && guard++ < 10) { last = code; const u = this.units.get(code); code = u ? u.parent_code : null; }
-    return last ? this.unitManager(last) : null;
+    const d = this.deptOf(e.unit_code);
+    return d ? this.unitManager(d) : null;
   }
   /** viewer 是 target 的什麼人：self／gm／hr／boss／none */
   relation(viewer, target) {
@@ -61,7 +71,7 @@ class Org {
   isManagerLevel(id) {
     const e = this.emp(id); if (!e) return false;
     if (Number(e.grade) >= 8) return true;
-    for (const u of this.units.values()) if (!u.parent_code && this.unitManager(u.code) === id) return true;
+    for (const u of this.units.values()) if (this.isTopDept(u) && this.unitManager(u.code) === id) return true;
     return false;
   }
   /** 紙本上的簽核欄 */
