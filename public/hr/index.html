@@ -77,7 +77,15 @@ function modal(html, onMount) {
   document.body.appendChild(m); if (onMount) onMount(m.firstChild, () => m.remove()); return m;
 }
 const statusTag = s => '<span class="tag ' + ({ '已核准': 'ok', '已付款': 'ok', '簽核中': 'warn', '已收件': 'pri', '預計': 'pri', '退回': 'bad', '已取消': '' }[s] || '') + '">' + esc(s) + '</span>';
-const formData = el => { const o = {}; el.querySelectorAll('[name]').forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value; }); return o; };
+const formData = el => { const o = {}; el.querySelectorAll('[name]').forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value; });
+  Object.keys(o).forEach(k => { const m = /^(.+)__d$/.exec(k); if (m) { o[m[1]] = o[k] ? o[k] + ' ' + (o[m[1] + '__t'] || '00:00') : ''; delete o[k]; delete o[m[1] + '__t']; } });
+  return o; };
+/* 時間一律 24 小時制：日期框＋時間下拉（每 30 分鐘） */
+const TIMES = Array.from({ length: 48 }, (_, i) => String(Math.floor(i / 2)).padStart(2, '0') + ':' + (i % 2 ? '30' : '00'));
+const timeSelect = (name, val) => { val = String(val || '').slice(0, 5); const list = val && !TIMES.includes(val) ? TIMES.concat([val]).sort() : TIMES; return '<select name="' + name + '" style="width:auto">' + opt(list, val) + '</select>'; };
+const dtInput = (name, val, defTime, req) => '<div class="row" style="flex-wrap:nowrap"><input type="date" name="' + name + '__d" value="' + esc(d10(val)) + '"' + (req ? ' required' : '') + ' style="flex:1;min-width:0">' + timeSelect(name + '__t', val ? String(val).slice(11, 16) : defTime) + '</div>';
+const getDt = (f, n) => f[n + '__d'].value ? f[n + '__d'].value + ' ' + f[n + '__t'].value : '';
+const setDt = (f, n, v) => { f[n + '__d'].value = d10(v); const t = String(v || '').slice(11, 16); if (t) { if (!TIMES.includes(t)) f[n + '__t'].insertAdjacentHTML('beforeend', '<option>' + t + '</option>'); f[n + '__t'].value = t; } };
 const opt = (list, val, blank) => (blank !== undefined ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(x => { const v = typeof x === 'object' ? x.v : x, t = typeof x === 'object' ? x.t : x; return '<option value="' + esc(v) + '"' + (String(v) === String(val == null ? '' : val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
 const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
 
@@ -342,7 +350,7 @@ VIEWS.leave = async m => {
     (isHr ? '<label class="f"><span>幫同仁補登（人資）</span><select name="emp_id">' + opt(p.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '（我自己）') + '</select></label><label id="apw" style="display:none"><input type="checkbox" name="approved"> 紙本假單已簽核完成（直接記為已核准）</label>' : '') +
     '<div class="fg"><label class="f"><span>假別</span><select name="type_code">' + opt(types.map(t => ({ v: t.code, t: t.name + '（' + t.paid + '）' }))) + '</select></label>' +
     '<label class="f"><span>職務代理人</span><select name="agent_id">' + opt(p.staff.filter(s => s.emp_id !== ME.id).map(s => ({ v: s.emp_id, t: s.name })), '', '（不指定）') + '</select></label>' +
-    '<label class="f"><span>開始</span><input type="datetime-local" name="start_at" step="1800" required></label><label class="f"><span>結束</span><input type="datetime-local" name="end_at" step="1800" required></label></div>' +
+    '<label class="f"><span>開始</span>' + dtInput('start_at', '', '08:00', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', '', '17:00', true) + '</label></div>' +
     '<div id="hrs" class="mute" style="margin-bottom:8px"></div><label class="f"><span>事由</span><textarea name="reason" rows="2"></textarea></label>' +
     '<label class="f" id="proofw"><span>證明文件</span><input type="file" name="_file" accept="image/*,application/pdf"></label>' +
     '<div class="row"><button class="btn p" name="go">送出簽核</button><button type="button" class="btn" id="planb">只登記預計休假（不送簽）</button><label><input type="checkbox" name="paper"> 我會另外交紙本</label></div>' +
@@ -354,11 +362,12 @@ VIEWS.leave = async m => {
   const f = $('#lf');
   let editNo = '';
   const calc = async () => { const v = formData(f); if (!v.start_at || !v.end_at) return; try { const r = await api('leaveCalc', v); $('#hrs').textContent = '共 ' + r.hours + ' 小時（' + (r.hours / 8).toFixed(2).replace(/\.?0+$/, '') + ' 天），已扣午休與假日'; } catch (e) {} };
-  f.start_at.onchange = () => { if (!f.end_at.value && f.start_at.value) f.end_at.value = f.start_at.value.slice(0, 11) + '17:00'; calc(); }; f.end_at.onchange = calc;
+  f.start_at__d.onchange = () => { if (!f.end_at__d.value && f.start_at__d.value) f.end_at__d.value = f.start_at__d.value; calc(); };
+  [f.start_at__t, f.end_at__d, f.end_at__t].forEach(x => x.onchange = calc);
   if (f.emp_id) f.emp_id.onchange = () => { $('#apw').style.display = f.emp_id.value ? 'block' : 'none'; };
   const submit = async plan => {
     const v = formData(f); v.file = await fileToB64(f._file.files[0]); v.plan = plan; v.no = editNo;
-    const r = await run('leaveSubmit', v, plan ? '已登記預計休假' : '已送出：' + '');
+    const r = await run('leaveSubmit', v);
     toast(r.status === '已核准' ? '已核准（單號 ' + r.no + '）' : plan ? '已登記（單號 ' + r.no + '）' : '已送出簽核（單號 ' + r.no + '）'); refreshMe(); VIEWS.leave(m);
   };
   f.onsubmit = e => { e.preventDefault(); submit(false).catch(() => {}); };
@@ -366,7 +375,7 @@ VIEWS.leave = async m => {
   m.onclick = async e => {
     const d = e.target.dataset;
     if (d.cx && confirm('確定取消這張假單？')) { await run('leaveCancel', { no: d.cx }, '已取消'); VIEWS.leave(m); }
-    if (d.re) { const l = p.leaves.find(x => x.no === d.re); editNo = l.no; f.type_code.value = l.type_code; f.start_at.value = dtLocal(l.start_at); f.end_at.value = dtLocal(l.end_at); f.reason.value = l.reason || ''; f.agent_id.value = l.agent_id || ''; f.go.textContent = '送出簽核（' + l.no + '）'; calc(); f.scrollIntoView({ behavior: 'smooth' }); }
+    if (d.re) { const l = p.leaves.find(x => x.no === d.re); editNo = l.no; f.type_code.value = l.type_code; setDt(f, 'start_at', l.start_at); setDt(f, 'end_at', l.end_at); f.reason.value = l.reason || ''; f.agent_id.value = l.agent_id || ''; f.go.textContent = '送出簽核（' + l.no + '）'; calc(); f.scrollIntoView({ behavior: 'smooth' }); }
     if (e.target.id === 'exb') { const r = await run('leaveExport', { month: $('#exm').value }); downloadCsv('請假統計-' + r.month + '.csv', [['員工編號', '姓名', '假別', '給薪', '時數', '天數']].concat(r.rows.map(x => [x.emp_id, x.name, x.type_name, x.paid, x.hours, (x.hours / 8).toFixed(2)]))); }
   };
 };
@@ -441,7 +450,7 @@ VIEWS.tripedit = async (m, arg) => {
     (foreign ? '<td style="width:80px"><input type="text" data-k="currency" value="' + esc(x.currency || trip.currency || 'USD') + '"></td>' : '') + '<td style="width:110px"><input type="number" data-k="amount" value="' + esc(x.amount == null ? '' : x.amount) + '"></td>' +
     (foreign ? '<td style="width:110px"><input type="number" data-k="twd" value="' + esc(x.twd == null ? '' : x.twd) + '"></td>' : '') + '<td style="width:90px"><input type="text" data-k="receipt" value="' + esc(x.receipt || '') + '" placeholder="發票/收據"></td><td><button type="button" class="btn s bad" data-del>✕</button></td></tr>';
   m.innerHTML = '<div class="card"><h2>' + esc(KIND[kind]) + (trip.no ? ' <span class="mute">' + esc(trip.no) + '</span>' : '') + '</h2><form id="tf"><div class="fg">' +
-    '<label class="f"><span>出發</span><input type="datetime-local" name="start_at" value="' + dtLocal(trip.start_at) + '" required></label><label class="f"><span>返回</span><input type="datetime-local" name="end_at" value="' + dtLocal(trip.end_at) + '" required></label>' +
+    '<label class="f"><span>出發</span>' + dtInput('start_at', trip.start_at, '08:00', true) + '</label><label class="f"><span>返回</span>' + dtInput('end_at', trip.end_at, '17:00', true) + '</label>' +
     '<label class="f"><span>地點／客戶</span><input type="text" name="destination" value="' + esc(trip.destination || '') + '" required></label><label class="f"><span>' + (kind === 'domestic' ? '路線' : '國家／城市') + '</span><input type="text" name="route" value="' + esc(trip.route || '') + '"></label>' +
     '<label class="f"><span>同行人員</span><input type="text" name="companions" value="' + esc(trip.companions || '') + '"></label>' +
     (foreign ? '<label class="f"><span>幣別</span><input type="text" name="currency" value="' + esc(trip.currency || 'USD') + '"></label>' : '') +
@@ -508,7 +517,7 @@ VIEWS.admin = async m => {
     '</table></div>' + (d.isAdmin ? '<button class="btn p" id="sl">儲存授權表</button>' : '') + '<p class="mute">出差、請款、請購依金額從直屬主管往上簽，簽到第一位「單筆、本月累計、今年累計」都還夠的主管為止。</p></div>' +
     '<div class="card"><h2>假別<span class="sp"></span><button class="btn s" id="nt">新增假別</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>給薪</th><th>最小單位</th><th>年上限</th><th>要證明</th><th>啟用</th><th></th></tr>' +
     d.types.map(t => '<tr><td>' + esc(t.code) + '</td><td>' + esc(t.name) + '</td><td>' + esc(t.paid) + '</td><td>' + t.min_hours + ' 小時</td><td>' + (t.yearly_cap_hours ? t.yearly_cap_hours / 8 + ' 天' : '') + '</td><td>' + (t.need_proof ? '要' : '') + '</td><td>' + (t.enabled ? '是' : '否') + '</td><td><button class="btn s" data-et="' + esc(t.code) + '">修改</button></td></tr>').join('') + '</table></div></div>' +
-    '<div class="card"><h2>上班時間</h2><form id="sf" class="fg">' + [['work_start', '上班'], ['work_end', '下班'], ['lunch_start', '午休開始'], ['lunch_end', '午休結束']].map(([k, t]) => '<label class="f"><span>' + t + '</span><input type="time" name="' + k + '" value="' + esc(d.settings[k] || '') + '"></label>').join('') +
+    '<div class="card"><h2>上班時間</h2><form id="sf" class="fg">' + [['work_start', '上班'], ['work_end', '下班'], ['lunch_start', '午休開始'], ['lunch_end', '午休結束']].map(([k, t]) => '<label class="f"><span>' + t + '</span>' + timeSelect(k, d.settings[k]) + '</label>').join('') +
     '<label class="f"><span>公告發布單位（用、分隔）</span><input type="text" name="ann_publishers" value="' + esc(d.settings.ann_publishers || '') + '"></label><div><button class="btn p">儲存</button></div></form></div>';
   const re = () => VIEWS.admin(m);
   api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });
