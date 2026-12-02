@@ -108,7 +108,7 @@ try {
     New-Item -ItemType Directory (Join-Path $dir 'data\logs') -Force | Out-Null
     $ver = Join-Path $DataDir 'version.txt'; if (Test-Path $ver) { Copy-Item $ver (Join-Path $dir 'data\version.txt') -Force }
     $lines = @($Orig | Where-Object { $_ -notmatch $Drop }) + @(
-      '# 拆分服務：這個資料夾只跑' + $Names[$k] + '系統（' + $Tasks[$k] + '）',
+      ('# 拆分服務：這個資料夾只跑' + $Names[$k] + '系統（' + $Tasks[$k] + '）'),
       ('PORT=' + $Ports[$k]), ('APPS=' + $k), 'HOST=127.0.0.1', ('SERVICE_NAME=' + $Tasks[$k]), ('DRIVE_DIR=' + $DriveDir))
     if ($k -eq 'erp') { $lines += ('ERP_DRIVE_DIR=' + $ErpDrive) }
     if ($k -eq 'hr' -and $HrAdmins) { $lines += ('HR_ADMINS=' + $HrAdmins) }
