@@ -36,14 +36,17 @@
   <div class="state" id="state" role="status"></div>
   <div class="msg" style="margin-top:18px">上次更新紀錄</div>
   <pre id="log">（尚無）</pre>
-  <p class="msg">更新時服務會重新啟動約 10–30 秒；新版啟動失敗會自動還原。<a href="/pm/">回到專案儀表板</a></p>
+  <p class="msg">更新時服務會重新啟動約 10–30 秒；新版啟動失敗會自動還原。<a href="/pm/" id="back">回到專案儀表板</a></p>
 </div>
 <script>
+var UPD = location.pathname.replace(/\/+$/, "");
+if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { bk.href = "/hr/"; bk.textContent = "回到人資系統"; } }   // 每個系統各自的更新入口（/pm/admin/update、/hr/admin/update）
+
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var busy = false, timer = null, started = 0;
   function load(){
-    return fetch("/pm/admin/update/status", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    return fetch(UPD + "/status", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
       $("cur").textContent = j.current || "（未知）";
       var L = j.latest || {};
       $("new").textContent = L.sha || "—";
@@ -65,7 +68,7 @@
   $("go").addEventListener("click", function(){
     if (!confirm("確定要更新嗎？服務會重新啟動約 10–30 秒。")) return;
     $("go").disabled = true;
-    fetch("/pm/admin/update/run", {method:"POST"}).then(function(r){ return r.json(); }).then(function(j){
+    fetch(UPD + "/run", {method:"POST"}).then(function(r){ return r.json(); }).then(function(j){
       if (!j.ok) { $("state").className = "state bad"; $("state").textContent = j.error || "無法啟動更新"; $("go").disabled = false; return; }
       $("state").className = "state"; $("state").textContent = "已開始更新…";
       started = Date.now(); timer = setInterval(load, 4000);

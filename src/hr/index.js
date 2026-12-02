@@ -821,6 +821,15 @@ async function setupHr(app, { cfg, ROOT, log }) {
     } catch (e) { log('人資系統 列印錯誤', e); res.status(500).send('伺服器發生錯誤'); }
   });
 
+  // 系統更新入口：人資系統的「系統管理員」才能用（同一套程式，更新後專案、進銷存也一起更新）
+  require('../updater').getUpdater({ cfg, ROOT, log }).mount(app, '/hr/admin/update', async (req, res, next) => {
+    try {
+      const me = await session(tokenOf(req));
+      if (me && (await one("SELECT 1 AS x FROM hr_roles WHERE emp_id=? AND role='系統管理員'", [me.id]))) { req.who = me; return next(); }
+    } catch (e) { log('人資系統 更新頁登入檢查失敗', e); }
+    res.status(403).type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui,\'Microsoft JhengHei\',sans-serif;padding:32px;line-height:1.8">只有人資系統的「系統管理員」可以使用這一頁。<p><a href="/hr/">先登入人資系統</a>，再回到這一頁。</p></body>');
+  });
+
   // 網頁
   const pub = path.join(ROOT, 'public', 'hr');
   app.get(['/hr', '/hr/'], (req, res) => { if (req.path === '/hr') return res.redirect('/hr/'); res.set('Cache-Control', 'no-store').sendFile(path.join(pub, 'index.html')); });

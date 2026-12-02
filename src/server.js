@@ -189,20 +189,7 @@ async function main() {
     run('migrateTests', () => pm.call('migrateTestsToFiles_')).then(n => { if (n) log('已把 ' + n + ' 份研究試驗單轉成檔案（分類：試驗報告）'); })
       .catch(e => log('研究試驗單轉檔失敗', e));
 
-    // ===== 系統更新（只有管理員）：/pm/admin/update =====
-    // 按下更新 → 執行 Windows 排程工作 JakerUpdate（以 SYSTEM 身分跑 update.ps1 -Auto，失敗會自動還原）
-    const isWin = process.platform === 'win32';
-    const run$ = (cmd, args, timeout) => new Promise(ok => execFile(cmd, args, { timeout: timeout || 30000, windowsHide: true },
-      (err, out, errOut) => ok({ err, out: String(out || ''), errOut: String(errOut || '') })));
-    const ps = script => run$('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]);
-    if (isWin) {
-      const arg = '-NoProfile -ExecutionPolicy Bypass -File "' + path.join(ROOT, 'update.ps1') + '" -Auto';
-      ps("$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '" + arg.replace(/'/g, "''") + "' -WorkingDirectory '" + ROOT.replace(/'/g, "''") + "';" +
-        "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;" +
-        "$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries;" +
-        "Register-ScheduledTask -TaskName 'JakerUpdate' -Action $a -Principal $p -Settings $s -Force | Out-Null")
-        .then(r => { if (r.err) log('建立更新排程 JakerUpdate 失敗', r.errOut || r.err.message); });
-    }
+    // ===== 系統更新（只有管理員）：/pm/admin/update（共用 src/updater.js） =====
     async function adminOf(req) {
       const t = cookieToken(req);
       if (!t) return null;
@@ -220,45 +207,7 @@ async function main() {
         '<body style="font-family:system-ui,\'Microsoft JhengHei\',sans-serif;padding:32px;line-height:1.8">只有專案系統的「管理員」可以使用這一頁。' +
         '<p><a href="/pm/">先登入專案儀表板</a>，再回到這一頁。</p></body>');
     }
-    function readLog() {
-      try {
-        const b = fs.readFileSync(path.join(cfg.dataDir, 'logs', 'update.log'));
-        const txt = b[0] === 0xff && b[1] === 0xfe ? b.slice(2).toString('utf16le') : b.toString('utf8').replace(/^﻿/, '');
-        return txt.split(/\r?\n/).filter(l => l.trim() && !/^\*{5,}|^(Windows PowerShell|開始時間|Start time|Username|RunAs|Machine|Host Application|Process ID|PSVersion|PSEdition|PSCompatible|BuildVersion|CLRVersion|WSManStack|PSRemoting|Serialization|使用者|執行身分|電腦)/.test(l)).slice(-30).join('\n');
-      } catch (e) { return ''; }
-    }
-    let latestCache = { at: 0, v: null };
-    async function latest() {
-      if (Date.now() - latestCache.at < 15000 && latestCache.v) return latestCache.v;
-      const env = readEnvFile(path.join(ROOT, '.env'));
-      const token = String(env.GITHUB_TOKEN || '').replace(/[^A-Za-z0-9_]/g, ''), repo = env.GITHUB_REPO || 'Jakerelectric/jaker-server';
-      if (!token) return { error: '測試機還沒設定 GitHub 權杖' };
-      try {
-        const r = await fetch('https://api.github.com/repos/' + repo + '/commits/main?t=' + Date.now(), { headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'jaker-server', Accept: 'application/vnd.github+json', 'Cache-Control': 'no-cache' }, cache: 'no-store' });
-        if (!r.ok) return { error: 'GitHub 回應 ' + r.status + '（權杖可能過期）' };
-        const c = await r.json();
-        const v = { sha: c.sha.slice(0, 7), msg: String(c.commit.message).split('\n')[0], at: c.commit.committer && c.commit.committer.date };
-        latestCache = { at: Date.now(), v };
-        return v;
-      } catch (e) { log('查詢 GitHub 版本失敗', e); return { error: '連不到 GitHub（' + String((e.cause && e.cause.code) || e.message).slice(0, 80) + '）' }; }
-    }
-    app.get('/pm/admin/update/status', requireAdmin, async (req, res) => {
-      let current = '';
-      try { current = fs.readFileSync(path.join(cfg.dataDir, 'version.txt'), 'utf8').trim(); } catch (e) {}
-      let running = false;
-      if (isWin) { const r = await ps("(Get-ScheduledTask -TaskName 'JakerUpdate' -ErrorAction SilentlyContinue).State"); running = /Running/i.test(r.out); }
-      res.set('Cache-Control', 'no-store').json({ ok: true, current, latest: await latest(), running, log: readLog(), canRun: isWin });
-    });
-    app.post('/pm/admin/update/run', requireAdmin, async (req, res) => {
-      if (!isWin) return res.json({ ok: false, error: '只有 Windows 主機能執行' });
-      const r = await ps("Start-ScheduledTask -TaskName 'JakerUpdate'");
-      if (r.err) { log('啟動更新失敗', r.errOut || r.err.message); return res.json({ ok: false, error: '啟動更新失敗：' + (r.errOut || r.err.message).slice(0, 200) }); }
-      log('管理員 ' + req.who.name + ' 從網頁啟動系統更新');
-      res.json({ ok: true });
-    });
-    app.get('/pm/admin/update', requireAdmin, (req, res) => {
-      res.set('Cache-Control', 'no-store').sendFile(path.join(ROOT, 'public', 'update.html'));
-    });
+    require('./updater').getUpdater({ cfg, ROOT, log }).mount(app, '/pm/admin/update', requireAdmin);
 
     // 定時工作（每日提醒、週五提醒、週一報告）：只有 LINE 開啟時才跑
     if (cfg.lineEnabled) {
