@@ -25,6 +25,9 @@ $Orig = @(Get-Content $EnvFile -Encoding UTF8)
 function Get-Val($lines, $key) { $l = $lines | Where-Object { $_ -match "^\s*$key\s*=" } | Select-Object -First 1; if ($l) { ($l -split '=', 2)[1].Trim() } else { '' } }
 if ((Get-Val $Orig 'STORE') -eq 'file') { Fail '這台的 .env 是 STORE=file（單機版），不是公司主機。' }
 if (Get-Val $Orig 'GATEWAY_ROUTES') { Fail '這台已經拆分過了（.env 裡有 GATEWAY_ROUTES）。' }
+# 防呆：拆出去的資料夾（-erp、-hr）不能再拆
+if ((Split-Path $Root -Leaf) -match '-(erp|hr)$' -or ((Get-Val $Orig 'SERVICE_NAME') -and (Get-Val $Orig 'SERVICE_NAME') -ne 'JakerServer')) { Fail '這是拆分出去的系統資料夾，不能在這裡執行。請到名稱後面沒有 -erp、-hr 的原本資料夾執行。' }
+if (-not (Get-Val $Orig 'APPS')) { Fail '.env 裡沒有 APPS 設定，看起來不是主要資料夾，沒有做任何變更。請把畫面拍給 Claude。' }
 
 $apps = @((Get-Val $Orig 'APPS') -split '[,\s]+' | Where-Object { $_ })
 if (-not $apps.Count) { $apps = @('pm') }
