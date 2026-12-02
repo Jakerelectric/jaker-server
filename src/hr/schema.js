@@ -71,6 +71,8 @@ const TABLES = {
     ['approver_id', 'VARCHAR(40) NOT NULL', '簽核人'], ['slot', V(20), '簽核欄（主管／廠長部長／總經理）'], ['amount', D, '金額（算額度用）'],
     ['result', 'VARCHAR(10) NOT NULL DEFAULT \'待簽\'', '結果（待簽／核准／退回／略過）'], ['comment', T, '意見'], ['acted_at', TS, '簽核時間']],
     idx: ['doc_type,doc_no', 'approver_id,result'] },
+  hr_relatives: { name: '在職親屬', cols: [['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['relative_id', 'VARCHAR(40) NOT NULL', '親屬的員工編號'], ['relation', V(20), '對方是本人的什麼人（例：配偶、父母）'], ['note', V(200), '備註']],
+    idx: ['unique:emp_id,relative_id', 'relative_id'] },
   hr_signatures: { name: '簽名檔', cols: [['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['file_id', 'INT NOT NULL', '檔案編號'], ['active', 'TINYINT NOT NULL DEFAULT 1', '使用中']],
     idx: ['emp_id'] },
   hr_announcements: { name: '公告', cols: [

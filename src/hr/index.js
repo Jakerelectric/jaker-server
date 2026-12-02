@@ -20,6 +20,8 @@ const { renderPrint } = require('./print');
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
 class UserError extends Error {}
+// 關係與反向關係
+const REL_INV = { '配偶': '配偶', '父母': '子女', '子女': '父母', '兄弟姊妹': '兄弟姊妹', '祖父母': '孫子女', '孫子女': '祖父母', '叔伯姑舅姨': '姪甥', '姪甥': '叔伯姑舅姨', '姻親': '姻親', '其他親屬': '其他親屬' };
 const fail = m => { throw new UserError(m); };
 const S = v => (v == null ? '' : String(v)).trim();
 const num = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/,/g, '')); return isFinite(n) ? n : null; };
@@ -276,6 +278,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const leaves = await sql('SELECT l.*, t.name AS type_name, t.is_annual FROM hr_leave_requests l LEFT JOIN hr_leave_types t ON t.code=l.type_code WHERE l.emp_id=? ORDER BY l.start_at DESC LIMIT 200', [id]);
       const adjust = await sql('SELECT * FROM hr_leave_adjustments WHERE emp_id=?', [id]);
       const reviews = await sql('SELECT * FROM hr_reviews WHERE emp_id=? ORDER BY period DESC', [id]);
+      const canRel = c.hr || c.gm || c.admin;
+      const relatives = canRel ? (await sql('SELECT relative_id, relation, note FROM hr_relatives WHERE emp_id=?', [id])).map(r => ({ id: r.relative_id, name: (c.org.emp(r.relative_id) || {}).name || r.relative_id,
+        unit: c.org.emp(r.relative_id) ? empPublic(c.org, c.org.emp(r.relative_id)).unit : '', status: (c.org.emp(r.relative_id) || {}).status, relation: r.relation, note: r.note })) : null;
       if (rel !== 'self') audit(c.me.id, '查看人員資料', id);
       const yr = todayStr().slice(0, 4);
       const otherTypes = {};
@@ -284,7 +289,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         rel, canEditAll: c.hr || c.admin, canEditContact: rel === 'self' || c.hr || c.admin,
         canReview: rel === 'boss' || (rel === 'gm' && c.org.chain(id).includes(c.me.id)), canSelfNote: rel === 'self',
         emp: Object.assign({}, e, { unit: u ? u.name : (e.admin_dept || ''), boss_id: boss, boss_name: boss ? (c.org.emp(boss) || {}).name : '', roles: c.org.rolesOf(id) }),
-        jd, annual: annualSummary(e, leaves, adjust), otherTypes, leaves, adjust: c.hr || c.admin || rel === 'self' ? adjust : [], reviews,
+        jd, relatives, canEditRelatives: c.hr || c.admin, relationNames: Object.keys(REL_INV), annual: annualSummary(e, leaves, adjust), otherTypes, leaves, adjust: c.hr || c.admin || rel === 'self' ? adjust : [], reviews,
         units: Array.from(c.org.units.values()).map(x => ({ code: x.code, name: x.name, parent_code: x.parent_code })),
         staff: Array.from(c.org.emps.values()).filter(x => x.status !== '離職').map(x => ({ emp_id: x.emp_id, name: x.name }))
       };
@@ -320,6 +325,27 @@ async function setupHr(app, { cfg, ROOT, log }) {
       await sql('INSERT INTO hr_job_descriptions (emp_id,' + f.join(',') + ',created_at,updated_at,updated_by) VALUES (?' + ',?'.repeat(f.length) + ',?,?,?) ON DUPLICATE KEY UPDATE ' + f.map(k => k + '=VALUES(' + k + ')').join(',') + ', updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)',
         [id].concat(v, [nowStr(), nowStr(), c.me.id]));
       audit(c.me.id, '修改職務說明書', id);
+      return API.person(c, { id });
+    },
+    /** 在職親屬：雙向記錄（A 的配偶是 B ＝ B 的配偶是 A；A 的父母是 B ＝ B 的子女是 A） */
+    async relativeSave(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資可以設定在職親屬。');
+      const id = S(a.emp_id), rid = S(a.relative_id), r = S(a.relation);
+      if (!c.org.emp(id) || !c.org.emp(rid)) fail('找不到這位同仁。');
+      if (id === rid) fail('不能選自己。');
+      if (!REL_INV[r]) fail('請選關係。');
+      const note = clip(a.note, 200) || null, now = nowStr();
+      const up = 'INSERT INTO hr_relatives (emp_id,relative_id,relation,note,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE relation=VALUES(relation), note=VALUES(note), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)';
+      await sql(up, [id, rid, r, note, now, now, c.me.id]);
+      await sql(up, [rid, id, REL_INV[r], note, now, now, c.me.id]);
+      audit(c.me.id, '設定在職親屬', id + '↔' + rid, r);
+      return API.person(c, { id });
+    },
+    async relativeRemove(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資可以設定在職親屬。');
+      const id = S(a.emp_id), rid = S(a.relative_id);
+      await sql('DELETE FROM hr_relatives WHERE (emp_id=? AND relative_id=?) OR (emp_id=? AND relative_id=?)', [id, rid, rid, id]);
+      audit(c.me.id, '移除在職親屬', id + '↔' + rid);
       return API.person(c, { id });
     },
     async adjustSave(c, a) {
@@ -622,18 +648,22 @@ async function setupHr(app, { cfg, ROOT, log }) {
     const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM hr_approvals WHERE doc_type=? AND doc_no=? AND approver_id=?', [docType, doc.no, c.me.id]);
     return r.n > 0;
   }
+  async function relationTo(approver, empId) {
+    const r = await one('SELECT relation FROM hr_relatives WHERE emp_id=? AND relative_id=?', [approver, empId]);
+    return r ? r.relation : null;
+  }
   async function docSummary(c, docType, no) {
     if (docType === 'leave') {
       const l = await one('SELECT l.*, t.name AS type_name FROM hr_leave_requests l LEFT JOIN hr_leave_types t ON t.code=l.type_code WHERE l.no=?', [no]);
       if (!l) return null;
       return { doc_type: 'leave', doc_no: no, label: '請假單', who: (c.org.emp(l.emp_id) || {}).name, title: l.type_name + ' ' + l.hours + ' 小時', detail: String(l.start_at).slice(0, 16) + ' ～ ' + String(l.end_at).slice(0, 16) + (l.reason ? '｜' + l.reason : ''), status: l.status,
         agent: l.agent_id ? (c.org.emp(l.agent_id) || {}).name : '',
-        sameTime: await overlapLeaves(c, l.emp_id, String(l.start_at), String(l.end_at), no) };
+        sameTime: await overlapLeaves(c, l.emp_id, String(l.start_at), String(l.end_at), no), relative: await relationTo(c.me.id, l.emp_id) };
     }
     const t = await one('SELECT * FROM hr_trips WHERE no=?', [no]); if (!t) return null;
     const kinds = { domestic: '國內出差費用', overseas_plan: '國外出差計畫', overseas: '國外出差費用' };
     return { doc_type: 'trip', doc_no: no, label: kinds[t.kind], kind: t.kind, who: (c.org.emp(t.emp_id) || {}).name, title: t.destination,
-      detail: String(t.start_at).slice(0, 10) + ' ～ ' + String(t.end_at).slice(0, 10) + '｜' + (t.kind === 'overseas_plan' ? '預估 ' + (t.est_amount || 0) + ' ' + (t.currency || '') : '台幣 ' + Math.round(Number(t.total_twd) || 0).toLocaleString()), status: t.status, urgent: !!t.urgent };
+      detail: String(t.start_at).slice(0, 10) + ' ～ ' + String(t.end_at).slice(0, 10) + '｜' + (t.kind === 'overseas_plan' ? '預估 ' + (t.est_amount || 0) + ' ' + (t.currency || '') : '台幣 ' + Math.round(Number(t.total_twd) || 0).toLocaleString()), status: t.status, urgent: !!t.urgent, relative: await relationTo(c.me.id, t.emp_id) };
   }
   /** 主管簽假參考：同部門（同一個最上層單位）＋主管自己的部屬，在這段時間也請假的人（不顯示假別與事由） */
   function teamOf(c, empId) {
