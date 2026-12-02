@@ -40,13 +40,16 @@
 </div>
 <script>
 var UPD = location.pathname.replace(/\/+$/, "");
+var TOK = ""; if (/^\/erp\//.test(UPD)) { try { TOK = sessionStorage.getItem("inv.token") || ""; } catch (e) {} var be = document.getElementById("back"); if (be) { be.href = "/erp/"; be.textContent = "回到進銷存"; } }
+var HDR = TOK ? { "X-Token": TOK } : {};
 if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { bk.href = "/hr/"; bk.textContent = "回到人資系統"; } }   // 每個系統各自的更新入口（/pm/admin/update、/hr/admin/update）
 
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var busy = false, timer = null, started = 0;
   function load(){
-    return fetch(UPD + "/status", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    return fetch(UPD + "/status", {cache:"no-store", headers: HDR}).then(function(r){ return r.json(); }).then(function(j){
+      if (j.ok === false) { $("state").className = "state bad"; $("state").textContent = j.error || "沒有權限"; $("go").disabled = true; return; }
       $("cur").textContent = j.current || "（未知）";
       var L = j.latest || {};
       $("new").textContent = L.sha || "—";
@@ -68,7 +71,7 @@ if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { b
   $("go").addEventListener("click", function(){
     if (!confirm("確定要更新嗎？服務會重新啟動約 10–30 秒。")) return;
     $("go").disabled = true;
-    fetch(UPD + "/run", {method:"POST"}).then(function(r){ return r.json(); }).then(function(j){
+    fetch(UPD + "/run", {method:"POST", headers: HDR}).then(function(r){ return r.json(); }).then(function(j){
       if (!j.ok) { $("state").className = "state bad"; $("state").textContent = j.error || "無法啟動更新"; $("go").disabled = false; return; }
       $("state").className = "state"; $("state").textContent = "已開始更新…";
       started = Date.now(); timer = setInterval(load, 4000);

@@ -1432,6 +1432,11 @@ nav.tabs [data-tab].g-off{display:none}
         <div id="dxMsg"></div>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
       </div>
+      <div class="panel" id="updPanel" hidden>
+        <h3>系統更新</h3>
+        <p class="muted" style="font-size:13px;margin:0 0 8px">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，會一起更新並重新啟動約 10–30 秒。</p>
+        <a class="btn sm primary" href="/erp/admin/update">開啟更新頁</a>
+      </div>
     </div>
   </section>
 
@@ -2238,6 +2243,7 @@ const packCell = t => { const p = [];
 function rcptMine(t){ const U = S.user || {}; if (U.role === "admin") return true; const L = String(U.whAllow || "").split(",").filter(Boolean); return L.length ? L.includes(t.whId) : !!PM().wh; }
 /* ---------- 鼎新工具（管理員）：在主機上執行只讀的試算／抽樣 ---------- */
 let DX_LAST = { name: "", text: "" };
+if (!(window.google && google.script && google.script.run) && location.pathname.startsWith("/erp")) $("updPanel").hidden = false;   // 只有在公司主機上才有更新
 document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", async () => {
   const tool = b.dataset.dx; msg("dxMsg", "執行中，請稍候（最多幾分鐘）…", "ok");
   document.querySelectorAll("[data-dx]").forEach(x => x.disabled = true);

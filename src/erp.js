@@ -210,6 +210,14 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
   });
   if (cfg.store !== 'file') cron.schedule('0 18 * * *', () => syncDx('每日 18:00').catch(e => log('進銷存 鼎新同步失敗', e)), { timezone: 'Asia/Taipei' });
 
+  // 系統更新入口（進銷存的管理員）：同一套程式，更新後專案、人資也一起更新
+  require('./updater').getUpdater({ cfg, ROOT, log }).mount(app, '/erp/admin/update', async (req, res, next) => {
+    let u = null;
+    try { u = await run('updAuth', () => rt.call('session_', String(req.get('x-token') || '').slice(0, 400))); } catch (e) { u = null; }
+    if (u && u.role === 'admin') { req.who = u; return next(); }
+    res.status(403).json({ ok: false, error: '只有進銷存的管理員可以使用。請從進銷存的「系統更新」按鈕進來。' });
+  }, { openPage: true });
+
   // 資料庫檢查（管理員，只讀）：比對某張表的欄位對照（gas_columns）與資料表實際欄位、各欄有值的筆數、最新兩筆原始資料
   app.post('/erp/admin/dbinfo', express.json({ limit: '10kb' }), async (req, res) => {
     const b = req.body || {};

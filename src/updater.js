@@ -60,10 +60,12 @@ function createUpdater({ cfg, ROOT, log }) {
       res.json({ ok: true });
     };
     /** 掛一個更新入口：base 例如 '/hr/admin/update'；guard 是 Express middleware，通過時設定 req.who */
-    function mount(app, base, guard) {
+    // opts.openPage：頁面本身不擋（登入資訊在瀏覽器分頁裡，由頁面帶 X-Token 查狀態、按更新時再檢查）
+    function mount(app, base, guard, opts) {
       app.get(base + '/status', guard, status);
       app.post(base + '/run', guard, runUpdate);
-      app.get(base, guard, (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(ROOT, 'public', 'update.html')));
+      const page = (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(ROOT, 'public', 'update.html'));
+      if (opts && opts.openPage) app.get(base, page); else app.get(base, guard, page);
     }
     return { mount };
 }
