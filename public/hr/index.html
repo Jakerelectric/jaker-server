@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>傑克電機 人資系統</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2430;--mute:#6b7280;--line:#e3e6eb;--pri:#1f5fa8;--pri2:#e8f0fa;--ok:#1d7a46;--warn:#b26a00;--bad:#b42318;--r:10px}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+a{color:var(--pri)}button,input,select,textarea{font:inherit}
+header{position:sticky;top:0;z-index:5;background:#16365c;color:#fff;display:flex;align-items:center;gap:12px;padding:0 16px;height:52px}
+header b{font-size:16px;letter-spacing:1px;white-space:nowrap}header .who{margin-left:auto;font-size:13px;opacity:.9;white-space:nowrap}
+nav{display:flex;gap:2px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line);padding:0 8px;position:sticky;top:52px;z-index:4}
+nav a{padding:11px 12px;text-decoration:none;color:var(--ink);white-space:nowrap;border-bottom:3px solid transparent;position:relative}
+nav a.on{border-color:var(--pri);color:var(--pri);font-weight:600}
+.dot{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;text-align:center;padding:0 5px;margin-left:4px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.card h2{font-size:17px;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h2 .sp{flex:1}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{color:var(--mute);font-weight:600;white-space:nowrap}
+.tw{overflow-x:auto}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;cursor:pointer;color:var(--ink)}
+.btn.p{background:var(--pri);border-color:var(--pri);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.bad{color:var(--bad);border-color:#f0c7c3}
+.btn.s{padding:3px 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
+label.f{display:block;margin-bottom:10px}label.f>span{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
+input[type=text],input[type=number],input[type=date],input[type=datetime-local],input[type=password],select,textarea{width:100%;padding:8px 10px;border:1px solid #cfd4db;border-radius:8px;background:#fff}
+textarea{min-height:80px;resize:vertical}
+.fg{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eef0f3;color:#374151;white-space:nowrap}
+.tag.ok{background:#e3f4ea;color:var(--ok)}.tag.warn{background:#fff3df;color:var(--warn)}.tag.bad{background:#fde8e6;color:var(--bad)}.tag.pri{background:var(--pri2);color:var(--pri)}
+.mute{color:var(--mute);font-size:13px}.big{font-size:26px;font-weight:700}
+.stat{display:flex;gap:18px;flex-wrap:wrap}.stat>div{min-width:90px}
+.empty{color:var(--mute);text-align:center;padding:18px}
+.ann{border-left:4px solid var(--line);padding:6px 0 6px 12px;margin-bottom:12px}.ann.pin{border-color:var(--pri)}.ann h3{margin:0;font-size:15px}.ann .body{white-space:pre-wrap;font-size:14px;margin-top:4px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2430;color:#fff;padding:10px 18px;border-radius:8px;z-index:50;max-width:90vw}
+.toast.err{background:var(--bad)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;z-index:40;overflow:auto;padding:30px 12px}
+.modal>div{background:#fff;border-radius:var(--r);width:min(760px,100%);padding:18px}
+.modal h3{margin:0 0 12px}
+.login{max-width:360px;margin:12vh auto}
+.side{border:1px dashed #cfd4db;border-radius:8px;padding:10px;background:#fafbfc;margin:8px 0}
+.items td input{padding:5px 6px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:12px}.cal div{min-height:44px;background:#fafbfc;border-radius:4px;padding:2px 4px}
+.cal .h{background:none;min-height:0;text-align:center;color:var(--mute)}.cal .off{background:#fde8e6}.cal .ev{background:var(--pri2)}.cal .td{outline:2px solid var(--pri)}
+@media (max-width:600px){main{padding:10px}.card{padding:12px}header b{font-size:15px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const $ = (s, el) => (el || document).querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const d10 = s => String(s || '').slice(0, 10), d16 = s => String(s || '').slice(0, 16);
+const money = n => n == null || n === '' ? '' : Math.round(Number(n)).toLocaleString('en-US');
+const TOKEN_KEY = 'jaker.token';
+let TOKEN = ''; try { TOKEN = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
+let ME = null;
+
+function toast(m, err) { const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), err ? 5000 : 2500); }
+function setToken(t) { TOKEN = t; try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+  document.cookie = 'jk_t=' + (t ? encodeURIComponent(t) : '') + '; path=/hr; SameSite=Lax' + (t ? '; max-age=2592000' : '; max-age=0') + (location.protocol === 'https:' ? '; Secure' : ''); }
+async function api(fn, arg) {
+  const r = await fetch('/hr/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: JSON.stringify({ fn, arg: arg || {} }) });
+  let j; try { j = await r.json(); } catch (e) { throw new Error('伺服器沒有回應，請稍後再試。'); }
+  if (j.login) { setToken(''); showLogin(); throw new Error(j.error); }
+  if (!j.ok) throw new Error(j.error || '發生錯誤');
+  return j.v;
+}
+async function run(fn, arg, okMsg) { try { const v = await api(fn, arg); if (okMsg) toast(okMsg); return v; } catch (e) { toast(e.message, true); throw e; } }
+const fileToB64 = f => new Promise((res, rej) => { if (!f) return res(null); const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: r.result }); r.onerror = rej; r.readAsDataURL(f); });
+function modal(html, onMount) {
+  const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div>' + html + '</div>';
+  m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); });
+  document.body.appendChild(m); if (onMount) onMount(m.firstChild, () => m.remove()); return m;
+}
+const statusTag = s => '<span class="tag ' + ({ '已核准': 'ok', '已付款': 'ok', '簽核中': 'warn', '已收件': 'pri', '預計': 'pri', '退回': 'bad', '已取消': '' }[s] || '') + '">' + esc(s) + '</span>';
+const formData = el => { const o = {}; el.querySelectorAll('[name]').forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value; }); return o; };
+const opt = (list, val, blank) => (blank !== undefined ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(x => { const v = typeof x === 'object' ? x.v : x, t = typeof x === 'object' ? x.t : x; return '<option value="' + esc(v) + '"' + (String(v) === String(val == null ? '' : val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
+const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
+
+/* ---------------- 登入 ---------------- */
+function showLogin() {
+  $('#app').innerHTML = '<div class="login card"><h2>傑克電機 人資系統</h2><p class="mute">用行政服務入口的員工編號與密碼登入。</p>' +
+    '<form id="lf"><label class="f"><span>員工編號</span><input type="text" name="empId" autocomplete="username" required></label>' +
+    '<label class="f"><span>密碼</span><input type="password" name="pin" autocomplete="current-password" required></label><button class="btn p" style="width:100%">登入</button></form></div>';
+  $('#lf').onsubmit = async e => {
+    e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true;
+    try {
+      const r = await fetch('/hr/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formData(e.target)) }).then(r => r.json());
+      if (!r.ok) throw new Error(r.error); setToken(r.token); boot();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  };
+}
+
+/* ---------------- 版面 ---------------- */
+const PAGES = [
+  ['home', '公佈欄'], ['me', '我的資料'], ['leave', '請假'], ['trip', '出差'], ['approve', '簽核'], ['people', '人員'], ['admin', '系統設定']
+];
+async function boot() {
+  if (!TOKEN) return showLogin();
+  try { ME = await api('me'); } catch (e) { return; }
+  if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
+  $('#app').innerHTML = '<header><b>傑克電機 人資系統</b><span class="who">' + esc(ME.name) + '（' + esc(ME.id) + '）　<a href="#" id="lo" style="color:#cfe0f5">登出</a></span></header><nav id="nav"></nav><main id="main"></main>';
+  $('#lo').onclick = e => { e.preventDefault(); setToken(''); showLogin(); };
+  window.onhashchange = render; render();
+}
+function navHtml(cur) {
+  const show = p => p === 'people' ? (ME.isManager || ME.roles.some(r => ['系統管理員', '總經理', '人資主管', '人資'].includes(r)))
+    : p === 'admin' ? ME.roles.some(r => ['系統管理員', '人資主管', '人資'].includes(r)) : true;
+  return PAGES.filter(p => show(p[0])).map(([k, t]) => '<a href="#' + k + '" class="' + (k === cur ? 'on' : '') + '">' + t +
+    (k === 'approve' && ME.pendingApprovals ? '<span class="dot">' + ME.pendingApprovals + '</span>' : '') + (k === 'home' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</a>').join('');
+}
+async function render() {
+  const [page, arg] = (location.hash.slice(1) || 'home').split('/');
+  $('#nav').innerHTML = navHtml(page);
+  const m = $('#main'); m.innerHTML = '<div class="empty">載入中…</div>';
+  try { await (VIEWS[page] || VIEWS.home)(m, arg && decodeURIComponent(arg)); }
+  catch (e) { m.innerHTML = '<div class="card empty">' + esc(e.message) + '</div>'; }
+}
+async function refreshMe() { try { ME = await api('me'); $('#nav').innerHTML = navHtml((location.hash.slice(1) || 'home').split('/')[0]); } catch (e) {} }
+
+/* ---------------- 公佈欄 ---------------- */
+const VIEWS = {};
+VIEWS.home = async m => {
+  const b = await api('board');
+  const anns = b.anns.map(a => '<div class="ann' + (a.pinned ? ' pin' : '') + '"><h3>' + (a.pinned ? '📌 ' : '') + esc(a.title) + '</h3><div class="mute">' + esc(d10(a.publish_on)) + (a.publisher ? '　' + esc(a.publisher) : '') +
+    (a.file_id ? '　<a href="/hr/file/' + a.file_id + '" target="_blank">附件</a>' : '') + '</div><div class="body">' + esc(a.body || '') + '</div>' +
+    (a.need_ack ? (a.acked ? '<span class="tag ok">已確認</span>' : '<button class="btn s p" data-ack="' + a.id + '">我已閱讀</button>') : '') +
+    (b.canPublish ? ' <button class="btn s" data-edit="' + a.id + '">修改</button> <button class="btn s bad" data-rm="' + a.id + '">下架</button>' + (a.need_ack ? ' <button class="btn s" data-reads="' + a.id + '">閱讀狀況</button>' : '') : '') + '</div>').join('') || '<div class="empty">目前沒有公告</div>';
+  const away = b.week.away.map(a => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.unit) + '</td><td>' + esc(d16(a.start_at).slice(5)) + ' ～ ' + esc(d16(a.end_at).slice(5)) + '</td><td>' + esc(a.agent || '') + '</td></tr>').join('');
+  const docs = groupBy(b.docs, 'category');
+  const today = ME.today, yr = today.slice(0, 4);
+  m.innerHTML = '<div class="grid"><div><div class="card"><h2>公告<span class="sp"></span>' + (b.canPublish ? '<button class="btn s p" id="newAnn">發布公告</button>' : '') + '</h2>' + anns + '</div>' +
+    '<div class="card"><h2>本週休假（' + esc(b.week.from.slice(5)) + ' ～ ' + esc(b.week.to.slice(5)) + '）</h2>' + (away ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>代理人</th></tr>' + away + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div></div>' +
+    '<div><div class="card"><h2>年行事曆<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newCal">新增</button>' : '') + '</h2><div class="row" style="margin-bottom:6px"><button class="btn s" id="pm">‹</button><b id="ml"></b><button class="btn s" id="nm">›</button></div><div id="cal"></div><div id="calList" style="margin-top:8px"></div></div>' +
+    '<div class="card"><h2>規章與表單<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newDoc">上傳</button>' : '') + '</h2>' +
+    (Object.keys(docs).map(k => '<div class="mute" style="margin-top:6px">' + esc(k) + '</div>' + docs[k].map(d => '<div class="row"><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute">' + esc(d.version || '') + (d.effective_on ? '　' + esc(d10(d.effective_on)) + ' 生效' : '') + '</span>' + (b.canPublish ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>' +
+    '<div class="card"><h2>分機表<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div></div></div>';
+  // 分機
+  const extRows = b.people.map(p => ({ dept: p.unit, name: p.name, title: p.title, ext: p.ext })).concat(b.exts.map(x => Object.assign({ shared: true }, x)));
+  const drawExt = q => { $('#extt').innerHTML = '<tr><th>部門</th><th>姓名</th><th>職稱</th><th>分機</th></tr>' + extRows.filter(x => !q || [x.dept, x.name, x.title, x.ext].join(' ').includes(q))
+    .map(x => '<tr><td>' + esc(x.dept) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.title || '') + '</td><td><b>' + esc(x.ext) + '</b>' + (x.shared && b.canPublish ? ' <button class="btn s bad" data-rmext="' + x.id + '">刪</button>' : '') + '</td></tr>').join(''); };
+  drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
+  // 行事曆
+  let cm = today.slice(0, 7);
+  const drawCal = () => {
+    $('#ml').textContent = cm.replace('-', ' 年 ') + ' 月';
+    const first = new Date(cm + '-01T00:00:00Z'), days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const ev = b.cal.filter(c => d10(c.day).startsWith(cm));
+    let h = '日一二三四五六'.split('').map(x => '<div class="h">' + x + '</div>').join('') + '<div style="background:none"></div>'.repeat(first.getUTCDay());
+    for (let d = 1; d <= days; d++) { const k = cm + '-' + String(d).padStart(2, '0'), es = ev.filter(e => d10(e.day) === k), wd = new Date(k + 'T00:00:00Z').getUTCDay();
+      const off = es.some(e => e.kind === '假日' && !e.workday) || ((wd === 0 || wd === 6) && !es.some(e => e.workday));
+      h += '<div class="' + (off ? 'off ' : '') + (es.length ? 'ev ' : '') + (k === today ? 'td' : '') + '"><b>' + d + '</b>' + es.map(e => '<div>' + esc(e.title) + '</div>').join('') + '</div>'; }
+    $('#cal').innerHTML = '<div class="cal">' + h + '</div>';
+    $('#calList').innerHTML = ev.map(e => '<div class="row mute">' + esc(d10(e.day).slice(5)) + ' <span class="tag">' + esc(e.kind) + (e.workday ? '·補班' : '') + '</span> ' + esc(e.title) + (b.canPublish ? ' <button class="btn s bad" data-rmcal="' + e.id + '">刪</button>' : '') + '</div>').join('');
+  };
+  const mv = n => { const d = new Date(cm + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); cm = d.toISOString().slice(0, 7); drawCal(); };
+  $('#pm').onclick = () => mv(-1); $('#nm').onclick = () => mv(1); drawCal();
+  const re = () => VIEWS.home(m);
+  m.onclick = async e => {
+    const t = e.target, d = t.dataset;
+    if (d.ack) { await run('annAck', { id: +d.ack }, '已確認'); refreshMe(); re(); }
+    else if (d.rm && confirm('確定下架這則公告？')) { await run('annRemove', { id: +d.rm }, '已下架'); re(); }
+    else if (d.edit) annForm(b.anns.find(a => a.id == d.edit), re, b.publishers);
+    else if (d.reads) { const r = await run('annReads', { id: +d.reads }); modal('<h3>閱讀狀況</h3><p><b>已讀 ' + r.read.length + '</b>：' + r.read.map(x => esc(x.name)).join('、') + '</p><p><b style="color:var(--bad)">未讀 ' + r.unread.length + '</b>：' + r.unread.map(x => esc(x.name)).join('、') + '</p><button class="btn" data-close>關閉</button>'); }
+    else if (d.rmdoc && confirm('確定下架？')) { await run('docRemove', { id: +d.rmdoc }); re(); }
+    else if (d.rmext && confirm('確定刪除？')) { await run('extRemove', { id: +d.rmext }); re(); }
+    else if (d.rmcal && confirm('確定刪除這天的行事曆？')) { await run('calRemove', { id: +d.rmcal }); re(); }
+    else if (t.id === 'newAnn') annForm(null, re, b.publishers);
+    else if (t.id === 'newCal') formModal('新增行事曆', '<label class="f"><span>日期</span><input type="date" name="day" required></label><label class="f"><span>類別</span><select name="kind">' + opt(['公司', '假日', '人事']) + '</select></label><label class="f"><span>內容</span><input type="text" name="title" required></label><label><input type="checkbox" name="workday"> 這天要上班（補班日）</label>', v => api('calSave', v), re);
+    else if (t.id === 'newExt') formModal('新增共用分機', '<div class="fg"><label class="f"><span>單位／地點</span><input type="text" name="dept"></label><label class="f"><span>名稱</span><input type="text" name="name" placeholder="例：會議室、警衛室"></label><label class="f"><span>分機</span><input type="text" name="ext" required></label><label class="f"><span>排序</span><input type="number" name="sort"></label></div>', v => api('extSave', v), re);
+    else if (t.id === 'newDoc') formModal('上傳規章或表單', '<div class="fg"><label class="f"><span>分類</span><select name="category">' + opt(['規章制度', '表單下載', '員工守則', '其他']) + '</select></label><label class="f"><span>名稱</span><input type="text" name="title" required placeholder="同名稱上傳會取代舊版"></label><label class="f"><span>版本</span><input type="text" name="version" placeholder="例：115 年版"></label><label class="f"><span>生效日</span><input type="date" name="effective_on"></label></div><label class="f"><span>檔案（Word、PDF、Excel）</span><input type="file" name="_file" required></label>',
+      async (v, el) => api('docSave', Object.assign(v, { file: await fileToB64(el.querySelector('[name=_file]').files[0]) })), re);
+  };
+};
+function groupBy(a, k) { const o = {}; a.forEach(x => (o[x[k] || '其他'] = o[x[k] || '其他'] || []).push(x)); return o; }
+function formModal(title, inner, save, after) {
+  modal('<h3>' + esc(title) + '</h3><form>' + inner + '<div class="row" style="margin-top:12px"><button class="btn p">儲存</button><button type="button" class="btn" data-close>取消</button></div></form>', (box, close) => {
+    box.querySelector('form').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('.btn.p'); b.disabled = true;
+      try { await save(formData(e.target), e.target); close(); toast('已儲存'); after && after(); } catch (err) { toast(err.message, true); b.disabled = false; } };
+  });
+}
+function annForm(a, after, publishers) {
+  a = a || {};
+  formModal(a.id ? '修改公告' : '發布公告', '<label class="f"><span>標題</span><input type="text" name="title" value="' + esc(a.title || '') + '" required></label>' +
+    '<label class="f"><span>內容</span><textarea name="body" rows="6">' + esc(a.body || '') + '</textarea></label><div class="fg">' +
+    '<label class="f"><span>發布單位</span><select name="publisher">' + opt(String(publishers || '').split(/[、,]/).filter(Boolean), a.publisher) + '</select></label>' +
+    '<label class="f"><span>上架日</span><input type="date" name="publish_on" value="' + esc(d10(a.publish_on)) + '"></label><label class="f"><span>下架日（可不填）</span><input type="date" name="expire_on" value="' + esc(d10(a.expire_on)) + '"></label></div>' +
+    '<div class="row"><label><input type="checkbox" name="pinned"' + (a.pinned ? ' checked' : '') + '> 置頂</label><label><input type="checkbox" name="need_ack"' + (a.need_ack ? ' checked' : '') + '> 重要：需要同仁按「我已閱讀」</label></div>' +
+    '<label class="f" style="margin-top:8px"><span>附件（可不放）</span><input type="file" name="_file"></label>',
+    async (v, el) => api('annSave', Object.assign(v, { id: a.id, file_id: a.file_id, file: await fileToB64(el.querySelector('[name=_file]').files[0]) })), after);
+}
+
+/* ---------------- 我的資料／人員 ---------------- */
+VIEWS.me = m => personView(m, ME.id);
+VIEWS.person = (m, id) => personView(m, id);
+async function personView(m, id) {
+  const p = await api('person', { id }), e = p.emp, a = p.annual;
+  const F = (k, t, type, extra) => '<label class="f"><span>' + t + '</span>' + (type === 'select' ? '<select name="' + k + '">' + extra + '</select>' : '<input type="' + (type || 'text') + '" name="' + k + '" value="' + esc(type === 'date' ? d10(e[k]) : e[k] == null ? '' : e[k]) + '">') + '</label>';
+  const all = p.canEditAll;
+  const basic = all ? '<div class="fg">' + F('emp_id', '員工編號') + F('name', '姓名') + F('unit_code', '單位', 'select', opt(p.units.map(u => ({ v: u.code, t: u.name })), e.unit_code, '（未設定）')) + F('title', '職稱') +
+    F('grade', '職等（1–10）', 'number') + F('step', '職級', 'number') + F('supervisor_id', '直屬主管', 'select', opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), e.supervisor_id, '（依單位主管）')) +
+    F('join_date', '到職日', 'date') + F('leave_date', '離職日', 'date') + F('status', '狀態', 'select', opt(['在職', '留停', '離職'], e.status)) + '</div>'
+    : '<table><tr><th>員工編號</th><td>' + esc(e.emp_id) + '</td><th>單位</th><td>' + esc(e.unit) + '</td></tr><tr><th>職稱</th><td>' + esc(e.title || '') + '</td><th>到職日</th><td>' + esc(d10(e.join_date)) + '</td></tr><tr><th>直屬主管</th><td>' + esc(e.boss_name || '') + '</td><th>職等</th><td>' + esc(e.grade || '') + '</td></tr></table>';
+  const contact = '<div class="fg">' + ['ext:分機', 'mobile:手機', 'email:Email', 'emg_name:緊急聯絡人', 'emg_relation:關係', 'emg_phone:緊急聯絡電話'].map(x => { const [k, t] = x.split(':'); return p.canEditContact ? F(k, t) : '<label class="f"><span>' + t + '</span>' + esc(e[k] || '') + '</label>'; }).join('') + '</div>';
+  const jd = p.jd || {};
+  const JDF = [['goal', '職務目標'], ['purpose', '工作目的'], ['duties', '工作職責'], ['authority', '權限'], ['erp', 'ERP 作業'], ['iso', 'ISO 文件'], ['kpi', '績效指標'], ['agent', '職務代理人'], ['subordinates', '管理部屬'], ['pending', '待補充事項'], ['version', '版次']];
+  const jdHtml = all ? '<form id="jdf">' + JDF.map(([k, t]) => '<label class="f"><span>' + t + '</span>' + (['goal', 'agent', 'subordinates', 'version'].includes(k) ? '<input type="text" name="' + k + '" value="' + esc(jd[k] || '') + '">' : '<textarea name="' + k + '">' + esc(jd[k] || '') + '</textarea>') + '</label>').join('') + '<button class="btn p">儲存職務說明書</button></form>'
+    : (p.jd ? JDF.filter(([k]) => jd[k]).map(([k, t]) => '<div style="margin-bottom:8px"><div class="mute">' + t + '</div><div style="white-space:pre-wrap">' + esc(jd[k]) + '</div></div>').join('') : '<div class="empty">人資還沒建立職務說明書</div>');
+  const lv = p.leaves.slice(0, 50).map(l => '<tr><td>' + esc(l.no) + '</td><td>' + esc(l.type_name) + '</td><td>' + esc(d16(l.start_at)) + '<br>' + esc(d16(l.end_at)) + '</td><td>' + esc(l.hours) + '</td><td>' + statusTag(l.status) + (l.paper ? ' <span class="tag">紙本</span>' : '') + '</td><td><a href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a></td></tr>').join('');
+  const rv = p.reviews.map(r => '<tr><td>' + esc(r.period) + '</td><td>' + esc(r.score == null ? '' : r.score) + '</td><td>' + esc(r.rank || '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善：' + esc(r.improve) + '</div>' : '') + (r.self_note ? '<div class="mute">本人回饋：' + esc(r.self_note) + '</div>' : '') + '</td></tr>').join('');
+  const other = Object.entries(p.otherTypes).map(([k, h]) => '<div><div class="mute">' + esc(k) + '</div><b>' + h + '</b> 小時</div>').join('');
+  m.innerHTML = '<div class="card"><h2>' + esc(e.name) + ' <span class="mute">' + esc(e.unit) + '　' + esc(e.title || '') + '</span><span class="sp"></span>' + (p.rel !== 'self' ? '<a class="btn s" href="#people">回人員列表</a>' : '') + '</h2>' +
+    '<div class="stat">' + (a ? '<div><div class="mute">特休（' + esc(a.period.label) + '）</div><span class="big">' + (a.left / 8).toFixed(1).replace(/\.0$/, '') + '</span> 天可用<div class="mute">共 ' + a.totalHours / 8 + ' 天，已休 ' + a.used + ' 時、簽核中 ' + a.booked + ' 時、預計 ' + a.plan + ' 時</div><div class="mute">' + esc(a.period.start) + ' ～ ' + esc(a.period.end) + '（不含）</div></div>' : '<div class="mute">還沒填到職日，無法計算特休</div>') +
+    (a ? '<div><div class="mute">年資</div><span class="big">' + Math.floor(a.seniorityMonths / 12) + '</span> 年 ' + a.seniorityMonths % 12 + ' 個月</div>' : '') + other + '</div>' +
+    (all && a ? '<div class="row" style="margin-top:8px"><button class="btn s" id="adj">調整特休天數</button>' + (p.adjust.length ? '<span class="mute">本年度已調整 ' + a.adjustDays + ' 天</span>' : '') + '</div>' : '') + '</div>' +
+    '<div class="grid"><div class="card"><h2>基本資料</h2><form id="pf">' + basic + '<h2 style="margin-top:10px">聯絡資料</h2>' + contact + (all || p.canEditContact ? '<button class="btn p">儲存</button>' : '') + '</form></div>' +
+    '<div class="card"><h2>職務說明書</h2>' + jdHtml + '</div></div>' +
+    '<div class="card"><h2>請假紀錄</h2>' + (lv ? '<div class="tw"><table><tr><th>單號</th><th>假別</th><th>時間</th><th>時數</th><th>狀態</th><th></th></tr>' + lv + '</table></div>' : '<div class="empty">沒有請假紀錄</div>') + '</div>' +
+    '<div class="card"><h2>考績<span class="sp"></span>' + (p.canReview ? '<button class="btn s p" id="rvb">填考績</button>' : '') + (p.canSelfNote && p.reviews.length ? '<button class="btn s" id="rvs">寫回饋</button>' : '') + '</h2>' + (rv ? '<div class="tw"><table><tr><th>期別</th><th>分數</th><th>等第</th><th>評語</th></tr>' + rv + '</table></div>' : '<div class="empty">沒有考績紀錄</div>') + '</div>';
+  const re = () => personView(m, e.emp_id);
+  $('#pf').onsubmit = async ev => { ev.preventDefault(); const v = formData(ev.target); if (!all) v.emp_id = e.emp_id; await run('personSave', v, '已儲存'); re(); };
+  if ($('#jdf')) $('#jdf').onsubmit = async ev => { ev.preventDefault(); await run('jdSave', Object.assign(formData(ev.target), { emp_id: e.emp_id }), '已儲存'); re(); };
+  if ($('#adj')) $('#adj').onclick = () => formModal('調整特休（本年度）', '<p class="mute">例如：前公司年資併計、遞延到本年度、或特休轉換。減少請填負數。</p><label class="f"><span>天數</span><input type="number" step="0.5" name="days" required></label><label class="f"><span>原因</span><input type="text" name="reason" required></label>', v => api('adjustSave', Object.assign(v, { emp_id: e.emp_id })), re);
+  const yq = () => { const d = new Date(), q = Math.floor(d.getMonth() / 3); return q === 0 ? (d.getFullYear() - 1) + 'Q4' : d.getFullYear() + 'Q' + q; };
+  if ($('#rvb')) $('#rvb').onclick = () => formModal('填考績：' + e.name, '<div class="fg"><label class="f"><span>期別</span><input type="text" name="period" value="' + yq() + '" placeholder="2026Q3"></label><label class="f"><span>分數（0–100）</span><input type="number" name="score"></label></div><p class="mute">等第：90 以上優、85 甲、75 乙、以下丙</p><label class="f"><span>評語</span><textarea name="comment"></textarea></label><label class="f"><span>需要改善</span><textarea name="improve"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
+  if ($('#rvs')) $('#rvs').onclick = () => formModal('考績回饋', '<label class="f"><span>期別</span><select name="period">' + opt(p.reviews.map(r => r.period)) + '</select></label><label class="f"><span>我的回饋</span><textarea name="self_note"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
+}
+VIEWS.people = async m => {
+  const p = await api('people');
+  const units = new Map(p.units.map(u => [u.code, u]));
+  let q = '';
+  const draw = () => {
+    const rows = p.list.filter(x => !q || [x.emp_id, x.name, x.unit, x.title].join(' ').includes(q));
+    $('#pl').innerHTML = '<tr><th>員工編號</th><th>姓名</th><th>單位</th><th>職稱</th><th>分機</th><th>狀態</th></tr>' + rows.map(x => '<tr><td>' + esc(x.emp_id) + '</td><td><a href="#person/' + encodeURIComponent(x.emp_id) + '">' + esc(x.name) + '</a></td><td>' + esc(x.unit) + '</td><td>' + esc(x.title || '') + '</td><td>' + esc(x.ext || '') + '</td><td>' + (x.status === '在職' ? '' : '<span class="tag bad">' + esc(x.status) + '</span>') + '</td></tr>').join('');
+  };
+  m.innerHTML = '<div class="card"><h2>人員（' + p.list.length + '）<span class="sp"></span>' + (p.canEdit ? '<button class="btn s p" id="np">新增人員</button>' : '') + '</h2><input type="text" id="pq" placeholder="搜尋"><div class="tw"><table id="pl"></table></div></div>';
+  draw(); $('#pq').oninput = e => { q = e.target.value.trim(); draw(); };
+  if ($('#np')) $('#np').onclick = () => formModal('新增人員', '<div class="fg"><label class="f"><span>員工編號（跟行政服務一樣）</span><input type="text" name="emp_id" required></label><label class="f"><span>姓名</span><input type="text" name="name" required></label><label class="f"><span>單位</span><select name="unit_code">' + opt(p.units.map(u => ({ v: u.code, t: u.name })), '', '（未設定）') + '</select></label><label class="f"><span>到職日</span><input type="date" name="join_date"></label></div>',
+    async v => { await api('personSave', v); location.hash = 'person/' + encodeURIComponent(v.emp_id); }, null);
+  void units;
+};
+
+/* ---------------- 請假 ---------------- */
+VIEWS.leave = async m => {
+  const [types, p] = await Promise.all([api('leaveTypes'), api('person', {})]);
+  const a = p.annual, isHr = ME.roles.some(r => ['人資主管', '人資', '系統管理員'].includes(r));
+  const mine = p.leaves.map(l => '<tr><td>' + esc(l.no) + '</td><td>' + esc(l.type_name) + '</td><td>' + esc(d16(l.start_at)) + ' ～ ' + esc(d16(l.end_at).slice(5)) + '</td><td>' + esc(l.hours) + '</td><td>' + statusTag(l.status) + '</td><td class="row">' +
+    '<a class="btn s" href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a>' + (['退回', '預計'].includes(l.status) ? '<button class="btn s" data-re="' + esc(l.no) + '">' + (l.status === '預計' ? '送出' : '修改重送') + '</button>' : '') +
+    (['簽核中', '預計', '退回'].includes(l.status) || (l.status === '已核准' && l.start_at > ME.today) ? '<button class="btn s bad" data-cx="' + esc(l.no) + '">取消</button>' : '') + '</td></tr>').join('');
+  m.innerHTML = '<div class="grid"><div class="card"><h2>請假申請</h2><form id="lf">' +
+    (isHr ? '<label class="f"><span>幫同仁補登（人資）</span><select name="emp_id">' + opt(p.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '（我自己）') + '</select></label><label id="apw" style="display:none"><input type="checkbox" name="approved"> 紙本假單已簽核完成（直接記為已核准）</label>' : '') +
+    '<div class="fg"><label class="f"><span>假別</span><select name="type_code">' + opt(types.map(t => ({ v: t.code, t: t.name + '（' + t.paid + '）' }))) + '</select></label>' +
+    '<label class="f"><span>職務代理人</span><select name="agent_id">' + opt(p.staff.filter(s => s.emp_id !== ME.id).map(s => ({ v: s.emp_id, t: s.name })), '', '（不指定）') + '</select></label>' +
+    '<label class="f"><span>開始</span><input type="datetime-local" name="start_at" step="1800" required></label><label class="f"><span>結束</span><input type="datetime-local" name="end_at" step="1800" required></label></div>' +
+    '<div id="hrs" class="mute" style="margin-bottom:8px"></div><label class="f"><span>事由</span><textarea name="reason" rows="2"></textarea></label>' +
+    '<label class="f" id="proofw"><span>證明文件</span><input type="file" name="_file" accept="image/*,application/pdf"></label>' +
+    '<div class="row"><button class="btn p" name="go">送出簽核</button><button type="button" class="btn" id="planb">只登記預計休假（不送簽）</button><label><input type="checkbox" name="paper"> 我會另外交紙本</label></div>' +
+    '<p class="mute">請假 3 天（含）以上，直屬主管核准後會再送部門主管。送出後可以按「列印」印出有簽名的紙本。</p></form></div>' +
+    '<div class="card"><h2>我的特休</h2>' + (a ? '<div class="big">' + (a.left / 8).toFixed(1).replace(/\.0$/, '') + ' 天</div><div class="mute">' + esc(a.period.label) + '：' + esc(a.period.start) + ' ～ ' + esc(a.period.end) + '（不含），共 ' + a.totalHours / 8 + ' 天</div><div class="mute">已休 ' + a.used + ' 小時 · 簽核中 ' + a.booked + ' 小時 · 預計 ' + a.plan + ' 小時</div>' : '<div class="empty">人資還沒填你的到職日</div>') +
+    '<div class="side mute">假別說明：' + types.map(t => esc(t.name) + '（' + esc(t.paid) + (t.yearly_cap_hours ? '，一年 ' + t.yearly_cap_hours / 8 + ' 天' : '') + (t.need_proof ? '，要附證明' : '') + '）').join('、') + '</div></div></div>' +
+    '<div class="card"><h2>我的假單</h2>' + (mine ? '<div class="tw"><table><tr><th>單號</th><th>假別</th><th>時間</th><th>時數</th><th>狀態</th><th></th></tr>' + mine + '</table></div>' : '<div class="empty">還沒有請過假</div>') + '</div>' +
+    (isHr || ME.roles.includes('總經理') ? '<div class="card"><h2>每月請假統計（給薪資用）</h2><div class="row"><input type="month" id="exm" value="' + ME.today.slice(0, 7) + '" style="width:auto"><button class="btn" id="exb">下載 CSV</button></div></div>' : '');
+  const f = $('#lf');
+  let editNo = '';
+  const calc = async () => { const v = formData(f); if (!v.start_at || !v.end_at) return; try { const r = await api('leaveCalc', v); $('#hrs').textContent = '共 ' + r.hours + ' 小時（' + (r.hours / 8).toFixed(2).replace(/\.?0+$/, '') + ' 天），已扣午休與假日'; } catch (e) {} };
+  f.start_at.onchange = () => { if (!f.end_at.value && f.start_at.value) f.end_at.value = f.start_at.value.slice(0, 11) + '17:00'; calc(); }; f.end_at.onchange = calc;
+  if (f.emp_id) f.emp_id.onchange = () => { $('#apw').style.display = f.emp_id.value ? 'block' : 'none'; };
+  const submit = async plan => {
+    const v = formData(f); v.file = await fileToB64(f._file.files[0]); v.plan = plan; v.no = editNo;
+    const r = await run('leaveSubmit', v, plan ? '已登記預計休假' : '已送出：' + '');
+    toast(r.status === '已核准' ? '已核准（單號 ' + r.no + '）' : plan ? '已登記（單號 ' + r.no + '）' : '已送出簽核（單號 ' + r.no + '）'); refreshMe(); VIEWS.leave(m);
+  };
+  f.onsubmit = e => { e.preventDefault(); submit(false).catch(() => {}); };
+  $('#planb').onclick = () => submit(true).catch(() => {});
+  m.onclick = async e => {
+    const d = e.target.dataset;
+    if (d.cx && confirm('確定取消這張假單？')) { await run('leaveCancel', { no: d.cx }, '已取消'); VIEWS.leave(m); }
+    if (d.re) { const l = p.leaves.find(x => x.no === d.re); editNo = l.no; f.type_code.value = l.type_code; f.start_at.value = dtLocal(l.start_at); f.end_at.value = dtLocal(l.end_at); f.reason.value = l.reason || ''; f.agent_id.value = l.agent_id || ''; f.go.textContent = '送出簽核（' + l.no + '）'; calc(); f.scrollIntoView({ behavior: 'smooth' }); }
+    if (e.target.id === 'exb') { const r = await run('leaveExport', { month: $('#exm').value }); downloadCsv('請假統計-' + r.month + '.csv', [['員工編號', '姓名', '假別', '給薪', '時數', '天數']].concat(r.rows.map(x => [x.emp_id, x.name, x.type_name, x.paid, x.hours, (x.hours / 8).toFixed(2)]))); }
+  };
+};
+function downloadCsv(name, rows) {
+  const csv = '﻿' + rows.map(r => r.map(c => { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name; a.click();
+}
+
+/* ---------------- 簽核 ---------------- */
+VIEWS.approve = async m => {
+  const ib = await api('inbox');
+  const sameTime = x => !x.sameTime ? '' : '<div class="side"><b>同一時段部門其他人請假</b>' + (x.sameTime.length ? '<table>' + x.sameTime.map(s => '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.unit) + '</td><td>' + esc(d16(s.start_at).slice(5)) + ' ～ ' + esc(d16(s.end_at).slice(5)) + '</td><td>' + statusTag(s.status) + '</td></tr>').join('') + '</table>' : '<div class="mute">沒有，部門這段時間只有他請假。</div>') + '</div>';
+  const card = x => '<div class="card"><h2>' + esc(x.label) + (x.urgent ? ' <span class="tag bad">急件</span>' : '') + '<span class="sp"></span><span class="mute">' + esc(x.doc_no) + '</span></h2>' +
+    '<div><b>' + esc(x.who) + '</b>　' + esc(x.title) + '</div><div class="mute">' + esc(x.detail) + (x.agent ? '　代理人：' + esc(x.agent) : '') + '</div>' + sameTime(x) +
+    (x.kind === 'overseas_plan' && ME.roles.includes('總經理') ? '<label class="f" style="margin-top:8px"><span>實際核發費用（台幣，可不填）</span><input type="number" data-grant="' + esc(x.doc_no) + '"></label>' : '') +
+    '<div class="row" style="margin-top:10px"><button class="btn ok" data-ok="' + esc(x.doc_type + '|' + x.doc_no) + '">核准</button><button class="btn bad" data-no="' + esc(x.doc_type + '|' + x.doc_no) + '">退回</button>' +
+    '<a class="btn" href="' + (x.doc_type === 'trip' ? '#tripview/' : '/hr/print/leave/') + esc(x.doc_no) + '"' + (x.doc_type === 'leave' ? ' target="_blank"' : '') + '>看單據</a></div></div>';
+  const recent = ib.recent.map(x => '<tr><td>' + esc(d16(x.actedAt)) + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.who) + '</td><td>' + esc(x.title) + '</td><td>' + statusTag(x.myResult) + '</td></tr>').join('');
+  m.innerHTML = '<div id="tl"></div>' + (ib.pending.length ? ib.pending.map(card).join('') : '<div class="card empty">目前沒有要你簽的單 👍</div>') +
+    (recent ? '<div class="card"><h2>最近簽過</h2><div class="tw"><table>' + recent + '</table></div></div>' : '');
+  if (ME.isManager || ME.roles.some(r => ['人資主管', '人資', '總經理', '系統管理員'].includes(r))) teamLeaves($('#tl'));
+  m.onclick = async e => {
+    const d = e.target.dataset, k = d.ok || d.no; if (!k) return;
+    const [doc_type, doc_no] = k.split('|');
+    let comment = '';
+    if (d.no) { comment = prompt('退回原因：'); if (!comment) return; }
+    const g = $('[data-grant="' + CSS.escape(doc_no) + '"]');
+    await run('decide', { doc_type, doc_no, result: d.ok ? '核准' : '退回', comment, granted_amount: g && g.value !== '' ? g.value : undefined }, d.ok ? '已核准' : '已退回');
+    refreshMe(); VIEWS.approve(m);
+  };
+};
+async function teamLeaves(box) {
+  let from = ME.today;
+  const draw = async () => {
+    const to = new Date(from + 'T00:00:00Z'); to.setUTCDate(to.getUTCDate() + 13); const toS = to.toISOString().slice(0, 10);
+    const r = await api('teamLeaves', { from, to: toS });
+    const days = []; for (let d = new Date(from + 'T00:00:00Z'); d <= to; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+    const names = Array.from(new Set(r.rows.map(x => x.name)));
+    const cell = (n, d) => { const hit = r.rows.filter(x => x.name === n && d10(x.start_at) <= d && d10(x.end_at) >= d); if (!hit.length) return '<td></td>';
+      const s = hit[0].status; return '<td title="' + esc(hit.map(h => d16(h.start_at) + '～' + d16(h.end_at) + ' ' + h.status + (h.type ? ' ' + h.type : '')).join('\n')) + '" style="background:' + (s === '已核准' ? '#cfe8d8' : s === '簽核中' ? '#ffe7b8' : '#dbe7f6') + '"></td>'; };
+    box.innerHTML = '<div class="card"><h2>部門休假一覽<span class="sp"></span><button class="btn s" id="tp">‹</button><span class="mute">' + from.slice(5) + ' ～ ' + toS.slice(5) + '</span><button class="btn s" id="tn">›</button></h2>' +
+      (names.length ? '<div class="tw"><table style="font-size:12px"><tr><th></th>' + days.map(d => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return '<th style="text-align:center;' + (w === 0 || w === 6 ? 'color:#b42318' : '') + '">' + d.slice(8) + '<br>' + '日一二三四五六'[w] + '</th>'; }).join('') + '</tr>' +
+        names.map(n => '<tr><td style="white-space:nowrap">' + esc(n) + '</td>' + days.map(d => cell(n, d)).join('') + '</tr>').join('') + '</table></div>' +
+        '<div class="mute"><span class="tag ok">已核准</span> <span class="tag warn">簽核中</span> <span class="tag pri">預計</span>　滑鼠移到格子上看時間</div>' : '<div class="empty">這兩週部門沒有人請假</div>') + '</div>';
+    $('#tp', box).onclick = () => { const d = new Date(from + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 14); from = d.toISOString().slice(0, 10); draw(); };
+    $('#tn', box).onclick = () => { from = toS; draw(); };
+  };
+  draw().catch(e => { box.innerHTML = ''; });
+}
+
+/* ---------------- 出差 ---------------- */
+const KIND = { domestic: '國內出差費用', overseas_plan: '國外出差計畫', overseas: '國外出差費用' };
+const CATS = {
+  domestic: ['油資', '過路費', '工務車', '火車/高鐵/客運', '計程車/租車', '餐費', '住宿費', '禮品及交際費', '行政費/手續費', '雜費'],
+  overseas: ['飛機', '計程車', '大眾交通', '住宿費', '餐費', '禮品及交際費', '行政費/手續費', '雜費'],
+  overseas_plan: ['機票', '住宿費', '禮品/交際費', '設備/材料費', '試驗費', '其他']
+};
+VIEWS.trip = async m => {
+  const t = await api('trips');
+  const row = x => '<tr><td><a href="#tripview/' + esc(x.no) + '">' + esc(x.no) + '</a></td><td>' + esc(KIND[x.kind]) + (x.urgent ? ' <span class="tag bad">急</span>' : '') + '</td>' + (x.emp_name ? '<td>' + esc(x.emp_name) + '</td>' : '') + '<td>' + esc(x.destination) + '</td><td>' + esc(d10(x.start_at)) + '</td><td class="r">' + money(x.total_twd) + '</td><td>' + statusTag(x.status) + '</td></tr>';
+  m.innerHTML = '<div class="card"><h2>出差<span class="sp"></span>' + Object.keys(KIND).map(k => '<button class="btn s p" data-new="' + k + '">＋' + KIND[k] + '</button>').join(' ') + '</h2>' +
+    '<p class="mute">國內：出差回來 2 週內申請，月底出差可在次月 5 日前申請。國外出差先送「計畫」簽到總經理，回來再送「費用」。</p>' +
+    (t.mine.length ? '<div class="tw"><table><tr><th>單號</th><th>種類</th><th>地點</th><th>出發</th><th>台幣</th><th>狀態</th></tr>' + t.mine.map(row).join('') + '</table></div>' : '<div class="empty">還沒有出差單</div>') + '</div>' +
+    (t.canDesk ? '<div class="card"><h2>總務／財務處理</h2>' + (t.desk.length ? '<div class="tw"><table><tr><th>單號</th><th>種類</th><th>申請人</th><th>地點</th><th>出發</th><th>台幣</th><th>狀態</th></tr>' + t.desk.map(row).join('') + '</table></div>' : '<div class="empty">沒有待處理的單</div>') + '</div>' : '');
+  m.onclick = e => { const k = e.target.dataset.new; if (k) { location.hash = 'tripedit/' + k; } };
+};
+VIEWS.tripedit = async (m, arg) => {
+  let trip = { kind: arg, items: [] }, items = [];
+  if (!KIND[arg]) { const r = await api('trip', { no: arg }); trip = r.trip; items = r.items; }
+  const kind = trip.kind, foreign = kind !== 'domestic', plans = (await api('trips')).plans;
+  const itemRow = x => '<tr><td><select data-k="category">' + opt(CATS[kind], x.category) + '</select></td><td><input type="text" data-k="detail" value="' + esc(x.detail || '') + '"></td><td style="width:80px"><input type="number" data-k="qty" value="' + esc(x.qty == null ? '' : x.qty) + '"></td>' +
+    (foreign ? '<td style="width:80px"><input type="text" data-k="currency" value="' + esc(x.currency || trip.currency || 'USD') + '"></td>' : '') + '<td style="width:110px"><input type="number" data-k="amount" value="' + esc(x.amount == null ? '' : x.amount) + '"></td>' +
+    (foreign ? '<td style="width:110px"><input type="number" data-k="twd" value="' + esc(x.twd == null ? '' : x.twd) + '"></td>' : '') + '<td style="width:90px"><input type="text" data-k="receipt" value="' + esc(x.receipt || '') + '" placeholder="發票/收據"></td><td><button type="button" class="btn s bad" data-del>✕</button></td></tr>';
+  m.innerHTML = '<div class="card"><h2>' + esc(KIND[kind]) + (trip.no ? ' <span class="mute">' + esc(trip.no) + '</span>' : '') + '</h2><form id="tf"><div class="fg">' +
+    '<label class="f"><span>出發</span><input type="datetime-local" name="start_at" value="' + dtLocal(trip.start_at) + '" required></label><label class="f"><span>返回</span><input type="datetime-local" name="end_at" value="' + dtLocal(trip.end_at) + '" required></label>' +
+    '<label class="f"><span>地點／客戶</span><input type="text" name="destination" value="' + esc(trip.destination || '') + '" required></label><label class="f"><span>' + (kind === 'domestic' ? '路線' : '國家／城市') + '</span><input type="text" name="route" value="' + esc(trip.route || '') + '"></label>' +
+    '<label class="f"><span>同行人員</span><input type="text" name="companions" value="' + esc(trip.companions || '') + '"></label>' +
+    (foreign ? '<label class="f"><span>幣別</span><input type="text" name="currency" value="' + esc(trip.currency || 'USD') + '"></label>' : '') +
+    (kind === 'overseas' ? '<label class="f"><span>對應的出差計畫</span><select name="plan_no">' + opt(plans.map(p => ({ v: p.no, t: p.no + ' ' + p.destination })), trip.plan_no, '（無）') + '</select></label>' : '') + '</div>' +
+    '<label class="f"><span>' + (kind === 'overseas_plan' ? '出差目的與行程計畫' : '工作摘要') + '</span><textarea name="summary">' + esc(trip.summary || '') + '</textarea></label>' +
+    (kind === 'overseas_plan' ? '<div class="fg"><label class="f"><span>預估費用（外幣）</span><input type="number" name="est_amount" value="' + esc(trip.est_amount == null ? '' : trip.est_amount) + '"></label><label class="f"><span>約當台幣</span><input type="number" name="est_twd" value="' + esc(trip.total_twd == null ? '' : trip.total_twd) + '"></label></div>' : '') +
+    '<h2 style="margin-top:8px">' + (kind === 'overseas_plan' ? '預估明細（可不填）' : '費用明細') + '</h2><div class="tw"><table class="items"><thead><tr><th>項目</th><th>說明</th><th>數量/公里</th>' + (foreign ? '<th>幣別</th><th>外幣金額</th><th>約當台幣</th>' : '<th>金額</th>') + '<th>單據</th><th></th></tr></thead><tbody id="its">' + (items.length ? items : [{}, {}]).map(itemRow).join('') + '</tbody></table></div>' +
+    '<div class="row"><button type="button" class="btn s" id="addi">＋加一列</button><span class="sp" style="flex:1"></span><b id="tot"></b></div>' +
+    (kind !== 'overseas_plan' ? '<label class="f" style="margin-top:8px"><span>逾期說明（回來超過 2 週才申請時要寫）</span><input type="text" name="late_reason" value="' + esc(trip.late_reason || '') + '"></label>' : '') +
+    '<label class="f"><span>備註</span><input type="text" name="note" value="' + esc(trip.note || '') + '"></label><label><input type="checkbox" name="urgent"' + (trip.urgent ? ' checked' : '') + '> 急件（15:00 前送達，隔天付款）</label>' +
+    '<div class="row" style="margin-top:12px"><button class="btn p" name="go">送出簽核</button><button type="button" class="btn" id="draft">先存草稿</button><a class="btn" href="#trip">返回</a></div></form></div>';
+  const tb = $('#its');
+  const sum = () => { let t = 0; tb.querySelectorAll('tr').forEach(r => { const v = r.querySelector(foreign ? '[data-k=twd]' : '[data-k=amount]').value; t += Number(v) || 0; }); $('#tot').textContent = '合計台幣 ' + money(t); };
+  tb.oninput = sum; sum();
+  $('#addi').onclick = () => { tb.insertAdjacentHTML('beforeend', itemRow({})); };
+  tb.onclick = e => { if (e.target.dataset.del !== undefined && e.target.closest('tr')) { e.target.closest('tr').remove(); sum(); } };
+  const save = async submit => {
+    const v = formData($('#tf')); v.kind = kind; v.no = trip.no || ''; v.submit = submit;
+    v.items = Array.from(tb.querySelectorAll('tr')).map(r => { const o = {}; r.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; }); return o; });
+    const r = await run('tripSave', v, submit ? '已送出簽核' : '已存草稿'); location.hash = 'tripview/' + r.trip.no;
+  };
+  $('#tf').onsubmit = e => { e.preventDefault(); save(true).catch(() => {}); };
+  $('#draft').onclick = () => save(false).catch(() => {});
+};
+VIEWS.tripview = async (m, no) => {
+  const r = await api('trip', { no }), t = r.trip, foreign = t.kind !== 'domestic';
+  const isGa = ME.roles.includes('總務') || ME.roles.includes('系統管理員'), isFin = ME.roles.includes('財務') || ME.roles.includes('系統管理員');
+  const mineEdit = t.emp_id === ME.id && ['草稿', '退回'].includes(t.status);
+  const ap = r.approvals.map(a => '<tr><td>' + a.seq + '</td><td>' + esc(a.slot) + '</td><td>' + esc(a.approver_name) + '</td><td>' + statusTag(a.result === '待簽' ? '簽核中' : a.result === '核准' ? '已核准' : a.result) + '</td><td>' + esc(d16(a.acted_at)) + '</td><td>' + esc(a.comment || '') + '</td></tr>').join('');
+  const desk = t.status !== '草稿' && t.status !== '簽核中' && t.status !== '退回' && (isGa || isFin) ? '<div class="card"><h2>總務／財務</h2><div class="row">' +
+    (isGa ? (t.ga_received_at ? '<span class="tag ok">總務已收 ' + esc(d16(t.ga_received_at)) + '</span>' : '<button class="btn" data-act="ga">總務收件</button>') : '') +
+    (isFin ? (t.acc_received_at ? '<span class="tag ok">財務已收 ' + esc(d16(t.acc_received_at)) + '</span>' : '<button class="btn" data-act="acc">財務收件</button>') : '') +
+    (isFin ? (t.paid_on ? '<span class="tag ok">已付款 ' + esc(d10(t.paid_on)) + '</span>' : '<input type="date" id="pdd" value="' + ME.today + '" style="width:auto"><button class="btn ok" data-act="paid">登記付款</button>') : '') + '</div>' +
+    (foreign && t.kind !== 'overseas_plan' ? '<p class="mute">依臺灣銀行匯率換算後，直接改下表「台幣」欄再按儲存。</p><button class="btn s" data-act="twd">儲存台幣換算</button>' : '') +
+    (t.kind === 'overseas_plan' && isFin ? '<div class="row" style="margin-top:8px"><span>剩餘金額</span><input type="number" id="rem" value="' + esc(t.remain_amount == null ? '' : t.remain_amount) + '" style="width:140px"><button class="btn s" data-act="remain">儲存</button></div>' : '') + '</div>' : '';
+  m.innerHTML = '<div class="card"><h2>' + esc(KIND[t.kind]) + ' ' + esc(t.no) + ' ' + statusTag(t.status) + (t.urgent ? ' <span class="tag bad">急件</span>' : '') + '<span class="sp"></span><a class="btn s" href="/hr/print/trip/' + esc(t.no) + '" target="_blank">列印</a>' + (mineEdit ? ' <a class="btn s p" href="#tripedit/' + esc(t.no) + '">修改</a>' : '') + (t.emp_id === ME.id && ['草稿', '退回', '簽核中'].includes(t.status) ? ' <button class="btn s bad" data-act="cancel">取消</button>' : '') + '</h2>' +
+    '<table><tr><th>申請人</th><td>' + esc(t.emp_name) + '</td><th>期間</th><td>' + esc(d16(t.start_at)) + ' ～ ' + esc(d16(t.end_at)) + '</td></tr><tr><th>地點</th><td>' + esc(t.destination) + ' ' + esc(t.route || '') + '</td><th>同行</th><td>' + esc(t.companions || '') + '</td></tr>' +
+    '<tr><th>摘要</th><td colspan="3" style="white-space:pre-wrap">' + esc(t.summary || '') + '</td></tr>' + (t.kind === 'overseas_plan' ? '<tr><th>預估</th><td>' + esc(t.currency) + ' ' + money(t.est_amount) + '（台幣 ' + money(t.total_twd) + '）</td><th>核發</th><td>' + money(t.granted_amount) + (t.remain_amount != null ? '　剩餘 ' + money(t.remain_amount) : '') + '</td></tr>' : '<tr><th>合計台幣</th><td colspan="3"><b>' + money(t.total_twd) + '</b></td></tr>') + '</table>' +
+    (r.items.length ? '<div class="tw" style="margin-top:10px"><table id="itv"><tr><th>項目</th><th>說明</th><th>數量</th>' + (foreign ? '<th>幣別</th><th>外幣</th><th>台幣</th>' : '<th>金額</th>') + '<th>單據</th></tr>' + r.items.map(x => '<tr><td>' + esc(x.category) + '</td><td>' + esc(x.detail || '') + '</td><td>' + esc(x.qty == null ? '' : x.qty) + '</td>' + (foreign ? '<td>' + esc(x.currency) + '</td><td class="r">' + money(x.amount) + '</td><td>' + (isFin || isGa ? '<input type="number" data-twd="' + x.id + '" value="' + esc(x.twd == null ? '' : x.twd) + '" style="width:110px">' : money(x.twd)) + '</td>' : '<td class="r">' + money(x.amount) + '</td>') + '<td>' + esc(x.receipt || '') + '</td></tr>').join('') + '</table></div>' : '') + '</div>' +
+    '<div class="card"><h2>簽核進度</h2>' + (ap ? '<div class="tw"><table><tr><th>#</th><th>欄位</th><th>簽核人</th><th>結果</th><th>時間</th><th>意見</th></tr>' + ap + '</table></div>' : '<div class="empty">還沒送出</div>') + '</div>' + desk;
+  m.onclick = async e => {
+    const act = e.target.dataset.act; if (!act) return;
+    if (act === 'cancel') { if (confirm('確定取消這張出差單？')) { await run('tripCancel', { no }, '已取消'); location.hash = 'trip'; } return; }
+    const arg = { no, action: act };
+    if (act === 'paid') arg.paid_on = $('#pdd').value;
+    if (act === 'remain') arg.remain_amount = $('#rem').value;
+    if (act === 'twd') arg.items = Array.from(m.querySelectorAll('[data-twd]')).map(i => ({ id: +i.dataset.twd, twd: i.value }));
+    await run('tripDesk', arg, '已儲存'); VIEWS.tripview(m, no);
+  };
+};
+
+/* ---------------- 系統設定 ---------------- */
+VIEWS.admin = async m => {
+  const d = await api('adminData');
+  const byRole = {}; d.roles.forEach(r => (byRole[r.role] = byRole[r.role] || []).push(r));
+  const staffOpt = opt(d.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇人員');
+  m.innerHTML = '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
+    '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
+    '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
+    '<div class="card"><h2>組織單位<span class="sp"></span><button class="btn s p" id="nu">新增單位</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>上層</th><th>層級</th><th>主管</th><th></th></tr>' +
+    d.units.map(u => '<tr><td>' + esc(u.code) + '</td><td>' + esc(u.name) + '</td><td>' + esc(u.parent_code || '') + '</td><td>' + esc(u.level) + '</td><td>' + esc((d.staff.find(s => s.emp_id === u.manager_id) || {}).name || u.manager_name || '') + '</td><td><button class="btn s" data-eu="' + esc(u.code) + '">修改</button></td></tr>').join('') + '</table></div></div>' +
+    '<div class="card"><h2>主管金額授權表</h2><div class="tw"><table id="lim"><tr><th>職等</th><th>職稱</th><th>單筆</th><th>每月</th><th>每年</th><th>可簽核</th></tr>' +
+    d.limits.map(l => '<tr data-g="' + l.grade + '"><td>' + l.grade + '</td><td><input type="text" data-k="title" value="' + esc(l.title) + '"></td><td><input type="number" data-k="per_txn" value="' + Number(l.per_txn) + '"></td><td><input type="number" data-k="per_month" value="' + Number(l.per_month) + '"></td><td><input type="number" data-k="per_year" value="' + Number(l.per_year) + '"></td><td><input type="checkbox" data-k="enabled"' + (Number(l.enabled) ? ' checked' : '') + '></td></tr>').join('') +
+    '</table></div>' + (d.isAdmin ? '<button class="btn p" id="sl">儲存授權表</button>' : '') + '<p class="mute">出差、請款、請購依金額從直屬主管往上簽，簽到第一位「單筆、本月累計、今年累計」都還夠的主管為止。</p></div>' +
+    '<div class="card"><h2>假別<span class="sp"></span><button class="btn s" id="nt">新增假別</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>給薪</th><th>最小單位</th><th>年上限</th><th>要證明</th><th>啟用</th><th></th></tr>' +
+    d.types.map(t => '<tr><td>' + esc(t.code) + '</td><td>' + esc(t.name) + '</td><td>' + esc(t.paid) + '</td><td>' + t.min_hours + ' 小時</td><td>' + (t.yearly_cap_hours ? t.yearly_cap_hours / 8 + ' 天' : '') + '</td><td>' + (t.need_proof ? '要' : '') + '</td><td>' + (t.enabled ? '是' : '否') + '</td><td><button class="btn s" data-et="' + esc(t.code) + '">修改</button></td></tr>').join('') + '</table></div></div>' +
+    '<div class="card"><h2>上班時間</h2><form id="sf" class="fg">' + [['work_start', '上班'], ['work_end', '下班'], ['lunch_start', '午休開始'], ['lunch_end', '午休結束']].map(([k, t]) => '<label class="f"><span>' + t + '</span><input type="time" name="' + k + '" value="' + esc(d.settings[k] || '') + '"></label>').join('') +
+    '<label class="f"><span>公告發布單位（用、分隔）</span><input type="text" name="ann_publishers" value="' + esc(d.settings.ann_publishers || '') + '"></label><div><button class="btn p">儲存</button></div></form></div>';
+  const re = () => VIEWS.admin(m);
+  api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });
+  $('#sigf').onchange = async e => { const f = await fileToB64(e.target.files[0]); const r = await run('signatureSave', { file: f }, '簽名檔已更新'); $('#sigp').innerHTML = '<img src="' + r.preview + '" style="max-height:70px">'; refreshMe(); };
+  m.querySelectorAll('[data-ra]').forEach(s => s.onchange = async () => { if (!s.value) return; await run('roleSet', { emp_id: s.value, role: s.dataset.ra, on: true }, '已加入'); re(); });
+  m.onclick = async e => {
+    const ds = e.target.dataset;
+    if (ds.rr) { e.preventDefault(); const [id, r] = ds.rr.split('|'); if (confirm('移除「' + r + '」角色？')) { await run('roleSet', { emp_id: id, role: r, on: false }, '已移除'); re(); } }
+    if (e.target.id === 'sl') { const limits = Array.from(m.querySelectorAll('#lim tr[data-g]')).map(tr => { const o = { grade: +tr.dataset.g }; tr.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value); return o; }); await run('limitSave', { limits }, '已儲存'); re(); }
+    if (e.target.id === 'nu' || ds.eu) { const u = d.units.find(x => x.code === ds.eu) || {};
+      formModal(u.code ? '修改單位' : '新增單位', '<div class="fg"><label class="f"><span>代碼</span><input type="text" name="code" value="' + esc(u.code || '') + '"' + (u.code ? ' readonly' : '') + ' required></label><label class="f"><span>名稱</span><input type="text" name="name" value="' + esc(u.name || '') + '" required></label>' +
+        '<label class="f"><span>上層單位</span><select name="parent_code">' + opt(d.units.filter(x => x.code !== u.code).map(x => ({ v: x.code, t: x.name })), u.parent_code, '（無，這是「部」）') + '</select></label><label class="f"><span>層級</span><select name="level">' + opt(['部', '課', '組'], u.level) + '</select></label>' +
+        '<label class="f"><span>主管</span><select name="manager_id">' + opt(d.staff.map(s => ({ v: s.emp_id, t: s.name })), u.manager_id, '（未設定）') + '</select></label><label class="f"><span>排序</span><input type="number" name="sort" value="' + esc(u.sort == null ? '' : u.sort) + '"></label></div><label><input type="checkbox" name="enabled"' + (u.code && !u.enabled ? '' : ' checked') + '> 啟用</label>',
+        v => api('unitSave', { unit: v }), re); }
+    if (e.target.id === 'nt' || ds.et) { const t = d.types.find(x => x.code === ds.et) || { min_hours: 1, enabled: 1 };
+      formModal(t.code ? '修改假別' : '新增假別', '<div class="fg"><label class="f"><span>代碼（小寫英文）</span><input type="text" name="code" value="' + esc(t.code || '') + '"' + (t.code ? ' readonly' : '') + ' required></label><label class="f"><span>名稱</span><input type="text" name="name" value="' + esc(t.name || '') + '" required></label>' +
+        '<label class="f"><span>給薪</span><select name="paid">' + opt(['全薪', '半薪', '無薪', '依法'], t.paid) + '</select></label><label class="f"><span>最小單位（小時）</span><input type="number" step="0.5" name="min_hours" value="' + esc(t.min_hours) + '"></label>' +
+        '<label class="f"><span>一年上限（小時，可不填）</span><input type="number" name="yearly_cap_hours" value="' + esc(t.yearly_cap_hours == null ? '' : t.yearly_cap_hours) + '"></label><label class="f"><span>排序</span><input type="number" name="sort" value="' + esc(t.sort == null ? '' : t.sort) + '"></label></div>' +
+        '<div class="row"><label><input type="checkbox" name="need_proof"' + (t.need_proof ? ' checked' : '') + '> 要附證明</label><label><input type="checkbox" name="is_annual"' + (t.is_annual ? ' checked' : '') + '> 扣特休</label><label><input type="checkbox" name="enabled"' + (t.enabled ? ' checked' : '') + '> 啟用</label></div>',
+        v => api('typeSave', { type: v }), re); }
+  };
+  $('#sf').onsubmit = async e => { e.preventDefault(); await run('settingSave', formData(e.target), '已儲存'); re(); };
+};
+
+boot();
+</script>
+</body>
+</html>

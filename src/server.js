@@ -8,6 +8,7 @@
  *   /pm/drive/...   上傳的專案資料
  *   /erp/           進銷存系統（.env 的 APPS 有 erp 才開；用行政服務的員工編號＋密碼登入）
  *   /erp/api        進銷存系統讀寫資料
+ *   /hr/            人資系統（.env 的 APPS 有 hr 才開）
  *   /healthz        健康檢查
  * .env 的 APPS 決定這台主機跑哪些系統，例如 APPS=pm,erp（預設只有 pm）
  */
@@ -47,7 +48,7 @@ async function main() {
   app.set('trust proxy', 'loopback');
   app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); res.set('Referrer-Policy', 'same-origin'); next(); });
 
-  app.get('/', (req, res) => res.redirect(cfg.apps.includes('pm') ? '/pm/' : '/erp/'));
+  app.get('/', (req, res) => res.redirect(cfg.apps.includes('pm') ? '/pm/' : cfg.apps.includes('erp') ? '/erp/' : '/hr/'));
   const startedAt = new Date(Date.now() + 8 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
   // 版本每次都重讀：update.ps1 是在新版啟動、確認正常之後才寫 version.txt，啟動當下讀到的會是舊版號
   const version = () => { try { return fs.readFileSync(path.join(cfg.dataDir, 'version.txt'), 'utf8').trim(); } catch (e) { return ''; } };
@@ -276,6 +277,9 @@ async function main() {
     const erp = await require('./erp').setupErp(app, { cfg, ROOT, log, serial });
     sizes.erp = () => erp.store.sheets.size;
   }
+
+  // ===== 人資系統（/hr） =====
+  if (cfg.apps.includes('hr')) await require('./hr').setupHr(app, { cfg, ROOT, log });
 
   app.use((err, req, res, next) => { log('未處理的錯誤', err); res.status(500).send('伺服器發生錯誤'); });
   app.listen(cfg.port, cfg.host, () => log('傑克電機內部系統已啟動：' + cfg.apps.map(a => 'http://' + (cfg.host === '0.0.0.0' ? 'localhost' : cfg.host) + ':' + cfg.port + '/' + a + '/').join('、') +

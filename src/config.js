@@ -25,7 +25,7 @@ function loadConfig(root) {
   return {
     port: Number(env.PORT || 8080),
     store,
-    apps: String(env.APPS || 'pm').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => x === 'pm' || x === 'erp'),
+    apps: String(env.APPS || 'pm').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => x === 'pm' || x === 'erp' || x === 'hr'),
     host: env.HOST || '0.0.0.0',
     publicBase: env.PUBLIC_BASE || '',
     dataDir: path.resolve(root, env.DATA_DIR || 'data'),
