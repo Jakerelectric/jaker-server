@@ -135,7 +135,7 @@ VIEWS.home = async m => {
   const today = ME.today, yr = today.slice(0, 4);
   m.innerHTML = '<div class="grid"><div><div class="card"><h2>公告<span class="sp"></span>' + (b.canPublish ? '<button class="btn s p" id="newAnn">發布公告</button>' : '') + '</h2>' + anns + '</div>' +
     '<div class="card"><h2>本週休假（' + esc(b.week.from.slice(5)) + ' ～ ' + esc(b.week.to.slice(5)) + '）</h2>' + (away ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>代理人</th></tr>' + away + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div></div>' +
-    '<div><div class="card"><h2>年行事曆<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newCal">新增</button>' : '') + '</h2><div class="row" style="margin-bottom:6px"><button class="btn s" id="pm">‹</button><b id="ml"></b><button class="btn s" id="nm">›</button></div><div id="cal"></div><div id="calList" style="margin-top:8px"></div></div>' +
+    '<div><div class="card"><h2>年行事曆<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="impCal">匯入</button> <button class="btn s" id="newCal">新增</button>' : '') + '</h2><div class="row" style="margin-bottom:6px"><button class="btn s" id="pm">‹</button><b id="ml"></b><button class="btn s" id="nm">›</button></div><div id="cal"></div><div id="calList" style="margin-top:8px"></div></div>' +
     '<div class="card"><h2>規章與表單<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newDoc">上傳</button>' : '') + '</h2>' +
     (Object.keys(docs).map(k => '<div class="mute" style="margin-top:6px">' + esc(k) + '</div>' + docs[k].map(d => '<div class="row"><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute">' + esc(d.version || '') + (d.effective_on ? '　' + esc(d10(d.effective_on)) + ' 生效' : '') + '</span>' + (b.canPublish ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>' +
     '<div class="card"><h2>分機表<span class="sp"></span>' + (b.canPublish ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div></div></div>';
@@ -170,12 +170,92 @@ VIEWS.home = async m => {
     else if (d.rmext && confirm('確定刪除？')) { await run('extRemove', { id: +d.rmext }); re(); }
     else if (d.rmcal && confirm('確定刪除這天的行事曆？')) { await run('calRemove', { id: +d.rmcal }); re(); }
     else if (t.id === 'newAnn') annForm(null, re, b.publishers);
+    else if (t.id === 'impCal') calImport(re);
     else if (t.id === 'newCal') formModal('新增行事曆', '<label class="f"><span>日期</span><input type="date" name="day" required></label><label class="f"><span>類別</span><select name="kind">' + opt(['公司', '假日', '人事']) + '</select></label><label class="f"><span>內容</span><input type="text" name="title" required></label><label><input type="checkbox" name="workday"> 這天要上班（補班日）</label>', v => api('calSave', v), re);
     else if (t.id === 'newExt') formModal('新增共用分機', '<div class="fg"><label class="f"><span>單位／地點</span><input type="text" name="dept"></label><label class="f"><span>名稱</span><input type="text" name="name" placeholder="例：會議室、警衛室"></label><label class="f"><span>分機</span><input type="text" name="ext" required></label><label class="f"><span>排序</span><input type="number" name="sort"></label></div>', v => api('extSave', v), re);
     else if (t.id === 'newDoc') formModal('上傳規章或表單', '<div class="fg"><label class="f"><span>分類</span><select name="category">' + opt(['規章制度', '表單下載', '員工守則', '其他']) + '</select></label><label class="f"><span>名稱</span><input type="text" name="title" required placeholder="同名稱上傳會取代舊版"></label><label class="f"><span>版本</span><input type="text" name="version" placeholder="例：115 年版"></label><label class="f"><span>生效日</span><input type="date" name="effective_on"></label></div><label class="f"><span>檔案（Word、PDF、Excel）</span><input type="file" name="_file" required></label>',
       async (v, el) => api('docSave', Object.assign(v, { file: await fileToB64(el.querySelector('[name=_file]').files[0]) })), re);
   };
 };
+/* 行事曆匯入：Excel／CSV／貼上；也認得人事行政總處「政府行政機關辦公日曆表」CSV */
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = () => res(window.XLSX); sc.onerror = () => rej(new Error('讀不到 Excel 元件，請改用 CSV 或直接貼上。')); document.head.appendChild(sc); });
+}
+function parseDay(v) {
+  if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+  let s = String(v == null ? '' : v).trim().replace(/[年月.]/g, '/').replace(/日$/, '');
+  if (/^\d{5}$/.test(s) && +s > 30000 && +s < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + +s * 864e5); return d.toISOString().slice(0, 10); }   // Excel 日期序號
+  let m = /^(\d{4})(\d{2})(\d{2})$/.exec(s); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = /^(\d{2,4})[\/-](\d{1,2})[\/-](\d{1,2})/.exec(s); if (!m) return null;
+  let y = +m[1]; if (y < 1000) y += 1911;   // 民國年
+  const mo = +m[2], d = +m[3]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+function calRowsFrom(table) {
+  table = table.filter(r => r && r.some(c => String(c == null ? '' : c).trim() !== ''));
+  if (!table.length) return [];
+  const head = table[0].map(c => String(c == null ? '' : c).trim());
+  const find = re => head.findIndex(h => re.test(h));
+  // 人事行政總處的辦公日曆表：西元日期、星期、是否放假(2 放假／0 上班)、備註
+  if (find(/是否放假/) >= 0) {
+    const di = find(/西元日期|日期/), oi = find(/是否放假/), ni = find(/備註/);
+    return table.slice(1).map(r => { const day = parseDay(r[di]), off = String(r[oi]).trim() === '2', note = String(r[ni] == null ? '' : r[ni]).trim(); if (!day) return null;
+      const wd = new Date(day + 'T00:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
+      if (off && note) return { day, kind: '假日', title: note, workday: false };
+      if (!off && weekend) return { day, kind: '假日', title: note || '補行上班', workday: true };
+      return null; }).filter(Boolean);
+  }
+  const hasHead = !parseDay(table[0][0]);
+  let di = 0, ki = -1, ti = 1, wi = -1;
+  if (hasHead) { di = Math.max(0, find(/日期/)); ki = find(/類別|種類/); ti = find(/內容|名稱|事項|說明|標題/); wi = find(/補班|上班/); if (ti < 0) ti = di === 0 ? 1 : 0; }
+  return table.slice(hasHead ? 1 : 0).map(r => {
+    const day = parseDay(r[di]); if (!day) return null;
+    const title = String(r[ti] == null ? '' : r[ti]).trim(), w = wi >= 0 ? String(r[wi] == null ? '' : r[wi]).trim() : '';
+    const workday = /^(是|y|yes|1|v|✓|補班)$/i.test(w) || /補班|補行上班/.test(title);
+    let kind = ki >= 0 ? String(r[ki] == null ? '' : r[ki]).trim() : '';
+    if (!['假日', '公司', '人事'].includes(kind)) kind = workday || /假|節|休|除夕|元旦|春節|清明|端午|中秋|國慶|紀念日/.test(title) ? '假日' : '公司';
+    return { day, kind, title, workday };
+  }).filter(Boolean);
+}
+function calImport(after) {
+  modal('<h3>匯入年行事曆</h3><p class="mute">可以上傳 Excel 或 CSV，或從 Excel 選取範圍「複製」後貼在下面。欄位依序是：<b>日期、內容</b>，可再加「類別」（假日／公司／人事）和「補班」（填「是」）。第一列可以是標題列。<br>' +
+    '國定假日可以直接匯入人事行政總處的「政府行政機關辦公日曆表」CSV（政府資料開放平臺下載），系統會自動抓出放假日和補班日。</p>' +
+    '<label class="f"><span>上傳檔案（.xlsx／.xls／.csv）</span><input type="file" id="cf" accept=".xlsx,.xls,.csv"></label>' +
+    '<label class="f"><span>或貼上</span><textarea id="ct" rows="5" placeholder="2027/1/1	元旦\n2027/2/5	春節（除夕）\n2027/2/20	補班	假日	是"></textarea></label>' +
+    '<div id="cp"></div><label><input type="checkbox" id="crep"> 先清除這一年原本同類別的行事曆再匯入（重新匯入整年時用）</label>' +
+    '<div class="row" style="margin-top:12px"><button class="btn p" id="cgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', (box, close) => {
+    let rows = [];
+    const show = () => {
+      $('#cgo', box).disabled = !rows.length;
+      $('#cp', box).innerHTML = rows.length ? '<div class="side"><b>預覽：' + rows.length + ' 筆</b><div class="tw" style="max-height:240px;overflow:auto"><table><tr><th>日期</th><th>類別</th><th>內容</th><th>補班</th></tr>' +
+        rows.map(r => '<tr><td>' + esc(r.day) + '</td><td>' + esc(r.kind) + '</td><td>' + esc(r.title) + '</td><td>' + (r.workday ? '是' : '') + '</td></tr>').join('') + '</table></div></div>' : '';
+    };
+    $('#ct', box).oninput = e => { rows = calRowsFrom(e.target.value.split(/\r?\n/).map(l => l.split(/\t|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '')))); show(); };
+    $('#cf', box).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        let table;
+        if (/\.csv$/i.test(f.name)) {
+          const buf = await f.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf);
+          if (txt.includes('\uFFFD')) txt = new TextDecoder('big5').decode(buf);   // 舊版 Excel 存的 CSV 是 Big5
+          table = txt.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, '')));
+        } else {
+          const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { cellDates: true });
+          table = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+        }
+        rows = calRowsFrom(table); show(); if (!rows.length) toast('檔案裡找不到日期，請確認第一欄是日期。', true);
+      } catch (err) { toast(err.message, true); }
+    };
+    $('#cgo', box).onclick = async () => {
+      const rep = $('#crep', box).checked;
+      if (rep && !confirm('會先刪除 ' + Array.from(new Set(rows.map(r => r.day.slice(0, 4)))).join('、') + ' 年原本的「' + Array.from(new Set(rows.map(r => r.kind))).join('、') + '」行事曆，確定？')) return;
+      $('#cgo', box).disabled = true;
+      try { const r = await api('calImport', { rows, replaceYear: rep }); close(); toast('已匯入 ' + r.imported.added + ' 筆' + (r.imported.skipped ? '，' + r.imported.skipped + ' 筆重複略過' : '')); after(); }
+      catch (err) { toast(err.message, true); $('#cgo', box).disabled = false; }
+    };
+  });
+}
 function groupBy(a, k) { const o = {}; a.forEach(x => (o[x[k] || '其他'] = o[x[k] || '其他'] || []).push(x)); return o; }
 function formModal(title, inner, save, after) {
   modal('<h3>' + esc(title) + '</h3><form>' + inner + '<div class="row" style="margin-top:12px"><button class="btn p">儲存</button><button type="button" class="btn" data-close>取消</button></div></form>', (box, close) => {

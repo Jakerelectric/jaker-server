@@ -240,6 +240,26 @@ async function setupHr(app, { cfg, ROOT, log }) {
       else await sql('INSERT INTO hr_calendar (day,kind,title,workday,updated_at,updated_by,created_at) VALUES (?,?,?,?,?,?,?)', v.concat([nowStr()]));
       return API.board(c);
     },
+    /** 匯入行事曆：rows=[{day,kind,title,workday}]；replaceYear 時先刪掉那一年同類別的資料 */
+    async calImport(c, a) {
+      if (!canPublish(c)) fail('你沒有權限。');
+      const rows = (Array.isArray(a.rows) ? a.rows : []).slice(0, 1000).map(r => ({ day: dateOrNull(r.day), kind: ['假日', '公司', '人事'].includes(r.kind) ? r.kind : '公司', title: clip(r.title, 200), workday: r.workday ? 1 : 0 })).filter(r => r.day && (r.title || r.workday));
+      if (!rows.length) fail('沒有可以匯入的資料（請確認日期格式）。');
+      const years = Array.from(new Set(rows.map(r => r.day.slice(0, 4))));
+      let removed = 0;
+      if (a.replaceYear) for (const y of years) for (const k of Array.from(new Set(rows.map(r => r.kind)))) {
+        const r = await sql('DELETE FROM hr_calendar WHERE day BETWEEN ? AND ? AND kind=?', [y + '-01-01', y + '-12-31', k]); removed += r.affectedRows;
+      }
+      let added = 0, skipped = 0;
+      for (const r of rows) {
+        const dup = await one('SELECT id FROM hr_calendar WHERE day=? AND title=? AND kind=?', [r.day, r.title, r.kind]);
+        if (dup) { skipped++; continue; }
+        await sql('INSERT INTO hr_calendar (day,kind,title,workday,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)', [r.day, r.kind, r.title, r.workday, nowStr(), nowStr(), c.me.id]);
+        added++;
+      }
+      audit(c.me.id, '匯入行事曆', years.join(','), { added, skipped, removed });
+      return Object.assign(await API.board(c), { imported: { added, skipped, removed } });
+    },
     async calRemove(c, a) { if (!canPublish(c)) fail('你沒有權限。'); await sql('DELETE FROM hr_calendar WHERE id=?', [a.id]); audit(c.me.id, '刪除行事曆', String(a.id)); return API.board(c); },
     async extSave(c, a) {
       if (!canPublish(c)) fail('你沒有權限。');
