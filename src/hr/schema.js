@@ -86,6 +86,18 @@ const TABLES = {
   hr_extensions: { name: '共用分機', cols: [['dept', V(60), '部門'], ['name', V(60), '名稱'], ['title', V(60), '說明'], ['ext', V(20), '分機'], ['sort', I, '排序']], idx: [] },
   hr_settings: { name: '系統設定', cols: [['k', 'VARCHAR(60) NOT NULL', '設定'], ['v', T, '值']], idx: ['unique:k'] },
   hr_files: { name: '上傳檔案', cols: [['name', V(200), '檔名'], ['mime', V(100), '類型'], ['size', I, '大小'], ['path', V(300), '存放位置'], ['purpose', V(20), '用途']], idx: [] },
+  hr_accounts: { name: '登入帳號（人資系統自己的帳密）', cols: [
+    ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['pw_hash', V(200), '密碼雜湊（scrypt，不存明碼）'], ['enabled', 'TINYINT NOT NULL DEFAULT 1', '啟用'],
+    ['failed', 'INT NOT NULL DEFAULT 0', '連續登入失敗次數'], ['locked_until', TS, '鎖定到'], ['last_login_at', TS, '最後登入時間'], ['pw_changed_at', TS, '密碼設定時間']],
+    idx: ['unique:emp_id'] },
+  hr_sessions: { name: '登入狀態', cols: [
+    ['token_hash', 'VARCHAR(64) NOT NULL', '登入代碼雜湊'], ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['expires_at', TS, '到期時間'], ['ip', V(60), '登入位址']],
+    idx: ['unique:token_hash', 'emp_id'] },
+  hr_account_requests: { name: '帳號申請', cols: [
+    ['emp_id', ID, '工號（申請人填，可空白）'], ['name', V(60), '姓名'], ['dept', V(60), '部門'], ['title', V(60), '職稱'], ['join_date', DT, '到職日'],
+    ['mobile', V(40), '手機'], ['note', V(500), '說明'], ['pw_hash', V(200), '申請人設定的密碼（雜湊）'], ['status', 'VARCHAR(10) NOT NULL DEFAULT \'待審\'', '待審／核准／駁回'],
+    ['reviewer_id', ID, '審核人'], ['reviewed_at', TS, '審核時間'], ['result_note', V(500), '審核說明'], ['final_emp_id', ID, '核准後的工號'], ['ip', V(60), '申請位址']],
+    idx: ['status', 'emp_id'] },
   hr_audit_log: { name: '操作紀錄', cols: [['emp_id', ID, '員工編號'], ['action', V(40), '動作'], ['target', V(100), '對象'], ['detail', T, '內容摘要']], idx: ['emp_id', 'created_at'] }
 };
 

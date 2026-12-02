@@ -82,7 +82,7 @@ const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const d10 = s => String(s || '').slice(0, 10), d16 = s => String(s || '').slice(0, 16);
 const money = n => n == null || n === '' ? '' : Math.round(Number(n)).toLocaleString('en-US');
-const TOKEN_KEY = 'jaker.token';
+const TOKEN_KEY = 'hr.token';   // 人資系統自己的登入（跟專案系統分開）
 let TOKEN = ''; try { TOKEN = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
 let ME = null;
 
@@ -117,16 +117,49 @@ const opt = (list, val, blank) => (blank !== undefined ? '<option value="">' + e
 const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
 
 /* ---------------- 登入 ---------------- */
-function showLogin() {
-  $('#app').innerHTML = '<div class="login card"><h2>傑克電機｜員工入口</h2><p class="mute">用行政服務入口的員工編號與密碼登入。</p>' +
-    '<form id="lf"><label class="f"><span>員工編號</span><input type="text" name="empId" autocomplete="username" required></label>' +
-    '<label class="f"><span>密碼</span><input type="password" name="pin" autocomplete="current-password" required></label><button class="btn p" style="width:100%">登入</button></form></div>';
+function showLogin(mode, pre) {
+  mode = mode || 'login'; pre = pre || {};
+  const tabs = [['login', '登入'], ['setup', '第一次使用'], ['apply', '申請帳號']];
+  const body = {
+    login: '<p class="mute">用工號和人資系統的密碼登入。</p>' +
+      '<label class="f"><span>工號</span><input type="text" name="empId" autocomplete="username" required value="' + esc(pre.empId || '') + '"></label>' +
+      '<label class="f"><span>密碼</span><input type="password" name="pin" autocomplete="current-password" required></label><button class="btn p" style="width:100%">登入</button>' +
+      '<p class="note">忘記密碼：請找人資或系統管理員「重設密碼」，再用「第一次使用」重新設定。</p>',
+    setup: '<p class="mute">人資資料裡已經有你的工號：輸入工號和到職日確認身分，設定你自己的密碼。</p>' +
+      '<label class="f"><span>工號</span><input type="text" name="empId" autocomplete="username" required value="' + esc(pre.empId || '') + '"></label>' +
+      '<label class="f"><span>到職日</span><input type="date" name="joinDate"' + (pre.boot ? '' : ' required') + '></label>' +
+      (pre.needName ? '<label class="f"><span>姓名</span><input type="text" name="name" required></label>' : '') +
+      '<label class="f"><span>設定密碼（至少 6 個字，不能跟工號一樣）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
+      '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">設定密碼並登入</button>' +
+      '<p class="note">到職日對不上：請聯絡人資確認資料。人資資料裡沒有你的工號：請改用「申請帳號」。</p>',
+    apply: '<p class="mute">人資資料裡還沒有你：填好下面資料送出，人資或系統管理員核准後就能用工號和這組密碼登入。</p><div class="fg">' +
+      '<label class="f"><span>工號（有的話）</span><input type="text" name="empId" value="' + esc(pre.empId || '') + '"></label><label class="f"><span>姓名</span><input type="text" name="name" required></label>' +
+      '<label class="f"><span>部門</span><input type="text" name="dept" required></label><label class="f"><span>職稱</span><input type="text" name="title"></label>' +
+      '<label class="f"><span>到職日</span><input type="date" name="joinDate"></label><label class="f"><span>手機</span><input type="text" name="mobile"></label></div>' +
+      '<label class="f"><span>說明（可不填）</span><input type="text" name="note"></label>' +
+      '<label class="f"><span>設定密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
+      '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">送出申請</button>'
+  };
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・人員資料・請假・出差・簽核</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
+    '<div class="tabs" style="margin-top:0">' + tabs.map(([k, t]) => '<button type="button" class="tab' + (k === mode ? ' on' : '') + '" data-m="' + k + '">' + t + '</button>').join('') + '</div>' +
+    '<form id="lf">' + body[mode] + '</form></div></div>';
+  document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => showLogin(x.dataset.m, { empId: ($('#lf [name=empId]') || {}).value }));
   $('#lf').onsubmit = async e => {
-    e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true;
+    e.preventDefault(); const f = formData(e.target), b = e.target.querySelector('.btn.p');
+    if (f.pin2 !== undefined && f.pin !== f.pin2) return toast('兩次輸入的密碼不一樣。', true);
+    b.disabled = true;
     try {
-      const r = await fetch('/hr/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formData(e.target)) }).then(r => r.json());
-      if (!r.ok) throw new Error(r.error); setToken(r.token); boot();
-    } catch (err) { toast(err.message, true); b.disabled = false; }
+      const r = await fetch('/hr/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) }).then(r => r.json());
+      if (r.ok && mode === 'apply') { $('#lf').innerHTML = '<p><b>已送出申請。</b></p><p class="mute">人資或系統管理員核准後，就能用工號和剛才設定的密碼登入。沒有工號的話，核准時人資會幫你編，請向人資確認你的工號。</p><button type="button" class="btn" id="bk">回登入</button>'; $('#bk').onclick = () => showLogin('login'); return; }
+      if (!r.ok) {
+        toast(r.error || '失敗', true); b.disabled = false;
+        if (r.needSetup && mode !== 'setup') showLogin('setup', { empId: f.empId, boot: /第一次安裝/.test(r.error) });
+        else if (r.needApply && mode !== 'apply') showLogin('apply', { empId: f.empId });
+        else if (r.needName) showLogin('setup', { empId: f.empId, boot: true, needName: true });
+        return;
+      }
+      setToken(r.token); boot();
+    } catch (err) { toast('連不上伺服器，請稍後再試。', true); b.disabled = false; }
   };
 }
 
@@ -140,14 +173,14 @@ async function boot() {
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
   $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・人員資料・請假・出差・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
     (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
-  $('#lo').onclick = e => { e.preventDefault(); setToken(''); showLogin(); };
+  $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
   window.onhashchange = render; render();
 }
 function navHtml(cur) {
   const show = p => p === 'people' ? (ME.isManager || ME.roles.some(r => ['系統管理員', '總經理', '人資主管', '人資'].includes(r)))
     : p === 'admin' ? ME.roles.some(r => ['系統管理員', '人資主管', '人資'].includes(r)) : true;
   return PAGES.filter(p => show(p[0])).map(([k, t]) => '<a href="#' + k + '" class="' + (k === cur ? 'on' : '') + '">' + t +
-    (k === 'approve' && ME.pendingApprovals ? '<span class="dot">' + ME.pendingApprovals + '</span>' : '') + (k === 'home' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</a>').join('');
+    (k === 'approve' && ME.pendingApprovals ? '<span class="dot">' + ME.pendingApprovals + '</span>' : '') + (k === 'home' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + (k === 'admin' && ME.accountRequests ? '<span class="dot">' + ME.accountRequests + '</span>' : '') + '</a>').join('');
 }
 async function render() {
   const [page, arg] = (location.hash.slice(1) || 'home').split('/');
@@ -430,7 +463,10 @@ async function personView(m, id) {
   const lv = p.leaves.slice(0, 50).map(l => '<tr><td>' + esc(d10(l.start_at).replace(/-/g, '/')) + '</td><td>' + esc(l.type_name) + '</td><td>' + dd(l.hours) + '</td><td>' + statusTag(l.status) + (l.paper ? ' <span class="tag">紙本</span>' : '') + '</td><td><a href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a></td></tr>').join('');
   const rv = p.reviews.map(r => '<tr><td>' + esc(r.period.replace('Q', ' 第') + (r.period.includes('Q') ? '季' : '')) + '</td><td>' + esc(r.score == null ? '' : r.score) + ' ' + (r.rank ? '<span class="tag ' + (r.rank === '優' ? 'ok' : r.rank === '丙' ? 'bad' : 'pri') + '">' + esc(r.rank) + '</span>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善建議：' + esc(r.improve) + '</div>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.self_note || '—') + '</td></tr>').join('');
   m.innerHTML = (p.rel !== 'self' ? '<div class="row" style="margin-bottom:8px"><a class="btn s" href="#people">‹ 回人員列表</a></div>' : '') +
-    '<div class="card"><h2>基本資料<span class="sp"></span><span class="who">' + esc(RELNOTE[p.rel] || '') + '</span></h2>' + head + basic + '</div>' +
+    '<div class="card"><h2>基本資料<span class="sp"></span><span class="who">' + esc(RELNOTE[p.rel] || '') + '</span></h2>' + head + basic +
+      (p.account ? '<div class="row" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><span class="mute">登入帳號：</span>' +
+        (p.account.set ? '<span class="tag ok">已設定密碼</span>' + (p.account.locked ? ' <span class="tag bad">暫時鎖住</span>' : '') + (p.account.last_login_at ? '<span class="note">最後登入 ' + esc(d16(p.account.last_login_at)) + '</span>' : '') : '<span class="tag warn">還沒設定密碼</span><span class="note">本人可用「第一次使用」以工號＋到職日設定</span>') +
+        (p.rel === 'self' && p.account.set ? '<button class="btn s" id="chpw">變更密碼</button>' : '') + (p.rel !== 'self' && p.canResetPw && p.account.set ? '<button class="btn s bad" id="rspw">重設密碼</button>' : '') + '</div>' : '') + '</div>' +
     '<div class="card"><h2>聯絡資料與緊急聯絡人<span class="sp"></span><span class="who">本人、主管、人資看得到</span></h2>' + contact + '</div>' +
     '<div class="card"><h2>工作職掌<span class="sp"></span><span class="who">' + (jd.version ? esc(jd.version) : '') + '</span>' + (all ? '<button class="btn s" id="jde">編輯</button>' : '') + '</h2>' + jdHtml + '</div>' +
     '<div class="card"><h2>休假情況<span class="sp"></span><span class="who">' + (a ? esc(a.period.label) + '・' + esc(a.period.start.replace(/-/g, '/')) + ' ～ ' + esc(dayBefore(a.period.end).replace(/-/g, '/')) + '・週年制' : '') + '</span></h2>' + leaveStats +
@@ -446,6 +482,9 @@ async function personView(m, id) {
   if ($('#cf')) $('#cf').onsubmit = async ev => { ev.preventDefault(); const v = Object.assign(all ? pick(e, ['emp_id', 'name', 'unit_code', 'title', 'grade', 'step', 'supervisor_id', 'join_date', 'leave_date', 'status']) : {}, formData(ev.target), { emp_id: e.emp_id });
     if (all) { v.join_date = d10(v.join_date); v.leave_date = d10(v.leave_date); } await run('personSave', v, '已儲存'); re(); };
   const JDF = [['goal', '職務目標（一句話）', 1], ['purpose', '職務目的'], ['duties', '主要職責（一行一項）'], ['authority', '權限'], ['erp', '鼎新 ERP 負責作業（一行一項）'], ['iso', 'ISO 9001 責任'], ['kpi', '績效指標'], ['agent', '職務代理人', 1], ['subordinates', '管理部屬', 1], ['pending', '待確認事項'], ['version', '版次說明', 1]];
+  if ($('#chpw')) $('#chpw').onclick = () => formModal('變更密碼', '<label class="f"><span>目前的密碼</span><input type="password" name="old" autocomplete="current-password" required></label><label class="f"><span>新密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label><label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label>',
+    v => { if (v.pin !== v.pin2) throw new Error('兩次輸入的新密碼不一樣。'); return api('passwordChange', v); }, re);
+  if ($('#rspw')) $('#rspw').onclick = async () => { if (!confirm('重設 ' + e.name + ' 的密碼？\n重設後他要用「第一次使用」，以工號＋到職日重新設定密碼。' + (e.join_date ? '' : '\n注意：他還沒有到職日，請先補上到職日。'))) return; await run('accountReset', { emp_id: e.emp_id }, '已重設，請通知本人重新設定'); re(); };
   if ($('#jde')) $('#jde').onclick = () => formModal('編輯工作職掌：' + e.name, JDF.map(([k, t, one]) => '<label class="f"><span>' + t + '</span>' + (one ? '<input type="text" name="' + k + '" value="' + esc(jd[k] || '') + '">' : '<textarea name="' + k + '">' + esc(jd[k] || '') + '</textarea>') + '</label>').join(''), v => api('jdSave', Object.assign(v, { emp_id: e.emp_id })), re);
   if ($('#adj')) $('#adj').onclick = () => formModal('調整特休（本年度）', '<p class="mute">例如：前公司年資併計、遞延到本年度、或特休轉換。減少請填負數。</p><label class="f"><span>天數</span><input type="number" step="0.5" name="days" required></label><label class="f"><span>原因</span><input type="text" name="reason" required></label>', v => api('adjustSave', Object.assign(v, { emp_id: e.emp_id })), re);
   if ($('#addRel')) $('#addRel').onclick = () => formModal('新增在職親屬：' + e.name, '<label class="f"><span>親屬</span><select name="relative_id" required>' + opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇同仁') + '</select></label>' +
@@ -642,7 +681,13 @@ VIEWS.admin = async m => {
   const d = await api('adminData');
   const byRole = {}; d.roles.forEach(r => (byRole[r.role] = byRole[r.role] || []).push(r));
   const staffOpt = opt(d.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇人員');
-  m.innerHTML = (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，更新一次會一起更新。</p></div>' : '') +
+  const ar = await api('accountRequests').catch(() => ({ rows: [] }));
+  const pend = ar.rows.filter(r => r.status === '待審');
+  const reqCard = '<div class="card"><h2>帳號申請' + (pend.length ? ' <span class="dot">' + pend.length + '</span>' : '') + '<span class="sp"></span><span class="who">人資資料裡沒有工號的人在登入頁送出的申請</span></h2>' +
+    (ar.rows.length ? '<div class="tw"><table><tr><th>申請時間</th><th>工號</th><th>姓名</th><th>部門・職稱</th><th>到職日</th><th>說明</th><th>狀態</th><th></th></tr>' + ar.rows.map(r => '<tr><td>' + esc(d16(r.created_at)) + '</td><td>' + esc(r.final_emp_id || r.emp_id || '（無）') + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.dept || '') + (r.title ? '・' + esc(r.title) : '') + '</td><td>' + esc(d10(r.join_date)) + '</td><td>' + esc(r.note || '') + (r.mobile ? '<div class="mute">' + esc(r.mobile) + '</div>' : '') + '</td><td>' +
+      (r.status === '待審' ? '<span class="tag warn">待審</span>' : '<span class="tag ' + (r.status === '核准' ? 'ok' : 'bad') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.reviewer || '') + (r.result_note ? '：' + esc(r.result_note) : '') + '</div>') + '</td><td>' +
+      (r.status === '待審' ? '<button class="btn s ok" data-arok="' + r.id + '">核准</button> <button class="btn s bad" data-arno="' + r.id + '">駁回</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">目前沒有申請</div>') + '</div>';
+  m.innerHTML = reqCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，更新一次會一起更新。</p></div>' : '') +
     '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
@@ -661,6 +706,14 @@ VIEWS.admin = async m => {
   m.querySelectorAll('[data-ra]').forEach(s => s.onchange = async () => { if (!s.value) return; await run('roleSet', { emp_id: s.value, role: s.dataset.ra, on: true }, '已加入'); re(); });
   m.onclick = async e => {
     const ds = e.target.dataset;
+    if (ds.arok) { const r = ar.rows.find(x => x.id == ds.arok);
+      formModal('核准帳號：' + r.name, '<p class="mute">核准後會建立人員資料和登入帳號，申請人用工號和他自己設定的密碼登入。</p><div class="fg">' +
+        '<label class="f"><span>工號（必填）</span><input type="text" name="emp_id" value="' + esc(r.emp_id || '') + '" required></label><label class="f"><span>姓名</span><input type="text" name="name" value="' + esc(r.name) + '"></label>' +
+        '<label class="f"><span>單位（申請填：' + esc(r.dept || '') + '）</span><select name="unit_code">' + opt(ar.units.map(u => ({ v: u.code, t: u.name })), '', '（之後再設）') + '</select></label>' +
+        '<label class="f"><span>直屬主管</span><select name="supervisor_id">' + opt(ar.staff.map(s => ({ v: s.emp_id, t: s.name })), '', '（依單位主管）') + '</select></label>' +
+        '<label class="f"><span>職稱</span><input type="text" name="title" value="' + esc(r.title || '') + '"></label><label class="f"><span>到職日</span><input type="date" name="join_date" value="' + esc(d10(r.join_date)) + '"></label></div>' +
+        '<label class="f"><span>備註（可不填）</span><input type="text" name="note"></label>', v => api('accountDecide', Object.assign(v, { id: r.id, approve: true })), () => { refreshMe(); re(); }); return; }
+    if (ds.arno) { const why = prompt('駁回原因（會留在紀錄裡）：'); if (why === null) return; await run('accountDecide', { id: +ds.arno, approve: false, note: why }, '已駁回'); refreshMe(); re(); return; }
     if (ds.rr) { e.preventDefault(); const [id, r] = ds.rr.split('|'); if (confirm('移除「' + r + '」角色？')) { await run('roleSet', { emp_id: id, role: r, on: false }, '已移除'); re(); } }
     if (e.target.id === 'sl') { const limits = Array.from(m.querySelectorAll('#lim tr[data-g]')).map(tr => { const o = { grade: +tr.dataset.g }; tr.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value); return o; }); await run('limitSave', { limits }, '已儲存'); re(); }
     if (e.target.id === 'nu' || ds.eu) { const u = d.units.find(x => x.code === ds.eu) || {};

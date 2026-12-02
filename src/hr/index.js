@@ -2,7 +2,7 @@
 /**
  * 人資系統（/hr）：Express＋MySQL，資料只放在資料庫（hr_ 開頭的表）。
  *   /hr/            網頁（public/hr）
- *   /hr/login       登入（員工編號＋密碼轉給行政服務確認，跟專案系統共用 token）
+ *   /hr/login、/hr/setup、/hr/apply、/hr/logout  登入、第一次設定密碼、申請帳號、登出（人資系統自己的帳密）
  *   /hr/api         所有讀寫：POST {fn, arg}，標頭 X-Token
  *   /hr/file/:id    上傳的檔案（要登入；簽名檔不提供下載）
  *   /hr/print/:type/:no  列印用的紙本（有簽名檔）
@@ -16,6 +16,7 @@ const { seed } = require('./seed');
 const core = require('./core');
 const { Org, route, ROLES } = require('./org');
 const { renderPrint } = require('./print');
+const { createAuth } = require('./auth');
 
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
@@ -50,48 +51,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
   }
   async function settings() { const rows = await sql('SELECT k, v FROM hr_settings'); return Object.fromEntries(rows.map(r => [r.k, r.v])); }
 
-  /* ---------- 登入（跟專案系統一樣問行政服務） ---------- */
-  async function adminCall(fn, arg) {
-    const r = await fetch(cfg.adminApi, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 1, fn, arg }) });
-    return r.json();
-  }
-  const tokenCache = new Map();   // sha256(token) → {at, who}
-  async function whoFromToken(token) {
-    token = S(token).slice(0, 400); if (!token) return null;
-    const k = crypto.createHash('sha256').update(token).digest('hex');
-    const hit = tokenCache.get(k);
-    if (hit && Date.now() - hit.at < (hit.who ? 600e3 : 60e3)) return hit.who;
-    let who = null;
-    try {
-      const j = await adminCall('whoami', token);
-      const u = j && j.ok && j.v && j.v.user;
-      who = u && (u.id || u.empId) ? { id: S(u.id || u.empId), name: S(u.name), dept: S(u.dept), adminFlag: !!(u.admin || u.role === '管理') } : null;
-    } catch (e) { log('人資系統：連不到行政服務確認登入', String(e.message || e)); if (hit) return hit.who; throw new UserError('暫時連不到行政服務確認登入，請稍後再試。'); }
-    tokenCache.set(k, { at: Date.now(), who });
-    if (tokenCache.size > 2000) tokenCache.clear();
-    return who;
-  }
-  /** 登入者：第一次登入自動建立人員資料（姓名、部門從行政服務帶入） */
-  async function session(token) {
-    const who = await whoFromToken(token);
-    if (!who) return null;
-    let emp = await one('SELECT * FROM hr_employees WHERE emp_id = ?', [who.id]);
-    if (!emp) {
-      await sql('INSERT IGNORE INTO hr_employees (emp_id,name,admin_dept,status,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)',
-        [who.id, clip(who.name, 60), clip(who.dept, 60) || null, '在職', nowStr(), nowStr(), 'system']);
-      emp = await one('SELECT * FROM hr_employees WHERE emp_id = ?', [who.id]);
-      log('人資系統：第一次登入，已建立人員資料 ' + who.id + ' ' + who.name);
-    }
-    // 還沒有系統管理員時：.env 的 HR_ADMINS，或行政服務的「管理」帳號，成為第一位系統管理員
-    const [[adm]] = await pool.query("SELECT COUNT(*) AS n FROM hr_roles WHERE role = '系統管理員'");
-    if (!adm.n && (bootAdmins.includes(who.id) || who.adminFlag)) {
-      await sql('INSERT IGNORE INTO hr_roles (emp_id,role,created_at,updated_by) VALUES (?,?,?,?)', [who.id, '系統管理員', nowStr(), 'system']);
-      log('人資系統：' + who.id + ' ' + who.name + ' 成為第一位系統管理員');
-    } else if (bootAdmins.includes(who.id)) {
-      await sql('INSERT IGNORE INTO hr_roles (emp_id,role,created_at,updated_by) VALUES (?,?,?,?)', [who.id, '系統管理員', nowStr(), 'system']);
-    }
-    return { id: who.id, name: emp.name || who.name };
-  }
+  /* ---------- 登入（人資系統自己的帳號密碼，見 auth.js） ---------- */
+  const auth = createAuth({ pool, nowStr, addDays, log, bootAdmins });
+  const session = token => auth.session(token);
 
   /* ---------- 檔案 ---------- */
   const MIME_OK = /^(image\/(png|jpeg|gif|webp)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.[\w.]+|application\/msword|application\/vnd\.ms-excel|text\/plain)$/;
@@ -183,7 +145,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
       let mine = 0; for (const a of inbox) { const cur = await currentStep(a.doc_type, a.doc_no); if (cur && cur.seq === a.seq && cur.round === a.round) mine++; }
       const sig = await one('SELECT id FROM hr_signatures WHERE emp_id=? AND active=1 ORDER BY id DESC LIMIT 1', [c.me.id]);
       const [[unack]] = await pool.query('SELECT COUNT(*) AS n FROM hr_announcements a WHERE need_ack=1 AND (publish_on IS NULL OR publish_on<=?) AND (expire_on IS NULL OR expire_on>=?) AND NOT EXISTS (SELECT 1 FROM hr_announcement_reads r WHERE r.ann_id=a.id AND r.emp_id=?)', [todayStr(), todayStr(), c.me.id]);
-      return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, hasSignature: !!sig, unacked: unack.n,
+      const [[ar]] = await pool.query("SELECT COUNT(*) AS n FROM hr_account_requests WHERE status='待審'");
+      return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, accountRequests: c.hr || c.admin ? ar.n : 0, hasSignature: !!sig, unacked: unack.n,
         isManager: Array.from(c.org.emps.keys()).some(id => c.org.chain(id)[0] === c.me.id), canPublish: canPublish(c), today: todayStr() };
     },
 
@@ -304,6 +267,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const leaves = await sql('SELECT l.*, t.name AS type_name, t.is_annual FROM hr_leave_requests l LEFT JOIN hr_leave_types t ON t.code=l.type_code WHERE l.emp_id=? ORDER BY l.start_at DESC LIMIT 200', [id]);
       const adjust = await sql('SELECT * FROM hr_leave_adjustments WHERE emp_id=?', [id]);
       const reviews = await sql('SELECT * FROM hr_reviews WHERE emp_id=? ORDER BY period DESC', [id]);
+      const acct = c.hr || c.admin || rel === 'self' ? await one('SELECT enabled, last_login_at, pw_changed_at, locked_until FROM hr_accounts WHERE emp_id=?', [id]) : undefined;
       const canRel = c.hr || c.gm || c.admin;
       const relatives = canRel ? (await sql('SELECT relative_id, relation, note FROM hr_relatives WHERE emp_id=?', [id])).map(r => ({ id: r.relative_id, name: (c.org.emp(r.relative_id) || {}).name || r.relative_id,
         unit: c.org.emp(r.relative_id) ? empPublic(c.org, c.org.emp(r.relative_id)).unit : '', status: (c.org.emp(r.relative_id) || {}).status, relation: r.relation, note: r.note })) : null;
@@ -315,6 +279,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         rel, canEditAll: c.hr || c.admin, canEditContact: rel === 'self' || c.hr || c.admin,
         canReview: rel === 'boss' || (rel === 'gm' && c.org.chain(id).includes(c.me.id)), canSelfNote: rel === 'self',
         emp: Object.assign({}, e, { unit: u ? u.name : (e.admin_dept || ''), boss_id: boss, boss_name: boss ? (c.org.emp(boss) || {}).name : '', roles: c.org.rolesOf(id) }),
+        account: acct === undefined ? undefined : (acct ? { set: true, last_login_at: acct.last_login_at, pw_changed_at: acct.pw_changed_at, locked: !!(acct.locked_until && String(acct.locked_until) > nowStr()) } : { set: false }), canResetPw: c.hr || c.admin,
         jd, relatives, canEditRelatives: c.hr || c.admin, relationNames: Object.keys(REL_INV), annual: annualSummary(e, leaves, adjust), otherTypes, leaves, adjust: c.hr || c.admin || rel === 'self' ? adjust : [], reviews,
         units: Array.from(c.org.units.values()).map(x => ({ code: x.code, name: x.name, parent_code: x.parent_code })),
         staff: Array.from(c.org.emps.values()).filter(x => x.status !== '離職').map(x => ({ emp_id: x.emp_id, name: x.name }))
@@ -407,6 +372,51 @@ async function setupHr(app, { cfg, ROOT, log }) {
       await sql('DELETE FROM hr_relatives WHERE (emp_id=? AND relative_id=?) OR (emp_id=? AND relative_id=?)', [id, rid, rid, id]);
       audit(c.me.id, '移除在職親屬', id + '↔' + rid);
       return API.person(c, { id });
+    },
+    /* ===== 帳號 ===== */
+    async passwordChange(c, a) {
+      const r = await one('SELECT pw_hash FROM hr_accounts WHERE emp_id=?', [c.me.id]);
+      if (!r || !auth.verifyPw(String(a.old || ''), r.pw_hash)) fail('目前的密碼不對。');
+      const bad = auth.pwProblem(a.pin, c.me.id); if (bad) fail(bad);
+      await sql('UPDATE hr_accounts SET pw_hash=?, pw_changed_at=?, updated_at=?, updated_by=? WHERE emp_id=?', [auth.hashPw(a.pin), nowStr(), nowStr(), c.me.id, c.me.id]);
+      await sql('DELETE FROM hr_sessions WHERE emp_id=? AND token_hash<>?', [c.me.id, require('crypto').createHash('sha256').update(String(c.token || '')).digest('hex')]);
+      audit(c.me.id, '變更密碼', c.me.id);
+      return { ok: true };
+    },
+    async accountReset(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資或系統管理員可以重設密碼。');
+      const id = S(a.emp_id); if (!c.org.emp(id)) fail('找不到這位同仁。');
+      if (c.org.has(id, '系統管理員') && !c.admin) fail('系統管理員的密碼只有系統管理員能重設。');
+      await sql('DELETE FROM hr_accounts WHERE emp_id=?', [id]);
+      await sql('DELETE FROM hr_sessions WHERE emp_id=?', [id]);
+      auth.forget(id);
+      audit(c.me.id, '重設密碼', id);
+      return API.person(c, { id });
+    },
+    async accountRequests(c) {
+      if (!(c.hr || c.admin)) fail('你沒有權限。');
+      const rows = await sql("SELECT id, emp_id, name, dept, title, join_date, mobile, note, status, reviewer_id, reviewed_at, result_note, final_emp_id, created_at FROM hr_account_requests WHERE status='待審' OR created_at >= ? ORDER BY status='待審' DESC, id DESC LIMIT 100", [addDays(todayStr(), -60)]);
+      return { rows: rows.map(r => Object.assign(r, { reviewer: r.reviewer_id ? (c.org.emp(r.reviewer_id) || {}).name : '' })),
+        units: Array.from(c.org.units.values()).map(u => ({ code: u.code, name: u.name })), staff: Array.from(c.org.emps.values()).filter(e => e.status !== '離職').map(e => ({ emp_id: e.emp_id, name: e.name })) };
+    },
+    async accountDecide(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資或系統管理員可以核准帳號。');
+      const r = await one("SELECT * FROM hr_account_requests WHERE id=? AND status='待審'", [num(a.id)]); if (!r) fail('這筆申請已經處理過了。');
+      if (!a.approve) {
+        await sql("UPDATE hr_account_requests SET status='駁回', reviewer_id=?, reviewed_at=?, result_note=?, updated_at=? WHERE id=?", [c.me.id, nowStr(), clip(a.note, 500) || null, nowStr(), r.id]);
+        audit(c.me.id, '駁回帳號申請', r.name);
+        return API.accountRequests(c);
+      }
+      const id = S(a.emp_id).toUpperCase(); if (!/^[A-Z0-9_-]{1,40}$/.test(id)) fail('請填工號（英文、數字）。');
+      if (await one('SELECT emp_id FROM hr_accounts WHERE emp_id=?', [id])) fail('這個工號已經有帳號了。');
+      const e = c.org.emp(id);
+      if (e) { if (a.supervisor_id || a.unit_code) await sql('UPDATE hr_employees SET unit_code=COALESCE(?,unit_code), supervisor_id=COALESCE(?,supervisor_id), updated_at=?, updated_by=? WHERE emp_id=?', [S(a.unit_code) || null, S(a.supervisor_id) || null, nowStr(), c.me.id, id]); }
+      else await sql('INSERT INTO hr_employees (emp_id,name,unit_code,title,supervisor_id,join_date,mobile,status,admin_dept,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        [id, clip(a.name || r.name, 60), S(a.unit_code) || null, clip(a.title || r.title, 60) || null, S(a.supervisor_id) || null, dateOrNull(a.join_date) || r.join_date || null, r.mobile, '在職', r.dept, nowStr(), nowStr(), c.me.id]);
+      await sql('INSERT INTO hr_accounts (emp_id,pw_hash,enabled,failed,pw_changed_at,created_at,updated_at,updated_by) VALUES (?,?,1,0,?,?,?,?)', [id, r.pw_hash, nowStr(), nowStr(), nowStr(), c.me.id]);
+      await sql("UPDATE hr_account_requests SET status='核准', reviewer_id=?, reviewed_at=?, result_note=?, final_emp_id=?, updated_at=? WHERE id=?", [c.me.id, nowStr(), clip(a.note, 500) || null, id, nowStr(), r.id]);
+      audit(c.me.id, '核准帳號申請', id + ' ' + r.name);
+      return API.accountRequests(Object.assign(c, { org: await loadOrg() }));
     },
     async adjustSave(c, a) {
       if (!(c.hr || c.admin)) fail('只有人資可以調整特休。');
@@ -747,18 +757,15 @@ async function setupHr(app, { cfg, ROOT, log }) {
   /* ---------- 路由 ---------- */
   const tokenOf = req => { const h = S(req.get('x-token')); if (h) return h; const m = String(req.headers.cookie || '').match(/(?:^|;\s*)jk_t=([^;]+)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
 
-  app.post('/hr/login', express.json({ limit: '10kb' }), async (req, res) => {
-    const empId = S(req.body && req.body.empId).slice(0, 40), pin = String((req.body && req.body.pin) || '').slice(0, 40);
-    if (!empId || !pin) return res.json({ ok: false, error: '請輸入員工編號與密碼。' });
-    try {
-      const j = await adminCall('login', { empId, pin });
-      if (!j || !j.ok) return res.json({ ok: false, error: String((j && j.err) || '登入失敗').replace(/^(Error|Exception):\s*/, '') });
-      const v = j.v || {};
-      if (v.mustChange) return res.json({ ok: false, error: '第一次登入要先設定自己的密碼：請到行政服務入口（work.jaker.com.tw/admin）登入並設定，再回來這裡登入。' });
-      if (!v.token) return res.json({ ok: false, error: '登入失敗，請稍後再試。' });
-      res.json({ ok: true, token: v.token });
-    } catch (e) { log('人資系統：登入時連不到行政服務', e); res.json({ ok: false, error: '暫時連不到行政服務，請稍後再試。' }); }
-  });
+  const authRoute = fn => [express.json({ limit: '10kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await fn(req.body || {}, req.ip || '')); }
+    catch (e) { log('人資系統 登入錯誤', e); res.json({ ok: false, error: '伺服器發生錯誤，請稍後再試。' }); }
+  }];
+  app.post('/hr/login', ...authRoute((b, ip) => auth.login(b, ip)));
+  app.post('/hr/setup', ...authRoute((b, ip) => auth.setup(b, ip)));
+  app.post('/hr/apply', ...authRoute((b, ip) => auth.apply(b, ip)));
+  app.post('/hr/logout', ...authRoute((b, ip) => auth.logout(b.token)));
 
   app.post('/hr/api', express.json({ limit: '25mb' }), async (req, res) => {
     const t0 = Date.now(), b = req.body || {}, fn = S(b.fn);
@@ -767,7 +774,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (!Object.prototype.hasOwnProperty.call(API, fn)) return res.status(400).json({ ok: false, error: '不支援的操作。' });
       const me = await session(tokenOf(req));
       if (!me) return res.json({ ok: false, login: true, error: '請先登入。' });
-      const c = ctx(await loadOrg(), me);
+      const c = ctx(await loadOrg(), me); c.token = tokenOf(req);
       const v = await API[fn](c, b.arg || {});
       const ms = Date.now() - t0; if (ms > 1500) log('人資系統 較慢的請求 ' + fn + ' ' + ms + 'ms');
       res.json({ ok: true, v });
