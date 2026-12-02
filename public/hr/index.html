@@ -187,7 +187,7 @@ VIEWS.home = async m => {
     ext: () => '<div class="card"><h2>分機表<span class="sp"></span>' + (P ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div>',
     doc: () => { const docs = groupBy(b.docs, 'category');
       return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
-        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3><table>' + docs[k].map(d => '<tr><td><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a></td><td class="mute">' + esc(d.version || '') + '</td><td class="mute">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '') + '</td><td>' + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</td></tr>').join('') + '</table>').join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
+        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3><table>' + docs[k].map(d => '<tr><td><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a></td><td class="mute">' + esc(d.version || '') + '</td><td class="mute">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '') + '</td><td>' + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button> ' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</td></tr>').join('') + '</table>').join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
   };
   const draw = () => {
     m.innerHTML = '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
@@ -208,7 +208,9 @@ VIEWS.home = async m => {
     else if (d.rm && confirm('確定下架這則公告？')) { await run('annRemove', { id: +d.rm }, '已下架'); re(); }
     else if (d.edit) annForm(b.anns.find(a => a.id == d.edit), re, b.publishers);
     else if (d.reads) { const r = await run('annReads', { id: +d.reads }); modal('<h3>閱讀狀況</h3><p><b>已讀 ' + r.read.length + '</b>：' + r.read.map(x => esc(x.name)).join('、') + '</p><p><b style="color:var(--red)">未讀 ' + r.unread.length + '</b>：' + r.unread.map(x => esc(x.name)).join('、') + '</p><button class="btn" data-close>關閉</button>'); }
-    else if (d.rmdoc && confirm('確定下架？')) { await run('docRemove', { id: +d.rmdoc }); re(); }
+    else if (d.ver) { const r = await run('docVersions', { id: +d.ver });
+      modal('<h3>' + esc(r.title) + '：所有版本</h3><div class="tw"><table><tr><th>版本</th><th>生效日</th><th>上傳</th><th></th></tr>' + r.rows.map(v => '<tr><td>' + esc(v.version || '（未填）') + (v.latest ? ' <span class="tag ok">現行</span>' : '') + '</td><td>' + esc(d10(v.effective_on).replace(/-/g, '/')) + '</td><td>' + esc(d10(v.created_at).replace(/-/g, '/')) + ' ' + esc(v.by_name || '') + '</td><td><a href="/hr/file/' + v.file_id + '" target="_blank">開啟</a></td></tr>').join('') + '</table></div><p class="note">上傳同名稱的新版時，舊版不會刪除，都留在這裡。</p><button class="btn" data-close>關閉</button>'); }
+    else if (d.rmdoc && confirm('確定下架？（舊版紀錄仍會保留）')) { await run('docRemove', { id: +d.rmdoc }); re(); }
     else if (d.rmext && confirm('確定刪除？')) { await run('extRemove', { id: +d.rmext }); re(); }
     else if (d.rmcal && confirm('確定刪除這天的行事曆？')) { await run('calRemove', { id: +d.rmcal }); re(); }
     else if (t.id === 'newAnn') annForm(null, re, b.publishers);

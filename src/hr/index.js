@@ -193,7 +193,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const anns = await sql('SELECT a.*, (SELECT COUNT(*) FROM hr_announcement_reads r WHERE r.ann_id=a.id AND r.emp_id=?) AS acked FROM hr_announcements a WHERE (publish_on IS NULL OR publish_on<=?) AND (expire_on IS NULL OR expire_on>=?) ORDER BY pinned DESC, publish_on DESC, id DESC', [c.me.id, t, t]);
       const year = t.slice(0, 4);
       const cal = await sql('SELECT * FROM hr_calendar WHERE day >= ? AND day < ? ORDER BY day', [year + '-01-01', (Number(year) + 2) + '-01-01']);
-      const docs = await sql('SELECT d.*, f.name AS file_name FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1 ORDER BY d.category, d.title');
+      const docs = await sql('SELECT d.*, f.name AS file_name, (SELECT COUNT(*) FROM hr_documents o WHERE o.category=d.category AND o.title=d.title) AS versions FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1 ORDER BY d.category, d.title');
       const exts = await sql('SELECT * FROM hr_extensions ORDER BY sort, id');
       const people = Array.from(c.org.emps.values()).filter(e => e.status !== '離職' && e.ext).map(e => empPublic(c.org, e));
       // 本週休假人員（不顯示假別）
@@ -280,6 +280,12 @@ async function setupHr(app, { cfg, ROOT, log }) {
         [clip(a.category, 40) || '規章制度', title, clip(a.version, 40), dateOrNull(a.effective_on), fileId, nowStr(), nowStr(), c.me.id]);
       audit(c.me.id, '上傳規章表單', title + ' ' + S(a.version));
       return API.board(c);
+    },
+    /** 規章的所有版本（新到舊）：上傳新版時舊版不會刪，都留在這裡可以查 */
+    async docVersions(c, a) {
+      const d = await one('SELECT category, title FROM hr_documents WHERE id=?', [num(a.id)]); if (!d) fail('找不到這份文件。');
+      const rows = await sql('SELECT d.id, d.version, d.effective_on, d.latest, d.file_id, d.created_at, d.updated_by, f.name AS file_name, e.name AS by_name FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id LEFT JOIN hr_employees e ON e.emp_id=d.updated_by WHERE d.category=? AND d.title=? ORDER BY d.id DESC', [d.category, d.title]);
+      return { title: d.title, category: d.category, rows };
     },
     async docRemove(c, a) { if (!canPublish(c)) fail('你沒有權限。'); await sql('UPDATE hr_documents SET latest=0, updated_at=?, updated_by=? WHERE id=?', [nowStr(), c.me.id, a.id]); return API.board(c); },
 
