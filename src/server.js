@@ -279,7 +279,11 @@ async function main() {
   }
 
   // ===== 人資系統（/hr） =====
-  if (cfg.apps.includes('hr')) await require('./hr').setupHr(app, { cfg, ROOT, log });
+  // 人資系統啟動失敗不影響其他系統：記錄錯誤，/hr 顯示維護中
+  if (cfg.apps.includes('hr')) {
+    try { await require('./hr').setupHr(app, { cfg, ROOT, log }); }
+    catch (e) { log('人資系統啟動失敗（其他系統照常運作）', e); app.all(/^\/hr(\/.*)?$/, (req, res) => res.status(503).send('人資系統暫時無法使用，請通知系統管理員。')); }
+  }
 
   app.use((err, req, res, next) => { log('未處理的錯誤', err); res.status(500).send('伺服器發生錯誤'); });
   app.listen(cfg.port, cfg.host, () => log('傑克電機內部系統已啟動：' + cfg.apps.map(a => 'http://' + (cfg.host === '0.0.0.0' ? 'localhost' : cfg.host) + ':' + cfg.port + '/' + a + '/').join('、') +
