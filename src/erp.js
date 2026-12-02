@@ -39,7 +39,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
   log('進銷存系統：' + (cfg.store === 'file' ? '單機資料（' + path.join(cfg.dataDir, 'erp-db') + '）' : '資料庫已連線') + '，工作表 ' + store.sheets.size + ' 張');
 
   const rt = createRuntime(store, {
-    appDir, dataDir: cfg.dataDir, driveDir: path.join(cfg.dataDir, 'erp-drive'), mount: '/erp', publicBase: cfg.publicBase,
+    appDir, dataDir: cfg.dataDir, driveDir: cfg.erpDriveDir || path.join(cfg.dataDir, 'erp-drive'), mount: '/erp', publicBase: cfg.publicBase,
     apiPath: '/erp/api', lineEnabled: false, curl: cfg.curl, log
   });
 

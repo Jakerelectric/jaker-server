@@ -30,6 +30,8 @@ function loadConfig(root) {
     publicBase: env.PUBLIC_BASE || '',
     dataDir: path.resolve(root, env.DATA_DIR || 'data'),
     driveDir: env.DRIVE_DIR ? path.resolve(root, env.DRIVE_DIR) : '',   // 上傳檔案存放位置（預設 data\drive）
+    erpDriveDir: env.ERP_DRIVE_DIR ? path.resolve(root, env.ERP_DRIVE_DIR) : '',   // 進銷存附件（拆成獨立服務後指回原本的資料夾）
+    serviceName: (env.SERVICE_NAME || 'JakerServer').replace(/[^A-Za-z0-9_-]/g, ''),   // 這個資料夾的排程工作名稱（拆分後：JakerServer＝專案、JakerERP、JakerHR）
     lineEnabled: env.LINE_ENABLED === '1',
     erpPublic: env.ERP_PUBLIC === '1',   // 進銷存預設只給內網；設 1 才開放經由通道從外網連
     lineSecret: env.LINE_CHANNEL_SECRET || '',   // 用來確認 Webhook 真的是 LINE 送來的

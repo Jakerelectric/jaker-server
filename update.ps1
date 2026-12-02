@@ -28,6 +28,16 @@ function Done($msg, $color) {
   Read-Host '按 Enter 結束'; exit 0
 }
 
+# 這個資料夾自己的服務（拆分後：JakerServer＝專案、JakerERP＝進銷存、JakerHR＝人資）；只停、只啟動自己的
+$Service = Get-EnvValue 'SERVICE_NAME'; if (-not $Service) { $Service = 'JakerServer' }
+function Stop-Mine {
+  Stop-ScheduledTask -TaskName $Service -ErrorAction SilentlyContinue
+  $me = (Join-Path $Root 'src\server.js')
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
+    $cl = [string]$_.CommandLine
+    $cl.ToLower().Contains($me.ToLower()) -or ($Service -eq 'JakerServer' -and $cl -match '(^|[\s"])src\\server\.js')
+  } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
 $Repo = Get-EnvValue 'GITHUB_REPO'; if (-not $Repo) { $Repo = 'Jakerelectric/jaker-server' }
 # 權杖只會有英文、數字、底線；貼上時夾帶的控制字元（例如按 Ctrl+V 產生的 ^V）、空白一律去掉
 function Clean-Token($t) { return ([string]$t -replace '[^A-Za-z0-9_]', '') }
@@ -98,8 +108,8 @@ function Wait-Healthy {
 # 4. 停止服務 → 換程式 → 需要的話安裝套件 → 啟動
 $LockOld = if (Test-Path "$Root\package-lock.json") { (Get-FileHash "$Root\package-lock.json").Hash } else { '' }
 Write-Host '停止服務、更新程式…'
-Stop-ScheduledTask -TaskName 'JakerServer' -ErrorAction SilentlyContinue
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*src\server.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+$GwOld = if (Test-Path "$Root\src\gateway.js") { (Get-FileHash "$Root\src\gateway.js").Hash } else { '' }
+Stop-Mine
 Start-Sleep -Seconds 3
 $ok = $false
 try {
@@ -109,11 +119,22 @@ try {
     & npm ci --omit=dev --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'npm 安裝失敗' }
   }
-  Start-ScheduledTask -TaskName 'JakerServer'
+  Start-ScheduledTask -TaskName $Service
   $ok = Wait-Healthy
 } catch { Write-Host $_.Exception.Message -ForegroundColor Red }
 
 if ($ok) {
+  # 總機程式有改才重新啟動總機（只有專案資料夾跑總機；重新啟動約 2 秒）
+  if (Get-ScheduledTask -TaskName 'JakerGateway' -ErrorAction SilentlyContinue) {
+    $gw = (Get-ScheduledTask -TaskName 'JakerGateway').Actions[0].Arguments
+    if ($gw -and $gw.ToLower().Contains($Root.ToLower()) -and (Get-FileHash "$Root\src\gateway.js").Hash -ne $GwOld) {
+      Write-Host '總機程式有更新，重新啟動總機…'
+      Stop-ScheduledTask -TaskName 'JakerGateway' -ErrorAction SilentlyContinue
+      Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { ([string]$_.CommandLine).ToLower().Contains((Join-Path $Root 'src\gateway.js').ToLower()) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      Start-Sleep -Seconds 1
+      Start-ScheduledTask -TaskName 'JakerGateway'
+    }
+  }
   New-Item -ItemType Directory (Split-Path $VerFile) -Force | Out-Null
   Set-Content $VerFile $New
   Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -122,10 +143,10 @@ if ($ok) {
 
 # 5. 失敗：還原
 Write-Host '新版啟動失敗，還原成更新前的版本…' -ForegroundColor Yellow
-Stop-ScheduledTask -TaskName 'JakerServer' -ErrorAction SilentlyContinue
+Stop-Mine
 Start-Sleep -Seconds 3
 Copy-Code $Bak
 if ((Get-FileHash "$Root\package-lock.json").Hash -ne (Get-FileHash "$Src\package-lock.json").Hash) { & npm ci --omit=dev --no-audit --no-fund | Out-Null }
-Start-ScheduledTask -TaskName 'JakerServer'
+Start-ScheduledTask -TaskName $Service
 if (Wait-Healthy) { Done '已還原，服務正常運作。請把 data\logs\server.log 最後幾行傳給 Claude。' Yellow }
 Done '還原後服務仍未啟動，請把 data\logs\server.log 最後幾行傳給 Claude。' Red

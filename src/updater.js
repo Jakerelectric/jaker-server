@@ -10,6 +10,8 @@ const { execFile } = require('child_process');
 const { readEnvFile } = require('./config');
 
 function createUpdater({ cfg, ROOT, log }) {
+    // 每個資料夾自己的更新排程（拆分後各系統分開更新）
+    const TASK = !cfg.serviceName || cfg.serviceName === 'JakerServer' ? 'JakerUpdate' : cfg.serviceName + 'Update';
     // 按下更新 → 執行 Windows 排程工作 JakerUpdate（以 SYSTEM 身分跑 update.ps1 -Auto，失敗會自動還原）
     const isWin = process.platform === 'win32';
     const run$ = (cmd, args, timeout) => new Promise(ok => execFile(cmd, args, { timeout: timeout || 30000, windowsHide: true },
@@ -20,8 +22,8 @@ function createUpdater({ cfg, ROOT, log }) {
       ps("$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '" + arg.replace(/'/g, "''") + "' -WorkingDirectory '" + ROOT.replace(/'/g, "''") + "';" +
         "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;" +
         "$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries;" +
-        "Register-ScheduledTask -TaskName 'JakerUpdate' -Action $a -Principal $p -Settings $s -Force | Out-Null")
-        .then(r => { if (r.err) log('建立更新排程 JakerUpdate 失敗', r.errOut || r.err.message); });
+        "Register-ScheduledTask -TaskName '" + TASK + "' -Action $a -Principal $p -Settings $s -Force | Out-Null")
+        .then(r => { if (r.err) log('建立更新排程 ' + TASK + ' 失敗', r.errOut || r.err.message); });
     }
     function readLog() {
       try {
@@ -49,12 +51,12 @@ function createUpdater({ cfg, ROOT, log }) {
       let current = '';
       try { current = fs.readFileSync(path.join(cfg.dataDir, 'version.txt'), 'utf8').trim(); } catch (e) {}
       let running = false;
-      if (isWin) { const r = await ps("(Get-ScheduledTask -TaskName 'JakerUpdate' -ErrorAction SilentlyContinue).State"); running = /Running/i.test(r.out); }
+      if (isWin) { const r = await ps("(Get-ScheduledTask -TaskName '" + TASK + "' -ErrorAction SilentlyContinue).State"); running = /Running/i.test(r.out); }
       res.set('Cache-Control', 'no-store').json({ ok: true, current, latest: await latest(), running, log: readLog(), canRun: isWin });
     };
     const runUpdate = async (req, res) => {
       if (!isWin) return res.json({ ok: false, error: '只有 Windows 主機能執行' });
-      const r = await ps("Start-ScheduledTask -TaskName 'JakerUpdate'");
+      const r = await ps("Start-ScheduledTask -TaskName '" + TASK + "'");
       if (r.err) { log('啟動更新失敗', r.errOut || r.err.message); return res.json({ ok: false, error: '啟動更新失敗：' + (r.errOut || r.err.message).slice(0, 200) }); }
       log('管理員 ' + ((req.who && req.who.name) || '') + ' 從網頁啟動系統更新');
       res.json({ ok: true });
