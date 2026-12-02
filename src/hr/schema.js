@@ -86,6 +86,13 @@ const TABLES = {
   hr_extensions: { name: '共用分機', cols: [['dept', V(60), '部門'], ['name', V(60), '名稱'], ['title', V(60), '說明'], ['ext', V(20), '分機'], ['sort', I, '排序']], idx: [] },
   hr_settings: { name: '系統設定', cols: [['k', 'VARCHAR(60) NOT NULL', '設定'], ['v', T, '值']], idx: ['unique:k'] },
   hr_files: { name: '上傳檔案', cols: [['name', V(200), '檔名'], ['mime', V(100), '類型'], ['size', I, '大小'], ['path', V(300), '存放位置'], ['purpose', V(20), '用途']], idx: [] },
+  hr_overtime: { name: '加班單', cols: [
+    ['no', 'VARCHAR(20) NOT NULL', '單號'], ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['day', DT, '加班日期'], ['kind', V(10), '平日／休息日／國定假日'],
+    ['plan_start', TS, '預計開始'], ['plan_end', TS, '預計結束'], ['plan_hours', D, '預計時數'],
+    ['actual_start', TS, '實際開始'], ['actual_end', TS, '實際結束'], ['actual_hours', D, '實際時數（確認後）'], ['confirmed_at', TS, '確認實際時數的時間'],
+    ['reason', T, '事由'], ['comp', B, '換補休（1）／領加班費（0）'], ['status', V(10), '簽核中／已核准／已完成／退回／已取消'],
+    ['note', V(500), '備註'], ['paper', B, '紙本已收'], ['entered_by', ID, '代為登記的人資']],
+    idx: ['unique:no', 'emp_id', 'day', 'status'] },
   hr_accounts: { name: '登入帳號（人資系統自己的帳密）', cols: [
     ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['pw_hash', V(200), '密碼雜湊（scrypt，不存明碼）'], ['enabled', 'TINYINT NOT NULL DEFAULT 1', '啟用'],
     ['failed', 'INT NOT NULL DEFAULT 0', '連續登入失敗次數'], ['locked_until', TS, '鎖定到'], ['last_login_at', TS, '最後登入時間'], ['pw_changed_at', TS, '密碼設定時間']],

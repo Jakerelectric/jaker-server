@@ -82,5 +82,20 @@ function trip(doc, o) {
   return wrap(TRIP_TITLE[doc.kind] + ' ' + doc.no, body);
 }
 
-function renderPrint(type, doc, o) { return type === 'leave' ? leave(doc, o) : trip(doc, o); }
+function ot(doc, o) {
+  const e = o.emp, done = doc.actual_hours != null;
+  const body = '<div class="page"><h1>加班申請單</h1><div class="co">傑克電機股份有限公司</div>' +
+    '<div class="meta"><span>單號：' + esc(doc.no) + (doc.paper ? '（紙本已收）' : '') + '</span><span>申請日期：' + esc(d10(doc.created_at)) + '</span></div>' +
+    '<table><tr><th>姓名</th><td>' + esc(e.name) + '</td><th>員工編號</th><td>' + esc(doc.emp_id) + '</td><th>部門</th><td>' + esc(o.unit) + '</td></tr>' +
+    '<tr><th>加班日期</th><td>' + esc(d10(doc.day)) + '</td><th>類別</th><td>' + esc(doc.kind) + '</td><th>處理方式</th><td>' + (Number(doc.comp) ? '換補休' : '領加班費') + '</td></tr>' +
+    '<tr><th>預計時間</th><td colspan="3">' + esc(d16(doc.plan_start)) + '　至　' + esc(d16(doc.plan_end)) + '</td><th>預計時數</th><td>' + esc(doc.plan_hours) + ' 小時</td></tr>' +
+    '<tr><th>實際時間</th><td colspan="3">' + (done ? esc(d16(doc.actual_start)) + '　至　' + esc(d16(doc.actual_end)) : '（加班後確認）') + '</td><th>實際時數</th><td>' + (done ? esc(doc.actual_hours) + ' 小時' : '') + '</td></tr>' +
+    '<tr><th>事由</th><td colspan="5" style="height:18mm;white-space:pre-wrap">' + esc(doc.reason || '') + '</td></tr>' +
+    (doc.note ? '<tr><th>備註</th><td colspan="5">' + esc(doc.note) + '</td></tr>' : '') + '</table>' +
+    '<div style="height:6px"></div>' + sigRow(['申請人', '主管', '廠長/部長', '總經理'], o.approvals, o.sigs, Object.assign({ emp_id: doc.emp_id }, e), { appliedAt: doc.created_at }) +
+    '<div class="note">狀態：' + esc(doc.status) + (o.month ? '　｜　本月加班（計入上限）' + o.month.cap + ' 小時，上限 ' + o.month.limit + ' 小時' : '') + '　｜　加班須事前申請，加班後確認實際時數。</div></div>';
+  return wrap('加班申請單 ' + doc.no, body);
+}
+
+function renderPrint(type, doc, o) { return type === 'leave' ? leave(doc, o) : type === 'ot' ? ot(doc, o) : trip(doc, o); }
 module.exports = { renderPrint };

@@ -17,6 +17,7 @@ const core = require('./core');
 const { Org, route, ROLES } = require('./org');
 const { renderPrint } = require('./print');
 const { createAuth } = require('./auth');
+const OT = require('./overtime');
 
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
@@ -115,7 +116,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   async function approvalsOf(docType, no) {
     return sql('SELECT a.*, e.name AS approver_name FROM hr_approvals a LEFT JOIN hr_employees e ON e.emp_id = a.approver_id WHERE a.doc_type=? AND a.doc_no=? AND a.round = (SELECT MAX(round) FROM hr_approvals WHERE doc_type=? AND doc_no=?) ORDER BY a.seq', [docType, no, docType, no]);
   }
-  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' } };
+  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' } };
   async function setDocStatus(docType, no, status) {
     await sql('UPDATE `' + DOC[docType].table + '` SET status=?, updated_at=? WHERE no=?', [status, nowStr(), no]);
   }
@@ -279,6 +280,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         rel, canEditAll: c.hr || c.admin, canEditContact: rel === 'self' || c.hr || c.admin,
         canReview: rel === 'boss' || (rel === 'gm' && c.org.chain(id).includes(c.me.id)), canSelfNote: rel === 'self',
         emp: Object.assign({}, e, { unit: u ? u.name : (e.admin_dept || ''), boss_id: boss, boss_name: boss ? (c.org.emp(boss) || {}).name : '', roles: c.org.rolesOf(id) }),
+        compHours: rel === 'self' || c.hr || c.admin || rel === 'boss' || rel === 'gm' ? await compBalance(id) : null,
         account: acct === undefined ? undefined : (acct ? { set: true, last_login_at: acct.last_login_at, pw_changed_at: acct.pw_changed_at, locked: !!(acct.locked_until && String(acct.locked_until) > nowStr()) } : { set: false }), canResetPw: c.hr || c.admin,
         jd, relatives, canEditRelatives: c.hr || c.admin, relationNames: Object.keys(REL_INV), annual: annualSummary(e, leaves, adjust), otherTypes, leaves, adjust: c.hr || c.admin || rel === 'self' ? adjust : [], reviews,
         units: Array.from(c.org.units.values()).map(x => ({ code: x.code, name: x.name, parent_code: x.parent_code })),
@@ -451,6 +453,10 @@ async function setupHr(app, { cfg, ROOT, log }) {
         if (Number(u.h) + hours > Number(type.yearly_cap_hours)) fail(type.name + '今年已請 ' + u.h + ' 小時，上限 ' + type.yearly_cap_hours + ' 小時。');
       }
       const plan = !!a.plan && !forOther;   // 預計休假：本人先登記，不送簽
+      if (type.code === 'comp' && !plan) {
+        const bal = await compBalance(empId) + (S(a.no) ? Number((await one('SELECT hours FROM hr_leave_requests WHERE no=? AND status IN (\'簽核中\',\'已核准\')', [S(a.no)]) || {}).hours || 0) : 0);
+        if (bal < hours) fail('補休不足：目前可補休 ' + bal + ' 小時（加班選「換補休」並確認實際時數後才會累積）。');
+      }
       if (type.is_annual && !plan) {
         const leaves = await sql("SELECT l.*, t.is_annual FROM hr_leave_requests l LEFT JOIN hr_leave_types t ON t.code=l.type_code WHERE l.emp_id=? AND l.no<>?", [empId, S(a.no)]);
         const sum = annualSummary(emp, leaves, await sql('SELECT * FROM hr_leave_adjustments WHERE emp_id=?', [empId]), s.slice(0, 10));
@@ -493,6 +499,108 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (!(c.hr || c.admin)) fail('只有人資可以勾選紙本已收。');
       await sql('UPDATE hr_leave_requests SET paper=?, updated_at=?, updated_by=? WHERE no=?', [a.paper ? 1 : 0, nowStr(), c.me.id, S(a.no)]);
       return { ok: true };
+    },
+    /* ===== 加班 ===== */
+    async otInfo(c, a) {
+      const day = dateOrNull(a.day); const st = await settings();
+      const out = { limit: Number(st.ot_month_cap) || 46, unit: Number(st.ot_unit) || 0.5 };
+      if (!day) return out;
+      const empId = S(a.emp_id) && (c.hr || c.admin) ? S(a.emp_id) : c.me.id;
+      out.kind = OT.otKind(day, await otCal(day, day));
+      out.month = (await otMonth(empId, day.slice(0, 7), S(a.no))).cap;
+      if (a.start_at && a.end_at) out.hours = OT.otHours(dtOrNull(a.start_at), dtOrNull(a.end_at), st);
+      return out;
+    },
+    async otList(c) {
+      const mine = await sql('SELECT * FROM hr_overtime WHERE emp_id=? ORDER BY day DESC, id DESC LIMIT 100', [c.me.id]);
+      const ym = todayStr().slice(0, 7);
+      return { mine, month: await otMonth(c.me.id, ym), comp: await compBalance(c.me.id), now: nowStr(),
+        staff: c.hr || c.admin ? Array.from(c.org.emps.values()).filter(e => e.status !== '離職').map(e => ({ emp_id: e.emp_id, name: e.name })) : [], isHr: c.hr || c.admin || c.gm };
+    },
+    async otSubmit(c, a) {
+      const forOther = S(a.emp_id) && S(a.emp_id) !== c.me.id;
+      if (forOther && !(c.hr || c.admin)) fail('只有人資可以幫同仁補登加班。');
+      const empId = forOther ? S(a.emp_id) : c.me.id; if (!c.org.emp(empId)) fail('找不到這位同仁。');
+      const s = dtOrNull(a.start_at), e = dtOrNull(a.end_at); if (!s || !e || e <= s) fail('請確認加班的開始與結束時間。');
+      const day = s.slice(0, 10), st = await settings();
+      const kind = OT.otKind(day, await otCal(day, day));
+      if (kind === '例假') fail('週日是例假日，依勞基法原則上不能安排加班（天災、突發事件除外，請找人資處理）。');
+      const h = OT.otHours(s, e, st);
+      if (h < 0) fail('加班最多只能到隔天，請分成兩張申請。');
+      if (!h) fail('時數太短（最小單位 ' + (Number(st.ot_unit) || 0.5) + ' 小時）。');
+      if (h > OT.dayMax(kind)) fail(kind + '一天加班最多 ' + OT.dayMax(kind) + ' 小時（含正常工時一天不超過 12 小時）。');
+      if (kind === '平日' && s.slice(11, 16) < (st.work_end || '17:00') && e.slice(11, 16) > (st.work_start || '08:00') && e.slice(0, 10) === day) fail('平日加班要在下班（' + (st.work_end || '17:00') + '）之後，或上班之前。');
+      const no = S(a.no) || await nextNo(pool, 'hr_overtime', 'OT');
+      const old = S(a.no) ? await one('SELECT * FROM hr_overtime WHERE no=?', [no]) : null;
+      if (old && (old.emp_id !== c.me.id || old.status !== '退回')) fail('這張加班單不能修改。');
+      const dup = await one("SELECT no FROM hr_overtime WHERE emp_id=? AND status IN ('簽核中','已核准','已完成') AND COALESCE(actual_start,plan_start) < ? AND COALESCE(actual_end,plan_end) > ? AND no<>?", [empId, e, s, no]);
+      if (dup) fail('這段時間已經有加班單（' + dup.no + '）。');
+      const m = await otMonth(empId, day.slice(0, 7), no);
+      if (m.cap + OT.capHours(kind, h) > m.limit) fail('超過每月加班上限：本月已 ' + m.cap + ' 小時，加上這次 ' + OT.capHours(kind, h) + ' 小時會超過 ' + m.limit + ' 小時。');
+      const paperOk = forOther && a.approved;
+      const v = [empId, day, kind, s, e, h, S(a.reason).slice(0, 2000), a.comp ? 1 : 0, paperOk ? 1 : 0, forOther ? c.me.id : null, nowStr(), c.me.id];
+      if (old) await sql('UPDATE hr_overtime SET emp_id=?,day=?,kind=?,plan_start=?,plan_end=?,plan_hours=?,reason=?,comp=?,paper=?,entered_by=?,updated_at=?,updated_by=? WHERE no=?', v.concat([no]));
+      else await sql('INSERT INTO hr_overtime (emp_id,day,kind,plan_start,plan_end,plan_hours,reason,comp,paper,entered_by,updated_at,updated_by,no,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', v.concat([no, '簽核中', nowStr()]));
+      if (paperOk) {   // 人資補登已簽好的紙本：直接記為已完成
+        await sql("UPDATE hr_overtime SET status='已完成', actual_start=plan_start, actual_end=plan_end, actual_hours=plan_hours, confirmed_at=? WHERE no=?", [nowStr(), no]);
+        audit(c.me.id, '補登紙本加班單', no); return { no, status: '已完成', hours: h, kind };
+      }
+      const r = await startApproval(c, 'ot', no, empId, 'leave', { hours: 0 });
+      await setDocStatus('ot', no, r === 'done' ? '已核准' : '簽核中');
+      audit(c.me.id, '送出加班單', no, { kind, h });
+      return { no, status: r === 'done' ? '已核准' : '簽核中', hours: h, kind };
+    },
+    /** 加完班確認實際時數：沒有超過核准時數直接完成；超過就再送主管確認 */
+    async otConfirm(c, a) {
+      const o = await one('SELECT * FROM hr_overtime WHERE no=?', [S(a.no)]); if (!o) fail('找不到這張加班單。');
+      if (o.emp_id !== c.me.id && !(c.hr || c.admin)) fail('你沒有權限。');
+      if (o.status !== '已核准') fail('這張加班單目前不能確認（' + o.status + '）。');
+      const s = dtOrNull(a.start_at), e = dtOrNull(a.end_at); if (!s || !e || e <= s) fail('請確認實際的開始與結束時間。');
+      if (s.slice(0, 10) !== String(o.day).slice(0, 10)) fail('實際開始日期要跟申請的加班日期同一天。');
+      if (s > nowStr()) fail('還沒開始加班，不能確認。');
+      const h = OT.otHours(s, e, await settings());
+      if (h < 0) fail('加班最多只能到隔天。');
+      if (h > OT.dayMax(o.kind)) fail(o.kind + '一天加班最多 ' + OT.dayMax(o.kind) + ' 小時。');
+      if (h > Number(o.plan_hours)) {
+        const m = await otMonth(o.emp_id, String(o.day).slice(0, 7), o.no);
+        if (m.cap + OT.capHours(o.kind, h) > m.limit) fail('實際時數會超過每月加班上限（本月其他加班 ' + m.cap + ' 小時，上限 ' + m.limit + '）。');
+      }
+      await sql('UPDATE hr_overtime SET actual_start=?, actual_end=?, actual_hours=?, confirmed_at=?, updated_at=?, updated_by=? WHERE no=?', [s, e, h, nowStr(), nowStr(), c.me.id, o.no]);
+      if (h <= Number(o.plan_hours)) { await setDocStatus('ot', o.no, '已完成'); audit(c.me.id, '確認加班時數', o.no, h); return { status: '已完成', hours: h }; }
+      const r = await startApproval(c, 'ot', o.no, o.emp_id, 'leave', { hours: 0 });
+      await setDocStatus('ot', o.no, r === 'done' ? '已完成' : '簽核中');
+      audit(c.me.id, '確認加班時數（超過核准，送主管）', o.no, h);
+      return { status: r === 'done' ? '已完成' : '簽核中', hours: h };
+    },
+    async otCancel(c, a) {
+      const o = await one('SELECT * FROM hr_overtime WHERE no=?', [S(a.no)]); if (!o) fail('找不到這張加班單。');
+      if (o.emp_id !== c.me.id && !(c.hr || c.admin)) fail('你沒有權限。');
+      if (o.status === '已完成' && !(c.hr || c.admin)) fail('已完成的加班單要取消請找人資。');
+      await sql("UPDATE hr_approvals SET result='略過' WHERE doc_type='ot' AND doc_no=? AND result='待簽'", [o.no]);
+      await setDocStatus('ot', o.no, '已取消');
+      audit(c.me.id, '取消加班單', o.no);
+      return { ok: true };
+    },
+    async otExport(c, a) {
+      if (!(c.hr || c.admin || c.gm)) fail('只有人資可以匯出。');
+      const m = /^\d{4}-\d{2}$/.test(S(a.month)) ? S(a.month) : todayStr().slice(0, 7);
+      const rows = await sql("SELECT o.*, e.name FROM hr_overtime o LEFT JOIN hr_employees e ON e.emp_id=o.emp_id WHERE LEFT(o.day,7)=? AND o.status IN ('已核准','簽核中','已完成') ORDER BY o.emp_id, o.day", [m]);
+      const by = new Map();
+      for (const r of rows) {
+        const k = r.emp_id, x = by.get(k) || { emp_id: k, name: r.name, wd134: 0, wd167: 0, rd134: 0, rd167: 0, rd267: 0, hol8: 0, hol134: 0, hol167: 0, comp: 0, total: 0, unconfirmed: 0 };
+        if (r.status !== '已完成') { x.unconfirmed++; by.set(k, x); continue; }
+        const h = Number(r.actual_hours) || 0;
+        if (Number(r.comp)) x.comp += h;
+        else {
+          const t = OT.otTiers(r.kind, h);
+          if (r.kind === '休息日') { x.rd134 += t.r134; x.rd167 += t.r167; x.rd267 += t.r267; }
+          else if (r.kind === '國定假日') { x.hol8 += t.holiday8; x.hol134 += t.r134; x.hol167 += t.r167; }
+          else { x.wd134 += t.r134; x.wd167 += t.r167; }
+        }
+        x.total += h; by.set(k, x);
+      }
+      audit(c.me.id, '匯出加班統計', m);
+      return { month: m, rows: Array.from(by.values()) };
     },
     async leaveExport(c, a) {
       if (!(c.hr || c.admin || c.gm)) fail('只有人資可以匯出。');
@@ -540,10 +648,13 @@ async function setupHr(app, { cfg, ROOT, log }) {
         if (t.kind === 'overseas_plan' && c.gm && a.granted_amount !== undefined) await sql('UPDATE hr_trips SET granted_amount=? WHERE no=?', [num(a.granted_amount), no]);
       }
       await sql('UPDATE hr_approvals SET result=?, comment=?, acted_at=? WHERE id=?', [ok ? '核准' : '退回', S(a.comment).slice(0, 1000) || null, nowStr(), cur.id]);
+      const ot = docType === 'ot' ? await one('SELECT * FROM hr_overtime WHERE no=?', [no]) : null;
       if (!ok) {
         await sql("UPDATE hr_approvals SET result='略過' WHERE doc_type=? AND doc_no=? AND result='待簽'", [docType, no]);
-        await setDocStatus(docType, no, '退回');
-      } else if (!(await currentStep(docType, no))) await setDocStatus(docType, no, '已核准');
+        if (ot && ot.actual_hours != null) {   // 實際時數超過核准時數、主管不同意：以原核准時數計
+          await sql("UPDATE hr_overtime SET actual_hours=plan_hours, status='已完成', note=CONCAT(COALESCE(note,''), ?), updated_at=? WHERE no=?", ['［超過核准時數的部分主管未同意：' + S(a.comment).slice(0, 200) + '］', nowStr(), no]);
+        } else await setDocStatus(docType, no, '退回');
+      } else if (!(await currentStep(docType, no))) await setDocStatus(docType, no, ot && ot.actual_hours != null ? '已完成' : '已核准');
       audit(c.me.id, ok ? '核准' : '退回', docType + ' ' + no, a.comment);
       return API.inbox(c);
     },
@@ -689,7 +800,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
     },
     async settingSave(c, a) {
       if (!(c.admin || c.hrLead)) fail('你沒有權限。');
-      const ok = ['work_start', 'work_end', 'lunch_start', 'lunch_end', 'ann_publishers'];
+      const ok = ['work_start', 'work_end', 'lunch_start', 'lunch_end', 'ann_publishers', 'ot_month_cap', 'ot_unit'];
       for (const k of ok) if (a[k] !== undefined) await sql('INSERT INTO hr_settings (k,v,created_at,updated_at,updated_by) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)', [k, clip(a[k], 200), nowStr(), nowStr(), c.me.id]);
       return API.adminData(c);
     },
@@ -713,11 +824,24 @@ async function setupHr(app, { cfg, ROOT, log }) {
   }
   async function canSeeDoc(c, docType, doc) {
     if (doc.emp_id === c.me.id || c.admin || c.gm) return true;
-    if (docType === 'leave' && (c.hr || c.rel(doc.emp_id) === 'boss')) return true;
+    if ((docType === 'leave' || docType === 'ot') && (c.hr || c.rel(doc.emp_id) === 'boss')) return true;
     if (docType === 'trip' && (c.ga || c.fin)) return true;
     const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM hr_approvals WHERE doc_type=? AND doc_no=? AND approver_id=?', [docType, doc.no, c.me.id]);
     return r.n > 0;
   }
+  /** 某人某月的加班時數（算上限的時數）：已完成用實際，其他用預計 */
+  async function otMonth(empId, ym, exceptNo) {
+    const rows = await sql("SELECT kind, COALESCE(actual_hours, plan_hours) AS h FROM hr_overtime WHERE emp_id=? AND LEFT(day,7)=? AND status IN ('簽核中','已核准','已完成') AND no<>?", [empId, ym, exceptNo || '']);
+    const st = await settings();
+    return { cap: Math.round(rows.reduce((t, r) => t + OT.capHours(r.kind, r.h), 0) * 100) / 100, limit: Number(st.ot_month_cap) || 46 };
+  }
+  /** 補休餘額（小時）：換補休的已完成加班 − 已請（含簽核中）的補休 */
+  async function compBalance(empId) {
+    const [[a]] = await pool.query("SELECT COALESCE(SUM(actual_hours),0) AS h FROM hr_overtime WHERE emp_id=? AND comp=1 AND status='已完成'", [empId]);
+    const [[b]] = await pool.query("SELECT COALESCE(SUM(hours),0) AS h FROM hr_leave_requests WHERE emp_id=? AND type_code='comp' AND status IN ('簽核中','已核准')", [empId]);
+    return Math.round((Number(a.h) - Number(b.h)) * 100) / 100;
+  }
+  async function otCal(d0, d1) { return sql('SELECT day, kind, workday FROM hr_calendar WHERE day BETWEEN ? AND ?', [d0, d1]); }
   async function relationTo(approver, empId) {
     const r = await one('SELECT relation FROM hr_relatives WHERE emp_id=? AND relative_id=?', [approver, empId]);
     return r ? r.relation : null;
@@ -729,6 +853,15 @@ async function setupHr(app, { cfg, ROOT, log }) {
       return { doc_type: 'leave', doc_no: no, label: '請假單', who: (c.org.emp(l.emp_id) || {}).name, title: l.type_name + ' ' + l.hours + ' 小時', detail: String(l.start_at).slice(0, 16) + ' ～ ' + String(l.end_at).slice(0, 16) + (l.reason ? '｜' + l.reason : ''), status: l.status,
         agent: l.agent_id ? (c.org.emp(l.agent_id) || {}).name : '',
         sameTime: await overlapLeaves(c, l.emp_id, String(l.start_at), String(l.end_at), no), relative: await relationTo(c.me.id, l.emp_id) };
+    }
+    if (docType === 'ot') {
+      const o = await one('SELECT * FROM hr_overtime WHERE no=?', [no]); if (!o) return null;
+      const m = await otMonth(o.emp_id, String(o.day).slice(0, 7), no);
+      const confirm = o.actual_hours != null;
+      return { doc_type: 'ot', doc_no: no, label: confirm ? '加班單（實際時數超過核准）' : '加班單', who: (c.org.emp(o.emp_id) || {}).name,
+        title: o.kind + ' ' + (confirm ? '實際 ' + o.actual_hours + ' 小時（原核准 ' + o.plan_hours + '）' : o.plan_hours + ' 小時') + '・' + (Number(o.comp) ? '換補休' : '領加班費'),
+        detail: String(confirm ? o.actual_start : o.plan_start).slice(0, 16) + ' ～ ' + String(confirm ? o.actual_end : o.plan_end).slice(11, 16) + (o.reason ? '｜' + o.reason : '') + '｜本月已加班 ' + m.cap + ' 小時（上限 ' + m.limit + '）',
+        status: o.status, relative: await relationTo(c.me.id, o.emp_id) };
     }
     const t = await one('SELECT * FROM hr_trips WHERE no=?', [no]); if (!t) return null;
     const kinds = { domestic: '國內出差費用', overseas_plan: '國外出差計畫', overseas: '國外出差費用' };
@@ -822,6 +955,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       let extra = {};
       if (type === 'leave') extra.type = await one('SELECT * FROM hr_leave_types WHERE code=?', [doc.type_code]), extra.agent = doc.agent_id ? (c.org.emp(doc.agent_id) || {}).name : '';
       if (type === 'trip') extra.items = await sql('SELECT * FROM hr_trip_items WHERE trip_no=? ORDER BY sort, id', [no]);
+      if (type === 'ot') extra.month = await otMonth(doc.emp_id, String(doc.day).slice(0, 7), '');
       audit(me.id, '列印', type + ' ' + no);
       res.set('Cache-Control', 'no-store').set('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
         .type('html').send(renderPrint(type, doc, { emp, unit: unit ? unit.name : (emp.admin_dept || ''), approvals, sigs, ...extra }));

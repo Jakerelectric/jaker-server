@@ -103,7 +103,7 @@ function modal(html, onMount) {
   m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); });
   document.body.appendChild(m); if (onMount) onMount(m.firstChild, () => m.remove()); return m;
 }
-const statusTag = s => '<span class="tag ' + ({ '已核准': 'ok', '已付款': 'ok', '簽核中': 'warn', '已收件': 'pri', '預計': 'pri', '退回': 'bad', '已取消': '' }[s] || '') + '">' + esc(s) + '</span>';
+const statusTag = s => '<span class="tag ' + ({ '已核准': 'ok', '已完成': 'ok', '待確認時數': 'warn', '已付款': 'ok', '簽核中': 'warn', '已收件': 'pri', '預計': 'pri', '退回': 'bad', '已取消': '' }[s] || '') + '">' + esc(s) + '</span>';
 const formData = el => { const o = {}; el.querySelectorAll('[name]').forEach(i => { o[i.name] = i.type === 'checkbox' ? i.checked : i.value; });
   Object.keys(o).forEach(k => { const m = /^(.+)__d$/.exec(k); if (m) { o[m[1]] = o[k] ? o[k] + ' ' + (o[m[1] + '__t'] || '00:00') : ''; delete o[k]; delete o[m[1] + '__t']; } });
   return o; };
@@ -165,7 +165,7 @@ function showLogin(mode, pre) {
 
 /* ---------------- 版面 ---------------- */
 const PAGES = [
-  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['trip', '🚗 出差'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
+  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
 ];
 async function boot() {
   if (!TOKEN) return showLogin();
@@ -470,6 +470,7 @@ async function personView(m, id) {
     '<div class="card"><h2>聯絡資料與緊急聯絡人<span class="sp"></span><span class="who">本人、主管、人資看得到</span></h2>' + contact + '</div>' +
     '<div class="card"><h2>工作職掌<span class="sp"></span><span class="who">' + (jd.version ? esc(jd.version) : '') + '</span>' + (all ? '<button class="btn s" id="jde">編輯</button>' : '') + '</h2>' + jdHtml + '</div>' +
     '<div class="card"><h2>休假情況<span class="sp"></span><span class="who">' + (a ? esc(a.period.label) + '・' + esc(a.period.start.replace(/-/g, '/')) + ' ～ ' + esc(dayBefore(a.period.end).replace(/-/g, '/')) + '・週年制' : '') + '</span></h2>' + leaveStats +
+      (p.compHours != null && p.compHours !== 0 ? '<p class="mute">可補休 <b>' + p.compHours + '</b> 小時</p>' : '') +
       (other.length ? '<h3>其他假別（今年已請）</h3><div>' + other.map(([k, h]) => esc(k) + ' ' + dd(h) + ' 天').join('、') + '</div>' : '') +
       '<h3>請假紀錄與預計休假</h3>' + (lv ? '<div class="tw"><table><tr><th>日期</th><th>假別</th><th>天數</th><th>狀態</th><th></th></tr>' + lv + '</table></div><p class="note">「預計」是本人先登記的休假規劃，方便主管排人力；正式請假仍要送請假單。</p>' : '<div class="empty">沒有請假紀錄</div>') + '</div>' +
     (p.relatives ? '<div class="card"><h2>在職親屬<span class="sp"></span><span class="who">只有人資、總經理看得到</span>' + (p.canEditRelatives ? '<button class="btn s p" id="addRel">新增</button>' : '') + '</h2>' +
@@ -530,7 +531,7 @@ VIEWS.leave = async m => {
     '<div class="row"><button class="btn p" name="go">送出簽核</button><button type="button" class="btn" id="planb">只登記預計休假（不送簽）</button><label><input type="checkbox" name="paper"> 我會另外交紙本</label></div>' +
     '<p class="mute">請假 3 天（含）以上，直屬主管核准後會再送部門主管。送出後可以按「列印」印出有簽名的紙本。</p></form></div>' +
     '<div class="card"><h2>我的特休</h2>' + (a ? '<div class="big">' + (a.left / 8).toFixed(1).replace(/\.0$/, '') + ' 天</div><div class="mute">' + esc(a.period.label) + '：' + esc(a.period.start) + ' ～ ' + esc(a.period.end) + '（不含），共 ' + a.totalHours / 8 + ' 天</div><div class="mute">已休 ' + a.used + ' 小時 · 簽核中 ' + a.booked + ' 小時 · 預計 ' + a.plan + ' 小時</div>' : '<div class="empty">人資還沒填你的到職日</div>') +
-    '<div class="side mute">假別說明：' + types.map(t => esc(t.name) + '（' + esc(t.paid) + (t.yearly_cap_hours ? '，一年 ' + t.yearly_cap_hours / 8 + ' 天' : '') + (t.need_proof ? '，要附證明' : '') + '）').join('、') + '</div></div></div>' +
+    (p.compHours != null ? '<div class="mute" style="margin-top:6px">可補休：<b>' + p.compHours + '</b> 小時（加班選「換補休」並確認實際時數後累積）</div>' : '') + '<div class="side mute">假別說明：' + types.map(t => esc(t.name) + '（' + esc(t.paid) + (t.yearly_cap_hours ? '，一年 ' + t.yearly_cap_hours / 8 + ' 天' : '') + (t.need_proof ? '，要附證明' : '') + '）').join('、') + '</div></div></div>' +
     '<div class="card"><h2>我的假單</h2>' + (mine ? '<div class="tw"><table><tr><th>單號</th><th>假別</th><th>時間</th><th>時數</th><th>狀態</th><th></th></tr>' + mine + '</table></div>' : '<div class="empty">還沒有請過假</div>') + '</div>' +
     (isHr || ME.roles.includes('總經理') ? '<div class="card"><h2>每月請假統計（給薪資用）</h2><div class="row"><input type="month" id="exm" value="' + ME.today.slice(0, 7) + '" style="width:auto"><button class="btn" id="exb">下載 CSV</button></div></div>' : '');
   const f = $('#lf');
@@ -566,7 +567,7 @@ VIEWS.approve = async m => {
     (x.relative ? '<div class="side" style="border-color:#e0a03a;background:#fff8ec">⚠ 申請人是你的' + esc(x.relative) + '（在職親屬），請留意利益迴避。</div>' : '') + '<div><b>' + esc(x.who) + '</b>　' + esc(x.title) + '</div><div class="mute">' + esc(x.detail) + (x.agent ? '　代理人：' + esc(x.agent) : '') + '</div>' + sameTime(x) +
     (x.kind === 'overseas_plan' && ME.roles.includes('總經理') ? '<label class="f" style="margin-top:8px"><span>實際核發費用（台幣，可不填）</span><input type="number" data-grant="' + esc(x.doc_no) + '"></label>' : '') +
     '<div class="row" style="margin-top:10px"><button class="btn ok" data-ok="' + esc(x.doc_type + '|' + x.doc_no) + '">核准</button><button class="btn bad" data-no="' + esc(x.doc_type + '|' + x.doc_no) + '">退回</button>' +
-    '<a class="btn" href="' + (x.doc_type === 'trip' ? '#tripview/' : '/hr/print/leave/') + esc(x.doc_no) + '"' + (x.doc_type === 'leave' ? ' target="_blank"' : '') + '>看單據</a></div></div>';
+    '<a class="btn" href="' + (x.doc_type === 'trip' ? '#tripview/' : '/hr/print/' + x.doc_type + '/') + esc(x.doc_no) + '"' + (x.doc_type !== 'trip' ? ' target="_blank"' : '') + '>看單據</a></div></div>';
   const recent = ib.recent.map(x => '<tr><td>' + esc(d16(x.actedAt)) + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.who) + '</td><td>' + esc(x.title) + '</td><td>' + statusTag(x.myResult) + '</td></tr>').join('');
   m.innerHTML = '<div id="tl"></div>' + (ib.pending.length ? ib.pending.map(card).join('') : '<div class="card empty">目前沒有要你簽的單 👍</div>') +
     (recent ? '<div class="card"><h2>最近簽過</h2><div class="tw"><table>' + recent + '</table></div></div>' : '');
@@ -599,6 +600,50 @@ async function teamLeaves(box) {
   };
   draw().catch(e => { box.innerHTML = ''; });
 }
+
+/* ---------------- 加班 ---------------- */
+VIEWS.ot = async m => {
+  const d = await api('otList');
+  const st = o => statusTag(o.status === '已核准' ? '待確認時數' : o.status);
+  const rows = d.mine.map(o => '<tr><td>' + esc(o.no) + '</td><td>' + esc(d10(o.day).slice(5).replace('-', '/')) + '</td><td>' + esc(o.kind) + '</td><td>' + esc(String(o.plan_start).slice(11, 16)) + '–' + esc(String(o.plan_end).slice(11, 16)) + '　' + o.plan_hours + ' 時</td><td>' +
+    (o.actual_hours != null ? esc(String(o.actual_start).slice(11, 16)) + '–' + esc(String(o.actual_end).slice(11, 16)) + '　' + o.actual_hours + ' 時' : '') + '</td><td>' + (Number(o.comp) ? '補休' : '加班費') + '</td><td>' + st(o) + '</td><td class="row">' +
+    (o.status === '已核准' && String(o.plan_start) <= d.now ? '<button class="btn s p" data-cf="' + esc(o.no) + '">確認實際時數</button>' : '') + (o.status === '退回' ? '<button class="btn s" data-re="' + esc(o.no) + '">修改重送</button>' : '') +
+    '<a class="btn s" href="/hr/print/ot/' + esc(o.no) + '" target="_blank">列印</a>' + (['簽核中', '已核准', '退回'].includes(o.status) ? '<button class="btn s bad" data-cx="' + esc(o.no) + '">取消</button>' : '') + '</td></tr>').join('');
+  const waiting = d.mine.filter(o => o.status === '已核准' && String(o.plan_start) <= d.now).length;
+  m.innerHTML = '<div class="cols"><div class="card"><h2>加班申請<span class="sp"></span><span class="who">事前申請・直屬主管核准・加完班確認實際時數</span></h2><form id="of">' +
+    (d.staff.length ? '<label class="f"><span>幫同仁補登（人資）</span><select name="emp_id">' + opt(d.staff.map(x => ({ v: x.emp_id, t: x.name + '（' + x.emp_id + '）' })), '', '（我自己）') + '</select></label><label id="opw" style="display:none"><input type="checkbox" name="approved"> 紙本已簽核、時數已確認（直接記為已完成）</label>' : '') +
+    '<div class="fg"><label class="f"><span>開始</span>' + dtInput('start_at', '', '17:30', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', '', '19:30', true) + '</label></div>' +
+    '<div id="oinfo" class="mute" style="margin-bottom:8px">選好日期和時間後會顯示加班類別與時數。</div>' +
+    '<label class="f"><span>事由</span><textarea name="reason" rows="2" required></textarea></label>' +
+    '<div class="row" style="margin-bottom:10px"><label><input type="radio" name="comp_r" value="0" checked> 領加班費</label><label><input type="radio" name="comp_r" value="1"> 換補休</label></div>' +
+    '<button class="btn p" name="go">送出申請</button></form>' +
+    '<p class="note">平日加班在下班後或上班前，一天最多 4 小時；休息日（週六）最多 12 小時；週日例假原則上不能加班。午休時間不算。</p></div>' +
+    '<div class="card"><h2>本月加班</h2><div class="stats"><div class="stat' + (d.month.cap > d.month.limit * 0.8 ? ' w' : '') + '"><div class="num">' + d.month.cap + '</div><div class="lb">已加班（小時）／上限 ' + d.month.limit + '</div></div><div class="stat"><div class="num">' + d.comp + '</div><div class="lb">可補休（小時）</div></div></div>' +
+    (waiting ? '<p class="warnline">⚠ 有 ' + waiting + ' 張加班單還沒確認實際時數，確認後才會計入加班費或補休。</p>' : '') +
+    '<p class="note">國定假日 8 小時內的加班不計入每月上限。補休在「請假」選「補休」使用。</p>' +
+    (d.isHr ? '<h3>每月加班統計（給薪資用）</h3><div class="row"><input type="month" id="oxm" value="' + ME.today.slice(0, 7) + '" style="width:auto"><button class="btn" id="oxb">下載 CSV</button></div>' : '') + '</div></div>' +
+    '<div class="card"><h2>我的加班單</h2>' + (rows ? '<div class="tw"><table><tr><th>單號</th><th>日期</th><th>類別</th><th>預計</th><th>實際</th><th>處理</th><th>狀態</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">還沒有加班單</div>') + '</div>';
+  const f = $('#of'); let editNo = '';
+  const info = async () => { const v = formData(f); if (!v.start_at || !v.end_at) return;
+    try { const r = await api('otInfo', { day: v.start_at.slice(0, 10), start_at: v.start_at, end_at: v.end_at, emp_id: v.emp_id, no: editNo });
+      $('#oinfo').innerHTML = (r.kind === '例假' ? '<span class="tag bad">例假日</span> 週日原則上不能加班' : '<span class="tag pri">' + esc(r.kind) + '</span> ' + (r.hours > 0 ? r.hours + ' 小時' : r.hours < 0 ? '最多只能到隔天' : '時數不足') + '　｜　本月已加班 ' + r.month + ' / ' + r.limit + ' 小時'); } catch (e) {} };
+  f.start_at__d.onchange = () => { if (!f.end_at__d.value) f.end_at__d.value = f.start_at__d.value; info(); };
+  [f.start_at__t, f.end_at__d, f.end_at__t].forEach(x => x.onchange = info);
+  if (f.emp_id) f.emp_id.onchange = () => { $('#opw').style.display = f.emp_id.value ? 'block' : 'none'; info(); };
+  f.onsubmit = async e => { e.preventDefault(); const v = formData(f); v.comp = f.querySelector('[name=comp_r]:checked').value === '1'; v.no = editNo;
+    try { const r = await api('otSubmit', v); toast(r.status === '已完成' ? '已補登（' + r.no + '）' : '已送出：' + r.kind + ' ' + r.hours + ' 小時（' + r.no + '）'); refreshMe(); VIEWS.ot(m); } catch (err) { toast(err.message, true); } };
+  m.onclick = async e => {
+    const ds = e.target.dataset;
+    if (ds.cx && confirm('確定取消這張加班單？')) { await run('otCancel', { no: ds.cx }, '已取消'); VIEWS.ot(m); }
+    if (ds.re) { const o = d.mine.find(x => x.no === ds.re); editNo = o.no; setDt(f, 'start_at', o.plan_start); setDt(f, 'end_at', o.plan_end); f.reason.value = o.reason || ''; f.querySelector('[name=comp_r][value="' + (Number(o.comp) ? 1 : 0) + '"]').checked = true; f.go.textContent = '重新送出（' + o.no + '）'; info(); f.scrollIntoView({ behavior: 'smooth' }); }
+    if (ds.cf) { const o = d.mine.find(x => x.no === ds.cf);
+      formModal('確認實際加班時數：' + o.no, '<p class="mute">核准：' + esc(d16(o.plan_start)) + ' ～ ' + esc(String(o.plan_end).slice(11, 16)) + '（' + o.plan_hours + ' 小時）。實際比核准多的話，會再送主管確認。</p><div class="fg"><label class="f"><span>實際開始</span>' + dtInput('start_at', o.plan_start, '', true) + '</label><label class="f"><span>實際結束</span>' + dtInput('end_at', o.plan_end, '', true) + '</label></div>',
+        async v => { const r = await api('otConfirm', Object.assign(v, { no: o.no })); if (r.status === '簽核中') toast('實際 ' + r.hours + ' 小時超過核准，已送主管確認'); }, () => { refreshMe(); VIEWS.ot(m); }); }
+    if (e.target.id === 'oxb') { const r = await run('otExport', { month: $('#oxm').value });
+      downloadCsv('加班統計-' + r.month + '.csv', [['員工編號', '姓名', '平日 前2小時(×4/3)', '平日 第3-4小時(×5/3)', '休息日 前2小時(×4/3)', '休息日 第3-8小時(×5/3)', '休息日 第9-12小時(×8/3)', '國定假日 8小時內(加給1日)', '國定假日 第9-10小時(×4/3)', '國定假日 第11-12小時(×5/3)', '換補休時數', '加班總時數', '未確認的加班單']]
+        .concat(r.rows.map(x => [x.emp_id, x.name, x.wd134, x.wd167, x.rd134, x.rd167, x.rd267, x.hol8, x.hol134, x.hol167, x.comp, x.total, x.unconfirmed]))); }
+  };
+};
 
 /* ---------------- 出差 ---------------- */
 const KIND = { domestic: '國內出差費用', overseas_plan: '國外出差計畫', overseas: '國外出差費用' };
@@ -699,6 +744,7 @@ VIEWS.admin = async m => {
     '<div class="card"><h2>假別<span class="sp"></span><button class="btn s" id="nt">新增假別</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>給薪</th><th>最小單位</th><th>年上限</th><th>要證明</th><th>啟用</th><th></th></tr>' +
     d.types.map(t => '<tr><td>' + esc(t.code) + '</td><td>' + esc(t.name) + '</td><td>' + esc(t.paid) + '</td><td>' + t.min_hours + ' 小時</td><td>' + (t.yearly_cap_hours ? t.yearly_cap_hours / 8 + ' 天' : '') + '</td><td>' + (t.need_proof ? '要' : '') + '</td><td>' + (t.enabled ? '是' : '否') + '</td><td><button class="btn s" data-et="' + esc(t.code) + '">修改</button></td></tr>').join('') + '</table></div></div>' +
     '<div class="card"><h2>上班時間</h2><form id="sf" class="fg">' + [['work_start', '上班'], ['work_end', '下班'], ['lunch_start', '午休開始'], ['lunch_end', '午休結束']].map(([k, t]) => '<label class="f"><span>' + t + '</span>' + timeSelect(k, d.settings[k]) + '</label>').join('') +
+    '<label class="f"><span>每月加班上限（小時）</span><input type="number" name="ot_month_cap" value="' + esc(d.settings.ot_month_cap || '46') + '"></label><label class="f"><span>加班最小單位（小時）</span><select name="ot_unit">' + opt(['0.5', '1'], d.settings.ot_unit || '0.5') + '</select></label>' +
     '<label class="f"><span>公告發布單位（用、分隔）</span><input type="text" name="ann_publishers" value="' + esc(d.settings.ann_publishers || '') + '"></label><div><button class="btn p">儲存</button></div></form></div>';
   const re = () => VIEWS.admin(m);
   api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });

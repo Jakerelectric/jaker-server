@@ -23,7 +23,7 @@ const LIMITS = [
   [7, '課長', 3000, 60000, 720000, 1], [6, '副課長', 2000, 40000, 480000, 1], [5, '組長', 1500, 30000, 360000, 1], [4, '副組長', 1000, 20000, 240000, 1],
   [3, '高級技術員', 0, 0, 0, 0], [2, '中階技術員', 0, 0, 0, 0], [1, '初階技術員', 0, 0, 0, 0]
 ];
-const SETTINGS = { work_start: '08:00', work_end: '17:00', lunch_start: '12:00', lunch_end: '13:00', day_hours: '8', ann_publishers: '總經理室、人資、總務、福委會' };
+const SETTINGS = { work_start: '08:00', work_end: '17:00', lunch_start: '12:00', lunch_end: '13:00', day_hours: '8', ann_publishers: '總經理室、人資、總務、福委會', ot_month_cap: '46', ot_unit: '0.5' };
 
 async function seed(pool, log) {
   const now = nowStr();
