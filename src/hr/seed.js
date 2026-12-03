@@ -25,6 +25,13 @@ const LIMITS = [
 ];
 const SETTINGS = { work_start: '08:00', work_end: '17:00', lunch_start: '12:00', lunch_end: '13:00', day_hours: '8', ann_publishers: '總經理室、人資、總務、福委會', ot_month_cap: '46', ot_unit: '0.5' };
 
+const PAY_ITEMS = [
+  // 代碼, 名稱, 加／扣, 應稅, 計入時薪基數
+  ['base', '本薪', 'earn', 1, 1], ['meal', '伙食津貼', 'earn', 0, 1], ['duty', '職務加給', 'earn', 1, 1], ['skill', '技術津貼', 'earn', 1, 1],
+  ['attend', '全勤獎金', 'earn', 1, 0], ['other_e', '其他加給', 'earn', 1, 0],
+  ['labor', '勞保費', 'deduct', 0, 0], ['health', '健保費', 'deduct', 0, 0], ['pension', '勞退自提', 'deduct', 0, 0], ['tax', '所得稅', 'deduct', 0, 0],
+  ['welfare', '福利金', 'deduct', 0, 0], ['other_d', '其他扣款', 'deduct', 0, 0]
+];
 async function seed(pool, log) {
   const now = nowStr();
   const empty = async t => { const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM `' + t + '`'); return !r.n; };
@@ -37,6 +44,10 @@ async function seed(pool, log) {
   if (await empty('hr_approval_limits')) {
     for (const x of LIMITS) await pool.query('INSERT INTO hr_approval_limits (grade,title,per_txn,per_month,per_year,enabled,created_at) VALUES (?,?,?,?,?,?,?)', x.concat([now]));
     log('人資系統：已建立主管金額授權表');
+  }
+  if (await empty('hr_pay_items')) {
+    for (const [i, x] of PAY_ITEMS.entries()) await pool.query('INSERT INTO hr_pay_items (code,name,kind,taxable,ot_base,sort,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)', [x[0], x[1], x[2], x[3], x[4], i + 1, now]);
+    log('人資系統：已建立預設薪資項目');
   }
   for (const [k, v] of Object.entries(SETTINGS)) await pool.query('INSERT IGNORE INTO hr_settings (k,v,created_at) VALUES (?,?,?)', [k, v, now]);
   // 組織：從專案系統的單位表複製一次（人資系統之後是主檔）

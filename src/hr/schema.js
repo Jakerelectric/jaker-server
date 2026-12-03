@@ -93,6 +93,43 @@ const TABLES = {
     ['reason', T, '事由'], ['comp', B, '換補休（1）／領加班費（0）'], ['status', V(10), '簽核中／已核准／已完成／退回／已取消'],
     ['note', V(500), '備註'], ['paper', B, '紙本已收'], ['entered_by', ID, '代為登記的人資']],
     idx: ['unique:no', 'emp_id', 'day', 'status'] },
+  hr_purchases: { name: '請購單', cols: [
+    ['no', 'VARCHAR(20) NOT NULL', '單號'], ['emp_id', 'VARCHAR(40) NOT NULL', '申請人'], ['need_date', DT, '需求日期'], ['reason', T, '請購事由'],
+    ['vendor', V(120), '指定廠商'], ['vendor_reason', T, '指定廠商原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['gm_required', B, '電腦或生產設備（簽到總經理）'],
+    ['note', T, '備註'], ['total', D, '合計'], ['status', V(10), '草稿／簽核中／已核准／已收件／已完成／退回／已取消'],
+    ['ga_received_at', TS, '總務收件時間'], ['ga_id', ID, '總務收件人'], ['purchased_at', TS, '採購完成時間'], ['buyer_id', ID, '採購人'], ['buyer_note', T, '採購／總務說明'],
+    ['erp_no', V(40), '鼎新請購單號（之後串鼎新用）']],
+    idx: ['unique:no', 'emp_id', 'status'] },
+  hr_purchase_items: { name: '請購明細', cols: [
+    ['pr_no', 'VARCHAR(20) NOT NULL', '請購單號'], ['item_code', V(40), '鼎新品號（之後串鼎新用）'], ['name', V(200), '品名規格'], ['purpose', V(200), '用途'],
+    ['qty', D, '數量'], ['unit', V(10), '單位'], ['price', D, '單價'], ['amount', D, '金額'], ['sort', I, '順序']],
+    idx: ['pr_no'] },
+  hr_payments: { name: '請款單', cols: [
+    ['no', 'VARCHAR(20) NOT NULL', '單號'], ['emp_id', 'VARCHAR(40) NOT NULL', '申請人'], ['payee', V(120), '請款廠商／收款人'], ['purpose', T, '請款目的'],
+    ['method', V(10), '付款方式（現金／匯款／支票）'], ['bank_info', V(500), '廠商名稱、匯款銀行、帳號'], ['pr_no', V(20), '對應請購單號'],
+    ['advance', B, '申請人先行代付'], ['advance_reason', T, '代付原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['note', T, '備註'], ['total', D, '合計'],
+    ['status', V(10), '草稿／簽核中／已核准／已收件／已付款／退回／已取消'], ['acc_received_at', TS, '會計收件時間'], ['acc_id', ID, '會計收件人'],
+    ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明']],
+    idx: ['unique:no', 'emp_id', 'status', 'pr_no'] },
+  hr_payment_items: { name: '請款明細', cols: [
+    ['pay_no', 'VARCHAR(20) NOT NULL', '請款單號'], ['detail', V(200), '付款科目／明細'], ['qty', D, '數量'], ['price', D, '單價'], ['amount', D, '金額'], ['invoice', V(60), '發票號碼／收據'], ['sort', I, '順序']],
+    idx: ['pay_no'] },
+  hr_doc_files: { name: '單據附件', cols: [['doc_type', 'VARCHAR(10) NOT NULL', '單據種類'], ['doc_no', 'VARCHAR(20) NOT NULL', '單號'], ['file_id', 'INT NOT NULL', '檔案編號']],
+    idx: ['doc_type,doc_no'] },
+  hr_pay_items: { name: '薪資項目', cols: [
+    ['code', 'VARCHAR(20) NOT NULL', '代碼'], ['name', V(40), '名稱'], ['kind', 'VARCHAR(10) NOT NULL DEFAULT \'earn\'', 'earn 加項／deduct 扣項'],
+    ['taxable', B, '應稅'], ['ot_base', B, '計入加班費、請假扣款的時薪基數'], ['sort', I, '排序'], ['enabled', 'TINYINT NOT NULL DEFAULT 1', '啟用']],
+    idx: ['unique:code'] },
+  hr_emp_pay: { name: '每人薪資設定（含歷史）', cols: [
+    ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['item_code', 'VARCHAR(20) NOT NULL', '薪資項目'], ['amount', D, '每月金額'], ['effective_on', 'DATE NOT NULL', '生效日']],
+    idx: ['emp_id,item_code,effective_on'] },
+  hr_payroll: { name: '每月薪資', cols: [
+    ['ym', 'VARCHAR(7) NOT NULL', '年月'], ['status', V(10), '草稿／已發布'], ['pay_date', DT, '發薪日'], ['note', V(500), '備註'], ['published_at', TS, '發布時間'], ['published_by', ID, '發布人']],
+    idx: ['unique:ym'] },
+  hr_payslips: { name: '薪資條', cols: [
+    ['ym', 'VARCHAR(7) NOT NULL', '年月'], ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['lines', T, '明細（JSON）'], ['manual', T, '手動加減項（JSON）'],
+    ['gross', D, '應發'], ['deduct', D, '應扣'], ['net', D, '實發'], ['hourly', D, '時薪'], ['note', V(500), '備註']],
+    idx: ['unique:ym,emp_id', 'emp_id'] },
   hr_accounts: { name: '登入帳號（人資系統自己的帳密）', cols: [
     ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['pw_hash', V(200), '密碼雜湊（scrypt，不存明碼）'], ['enabled', 'TINYINT NOT NULL DEFAULT 1', '啟用'],
     ['failed', 'INT NOT NULL DEFAULT 0', '連續登入失敗次數'], ['locked_until', TS, '鎖定到'], ['last_login_at', TS, '最後登入時間'], ['pw_changed_at', TS, '密碼設定時間']],

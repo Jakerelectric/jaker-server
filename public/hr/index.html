@@ -140,7 +140,7 @@ function showLogin(mode, pre) {
       '<label class="f"><span>設定密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
       '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">送出申請</button>'
   };
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・人員資料・請假・出差・簽核</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
     '<div class="tabs" style="margin-top:0">' + tabs.map(([k, t]) => '<button type="button" class="tab' + (k === mode ? ' on' : '') + '" data-m="' + k + '">' + t + '</button>').join('') + '</div>' +
     '<form id="lf">' + body[mode] + '</form></div></div>';
   document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => showLogin(x.dataset.m, { empId: ($('#lf [name=empId]') || {}).value }));
@@ -165,13 +165,13 @@ function showLogin(mode, pre) {
 
 /* ---------------- 版面 ---------------- */
 const PAGES = [
-  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
+  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['exp', '💰 請購請款'], ['pay', '🧾 薪資'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
 ];
 async function boot() {
   if (!TOKEN) return showLogin();
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・人員資料・請假・出差・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
     (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
   $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
   window.onhashchange = render; render();
@@ -183,7 +183,7 @@ function navHtml(cur) {
     (k === 'approve' && ME.pendingApprovals ? '<span class="dot">' + ME.pendingApprovals + '</span>' : '') + (k === 'home' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + (k === 'admin' && ME.accountRequests ? '<span class="dot">' + ME.accountRequests + '</span>' : '') + '</a>').join('');
 }
 async function render() {
-  const [page, arg] = (location.hash.slice(1) || 'home').split('/');
+  const parts = (location.hash.slice(1) || 'home').split('?')[0].split('/'), page = parts[0], arg = parts.slice(1).join('/') || undefined;
   $('#nav').innerHTML = navHtml(page);
   const m = $('#main'); m.innerHTML = '<div class="empty">載入中…</div>';
   try { await (VIEWS[page] || VIEWS.home)(m, arg && decodeURIComponent(arg)); }
@@ -643,6 +643,176 @@ VIEWS.ot = async m => {
       downloadCsv('加班統計-' + r.month + '.csv', [['員工編號', '姓名', '平日 前2小時(×4/3)', '平日 第3-4小時(×5/3)', '休息日 前2小時(×4/3)', '休息日 第3-8小時(×5/3)', '休息日 第9-12小時(×8/3)', '國定假日 8小時內(加給1日)', '國定假日 第9-10小時(×4/3)', '國定假日 第11-12小時(×5/3)', '換補休時數', '加班總時數', '未確認的加班單']]
         .concat(r.rows.map(x => [x.emp_id, x.name, x.wd134, x.wd167, x.rd134, x.rd167, x.rd267, x.hol8, x.hol134, x.hol167, x.comp, x.total, x.unconfirmed]))); }
   };
+};
+
+/* ---------------- 請購、請款 ---------------- */
+let EXP_TAB = 'pr';
+const EXP = {
+  pr: { label: '請購單', get: 'prGet', save: 'prSave', cancel: 'prCancel', listKey: 'prs',
+    cols: [['item_code', '鼎新品號', 110], ['name', '品名規格'], ['purpose', '用途', 120], ['qty', '數量', 70], ['unit', '單位', 60], ['price', '單價', 90]] },
+  pay: { label: '請款單', get: 'payGet', save: 'paySave', cancel: 'payCancel', listKey: 'pays',
+    cols: [['detail', '付款科目／明細'], ['qty', '數量', 70], ['price', '單價', 90], ['invoice', '發票號碼／收據', 130]] }
+};
+VIEWS.exp = async m => {
+  const d = await api('expList');
+  const tabs = [['pr', '我的請購單'], ['pay', '我的請款單']].concat(d.desk ? [['desk', '總務・財務處理']] : []);
+  const row = (k, x) => '<tr><td><a href="#expview/' + k + '/' + esc(x.no) + '">' + esc(x.no) + '</a>' + (Number(x.urgent) ? ' <span class="tag bad">急</span>' : '') + '</td><td>' + esc(d10(x.created_at).slice(5).replace('-', '/')) + '</td>' + (x.emp_name ? '<td>' + esc(x.emp_name) + '</td>' : '') +
+    '<td>' + esc(k === 'pr' ? x.reason : (x.payee + '｜' + x.purpose)) + '</td><td class="r">' + money(x.total) + '</td><td>' + statusTag(x.status) + (x.expected_pay_on && x.status === '已收件' ? '<div class="note">預計 ' + esc(d10(x.expected_pay_on).slice(5)) + ' 匯款</div>' : '') + '</td></tr>';
+  const table = (k, list, who) => list.length ? '<div class="tw"><table><tr><th>單號</th><th>日期</th>' + (who ? '<th>申請人</th>' : '') + '<th>' + (k === 'pr' ? '事由' : '廠商｜目的') + '</th><th class="r">金額</th><th>狀態</th></tr>' + list.map(x => row(k, x)).join('') + '</table></div>' : '<div class="empty">沒有資料</div>';
+  const body = EXP_TAB === 'desk'
+    ? (d.isGa ? '<div class="card"><h2>請購單（總務／採購）</h2>' + table('pr', d.deskPrs, true) + '</div>' : '') + (d.isFin ? '<div class="card"><h2>請款單（財務）</h2>' + table('pay', d.deskPays, true) + '</div>' : '') + (!d.isGa && !d.isFin ? '<div class="card">' + table('pr', d.deskPrs, true) + table('pay', d.deskPays, true) + '</div>' : '')
+    : '<div class="card"><h2>' + EXP[EXP_TAB].label + '<span class="sp"></span><a class="btn s p" href="#expedit/' + EXP_TAB + '/new">＋新增' + EXP[EXP_TAB].label + '</a></h2>' + table(EXP_TAB, d[EXP[EXP_TAB].listKey]) +
+      '<p class="note">' + (EXP_TAB === 'pr' ? '請購單依主管金額授權表簽核；電腦設備或生產設備一律簽到總經理。核准後交總務／採購處理，完成後可以直接轉成請款單。' : '請款單依主管金額授權表簽核，核准後交財務收件：一般 3–5 個工作天匯款；急件當日 15:00 前收件隔日匯款。') + '</p></div>';
+  m.innerHTML = '<div class="tabs">' + tabs.map(([k, t]) => '<button class="tab' + (k === EXP_TAB ? ' on' : '') + '" data-et="' + k + '">' + t + '</button>').join('') + '</div>' + body;
+  m.onclick = e => { const k = e.target.dataset.et; if (k) { EXP_TAB = k; VIEWS.exp(m); } };
+};
+VIEWS.expedit = async (m, arg) => {
+  const [kind, no] = String(arg).split('/'), C = EXP[kind];
+  let doc = {}, items = [], files = [];
+  const list = await api('expList');
+  if (no && no !== 'new') { const r = await api(C.get, { no }); doc = r.doc; items = r.items; files = r.files; }
+  const pre = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (kind === 'pay' && !doc.no && pre.get('pr')) {   // 從請購單轉請款
+    const r = await api('prGet', { no: pre.get('pr') }); doc = { pr_no: r.doc.no, payee: r.doc.vendor || '', purpose: r.doc.reason };
+    items = r.items.map(x => ({ detail: x.name, qty: x.qty, price: x.price, amount: x.amount }));
+  }
+  const itemRow = x => '<tr>' + C.cols.map(([k, t, w]) => '<td' + (w ? ' style="width:' + w + 'px"' : '') + '><input type="' + (/qty|price/.test(k) ? 'number' : 'text') + '" data-k="' + k + '" value="' + esc(x[k] == null ? '' : x[k]) + '"></td>').join('') +
+    '<td style="width:110px"><input type="number" data-k="amount" value="' + esc(x.amount == null ? '' : x.amount) + '" placeholder="自動"></td><td><button type="button" class="btn s bad" data-del>✕</button></td></tr>';
+  const F = (k, t, html) => '<label class="f"><span>' + t + '</span>' + (html || '<input type="text" name="' + k + '" value="' + esc(doc[k] || '') + '">') + '</label>';
+  const chk = (k, t) => '<label><input type="checkbox" name="' + k + '"' + (Number(doc[k]) ? ' checked' : '') + '> ' + t + '</label>';
+  const head = kind === 'pr'
+    ? '<div class="fg">' + F('need_date', '需求日期', '<input type="date" name="need_date" value="' + esc(d10(doc.need_date)) + '">') + F('vendor', '指定廠商（沒有就空白）') + '</div>' + F('reason', '請購事由') +
+      '<div id="vr"' + (doc.vendor ? '' : ' style="display:none"') + '>' + F('vendor_reason', '指定廠商原因（請附上廠商規格及報價）') + '</div>' +
+      '<div class="row" style="margin-bottom:10px">' + chk('gm_required', '電腦設備或工廠生產設備（簽到總經理）') + chk('urgent', '急件') + '</div>'
+    : '<div class="fg">' + F('payee', '請款廠商／收款人') + F('method', '付款方式', '<select name="method">' + opt(['匯款', '現金', '支票'], doc.method || '匯款') + '</select>') +
+      F('pr_no', '對應請購單（可不選）', '<select name="pr_no">' + opt(list.approvedPrs.map(p => ({ v: p.no, t: p.no + ' ' + p.reason })), doc.pr_no, '（無）') + '</select>') + '</div>' + F('purpose', '請款目的') +
+      F('bank_info', '廠商資訊：廠商名稱、匯款銀行、帳號（匯款必填）') +
+      '<div class="row" style="margin-bottom:10px">' + chk('advance', '申請人已先行代付（要附發票或收據）') + chk('urgent', '急件') + '</div><div id="ar"' + (Number(doc.advance) ? '' : ' style="display:none"') + '>' + F('advance_reason', '代付說明原因') + '</div>';
+  m.innerHTML = '<div class="card"><h2>' + (doc.no ? '修改' : '新增') + C.label + (doc.no ? ' <span class="mute">' + esc(doc.no) + '</span>' : '') + '</h2><form id="xf">' + head +
+    '<div id="ur"' + (Number(doc.urgent) ? '' : ' style="display:none"') + '>' + F('urgent_reason', '急件原因（由單位主管說明）') + '</div>' +
+    '<h3>' + (kind === 'pr' ? '品名明細' : '付款明細') + '</h3><div class="tw"><table class="items"><thead><tr>' + C.cols.map(([k, t]) => '<th>' + t + '</th>').join('') + '<th>金額</th><th></th></tr></thead><tbody id="its">' + (items.length ? items : [{}, {}]).map(itemRow).join('') + '</tbody></table></div>' +
+    '<div class="row"><button type="button" class="btn s" id="addi">＋加一列</button><span style="flex:1"></span><b id="tot"></b></div>' +
+    F('note', '備註') + '<label class="f"><span>附件（' + (kind === 'pr' ? '規格、報價' : '發票、收據照片') + '，可多選）</span><input type="file" id="xfiles" multiple accept="image/*,application/pdf"></label>' +
+    (files.length ? '<div class="mute">已附：' + files.map(f => '<a href="/hr/file/' + f.id + '" target="_blank">' + esc(f.name) + '</a>').join('、') + '</div>' : '') +
+    '<div class="row" style="margin-top:12px"><button class="btn p">送出簽核</button><button type="button" class="btn" id="draft">先存草稿</button><a class="btn" href="#exp">返回</a></div></form>' +
+    (kind === 'pay' ? '<p class="note">請提供完整的廠商資訊並填付款方式。有發票請填發票號碼並附照片；資料不完整經會計退件，補齊後依補交日期重新計算匯款時間。</p>' : '<p class="note">各單位常用耗材（手套、口罩、紙張等）請先確認庫存，提早申請。</p>') + '</div>';
+  const f = $('#xf'), tb = $('#its');
+  const calc = () => { let t = 0; tb.querySelectorAll('tr').forEach(r => { const q = Number(r.querySelector('[data-k=qty]').value), p = Number(r.querySelector('[data-k=price]').value), a = r.querySelector('[data-k=amount]');
+    if (q && p && (a.dataset.auto === '1' || !a.value)) { a.value = Math.round(q * p * 100) / 100; a.dataset.auto = '1'; } t += Number(a.value) || 0; }); $('#tot').textContent = '合計 $' + money(t); };
+  tb.oninput = e => { if (e.target.dataset.k === 'amount') e.target.dataset.auto = ''; calc(); }; calc();
+  $('#addi').onclick = () => tb.insertAdjacentHTML('beforeend', itemRow({}));
+  tb.onclick = e => { if (e.target.dataset.del !== undefined) { e.target.closest('tr').remove(); calc(); } };
+  f.urgent.onchange = () => { $('#ur').style.display = f.urgent.checked ? '' : 'none'; };
+  if (f.vendor) f.vendor.oninput = () => { $('#vr').style.display = f.vendor.value.trim() ? '' : 'none'; };
+  if (f.advance) f.advance.onchange = () => { $('#ar').style.display = f.advance.checked ? '' : 'none'; };
+  const save = async submit => {
+    const v = formData(f); v.no = doc.no || ''; v.submit = submit;
+    v.items = Array.from(tb.querySelectorAll('tr')).map(r => { const o = {}; r.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; }); return o; });
+    v.files = await Promise.all(Array.from($('#xfiles').files).map(fileToB64));
+    const r = await run(C.save, v, submit ? '已送出簽核' : '已存草稿'); location.hash = 'expview/' + kind + '/' + r.doc.no;
+  };
+  f.onsubmit = e => { e.preventDefault(); save(true).catch(() => {}); };
+  $('#draft').onclick = () => save(false).catch(() => {});
+};
+VIEWS.expview = async (m, arg) => {
+  const [kind, no] = String(arg).split('/'), C = EXP[kind], r = await api(C.get, { no }), x = r.doc;
+  const mine = x.emp_id === ME.id, isGa = ME.roles.some(k => ['總務', '採購', '系統管理員'].includes(k)), isFin = ME.roles.some(k => ['財務', '系統管理員'].includes(k));
+  const info = kind === 'pr'
+    ? [['申請人', x.emp_name + '（' + x.unit + '）'], ['需求日期', d10(x.need_date)], ['請購事由', x.reason], ['指定廠商', x.vendor ? x.vendor + '：' + (x.vendor_reason || '') : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['簽核', Number(x.gm_required) ? '設備，簽到總經理' : '依金額授權'], ['備註', x.note], ['採購說明', x.buyer_note]]
+    : [['申請人', x.emp_name + '（' + x.unit + '）'], ['請款廠商', x.payee], ['請款目的', x.purpose], ['付款方式', x.method], ['廠商資訊', x.bank_info], ['請購單', x.pr_no], ['代付', Number(x.advance) ? x.advance_reason : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['備註', x.note], ['預計匯款日', d10(x.expected_pay_on)], ['付款日', d10(x.paid_on)], ['財務說明', x.pay_note]];
+  const ap = r.approvals.map(a => '<tr><td>' + a.seq + '</td><td>' + esc(a.slot) + '</td><td>' + esc(a.approver_name) + '</td><td>' + statusTag(a.result === '待簽' ? '簽核中' : a.result === '核准' ? '已核准' : a.result) + '</td><td>' + esc(d16(a.acted_at)) + '</td><td>' + esc(a.comment || '') + '</td></tr>').join('');
+  let desk = '';
+  if (kind === 'pr' && isGa && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>總務／採購處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">總務收件</button>' : '') + '<button class="btn ok" data-act="done">採購完成</button><button class="btn bad" data-act="reject">退件</button></div></div>';
+  if (kind === 'pay' && isFin && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>財務處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">會計收件（自動算預計匯款日）</button>' : '') + '<input type="date" id="pdd" value="' + ME.today + '" style="width:auto"><button class="btn ok" data-act="paid">登記付款</button><button class="btn bad" data-act="reject">退件補資料</button></div></div>';
+  m.innerHTML = '<div class="card"><h2>' + C.label + ' ' + esc(x.no) + ' ' + statusTag(x.status) + (Number(x.urgent) ? ' <span class="tag bad">急件</span>' : '') + '<span class="sp"></span><a class="btn s" href="/hr/print/' + kind + '/' + esc(x.no) + '" target="_blank">列印</a>' +
+    (mine && ['草稿', '退回'].includes(x.status) ? '<a class="btn s p" href="#expedit/' + kind + '/' + esc(x.no) + '">修改</a>' : '') + (mine && ['草稿', '退回', '簽核中'].includes(x.status) ? '<button class="btn s bad" data-act="cancel">取消</button>' : '') +
+    (kind === 'pr' && mine && ['已核准', '已收件', '已完成'].includes(x.status) ? '<a class="btn s p" href="#expedit/pay/new?pr=' + esc(x.no) + '">轉請款單</a>' : '') + '</h2>' +
+    '<div class="grid">' + info.filter(i => i[1]).map(i => kv(i[0], i[1])).join('') + '</div>' +
+    '<div class="tw" style="margin-top:10px"><table><tr><th>#</th>' + C.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th class="r">金額</th></tr>' + r.items.map((it, i) => '<tr><td>' + (i + 1) + '</td>' + C.cols.map(([k]) => '<td' + (/qty|price/.test(k) ? ' class="r"' : '') + '>' + esc(k === 'price' ? money(it[k]) : it[k] == null ? '' : it[k]) + '</td>').join('') + '<td class="r">' + money(it.amount) + '</td></tr>').join('') +
+    '<tr><th colspan="' + (C.cols.length + 1) + '" class="r">合計</th><td class="r"><b>' + money(x.total) + '</b></td></tr></table></div>' +
+    (r.files.length ? '<div style="margin-top:8px"><span class="mute">附件：</span>' + r.files.map(f => '<a href="/hr/file/' + f.id + '" target="_blank">' + esc(f.name) + '</a>').join('、') + '</div>' : '') +
+    (r.pays && r.pays.length ? '<div class="mute" style="margin-top:6px">已轉請款：' + r.pays.map(p => '<a href="#expview/pay/' + esc(p.no) + '">' + esc(p.no) + '</a> ' + statusTag(p.status)).join('、') + '</div>' : '') + '</div>' +
+    '<div class="card"><h2>簽核進度</h2>' + (ap ? '<div class="tw"><table><tr><th>#</th><th>欄位</th><th>簽核人</th><th>結果</th><th>時間</th><th>意見</th></tr>' + ap + '</table></div>' : '<div class="empty">還沒送出</div>') + '</div>' + desk;
+  m.onclick = async e => {
+    const act = e.target.dataset.act; if (!act) return;
+    if (act === 'cancel') { if (confirm('確定取消這張' + C.label + '？')) { await run(C.cancel, { no }, '已取消'); location.hash = 'exp'; } return; }
+    const arg = { no, action: act };
+    if (act === 'reject') { arg.note = prompt(kind === 'pay' ? '要補什麼資料？' : '退件原因：'); if (!arg.note) return; }
+    if (act === 'done') { arg.note = prompt('採購說明（例如到貨日、實際廠商，可不填）：') || ''; }
+    if (act === 'paid') arg.paid_on = $('#pdd').value;
+    await run(kind === 'pr' ? 'prDesk' : 'payDesk', arg, '已更新'); VIEWS.expview(m, kind + '/' + no);
+  };
+};
+
+/* ---------------- 薪資 ---------------- */
+let PAY_TAB = 'mine', PAY_YM = '';
+function slipHtml(s) {
+  const side = k => s.lines.filter(l => l.kind === k).map(l => '<tr><td>' + esc(l.name) + (l.note ? '<div class="note">' + esc(l.note) + '</div>' : '') + '</td><td class="r">' + money(l.amount) + '</td></tr>').join('');
+  return '<div class="head" style="margin-bottom:6px"><div><div class="name">' + esc(s.ym.replace('-', ' 年 ')) + ' 月薪資條</div><div class="mute">' + esc(s.name || '') + '　' + esc(s.unit || '') + (s.pay_date ? '　發薪日 ' + esc(d10(s.pay_date)) : '') + '</div></div></div>' +
+    '<div class="cols"><div><h3>應發</h3><table>' + side('earn') + '<tr><th>合計</th><td class="r"><b>' + money(s.gross) + '</b></td></tr></table></div><div><h3>應扣</h3><table>' + side('deduct') + '<tr><th>合計</th><td class="r"><b>' + money(s.deduct) + '</b></td></tr></table></div></div>' +
+    '<div class="purpose" style="margin-top:10px"><div class="k">實發金額</div><span class="big">$' + money(s.net) + '</span></div>' + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') +
+    '<p class="note">時薪 ' + esc(s.hourly) + ' 元（計入時薪基數的項目合計 ÷ 240），加班費與請假扣款依此計算。對薪資有疑問請洽人資。</p>';
+}
+VIEWS.pay = async m => {
+  const my = await api('mySlips');
+  const tabs = [['mine', '我的薪資條']].concat(my.canPay ? [['run', '每月薪資'], ['emp', '每人薪資設定'], ['items', '薪資項目']] : []);
+  const head = '<div class="tabs">' + tabs.map(([k, t]) => '<button class="tab' + (k === PAY_TAB ? ' on' : '') + '" data-pt="' + k + '">' + t + '</button>').join('') + '</div>';
+  const re = () => VIEWS.pay(m);
+  m.onclick = e => { const k = e.target.dataset.pt; if (k) { PAY_TAB = k; re(); } };
+  if (PAY_TAB === 'mine' || !my.canPay) {
+    m.innerHTML = head + '<div class="card"><h2>我的薪資條<span class="sp"></span><span class="who">只有你自己、薪資管理人員看得到</span></h2>' + (my.rows.length ? '<div class="tw"><table><tr><th>月份</th><th class="r">應發</th><th class="r">應扣</th><th class="r">實發</th><th>發薪日</th><th></th></tr>' +
+      my.rows.map(r => '<tr><td>' + esc(r.ym) + '</td><td class="r">' + money(r.gross) + '</td><td class="r">' + money(r.deduct) + '</td><td class="r"><b>' + money(r.net) + '</b></td><td>' + esc(d10(r.pay_date)) + '</td><td><button class="btn s" data-ym="' + esc(r.ym) + '">看明細</button></td></tr>').join('') + '</table></div>' : '<div class="empty">還沒有發布的薪資條</div>') + '</div><div id="slip"></div>';
+    m.querySelectorAll('[data-ym]').forEach(b => b.onclick = async () => { const s = await run('mySlip', { ym: b.dataset.ym }); $('#slip').innerHTML = '<div class="card">' + slipHtml(s) + '</div>'; $('#slip').scrollIntoView({ behavior: 'smooth' }); });
+    return;
+  }
+  if (PAY_TAB === 'run') {
+    const lst = await api('payrollList');
+    if (!PAY_YM) PAY_YM = (lst.runs[0] && lst.runs[0].status === '草稿' ? lst.runs[0].ym : ME.today.slice(0, 7));
+    const g = await api('payrollGet', { ym: PAY_YM }), pub = g.run && g.run.status === '已發布';
+    const sum = k => g.rows.reduce((t, r) => t + Number(r[k] || 0), 0);
+    m.innerHTML = head + '<div class="card"><h2>每月薪資<span class="sp"></span><input type="month" id="ym" value="' + esc(PAY_YM) + '" style="width:auto">' + (g.run ? statusTag(pub ? '已發布' : '草稿') : '<span class="tag">還沒試算</span>') + '</h2>' +
+      '<div class="row" style="margin-bottom:10px">' + (!pub ? '<button class="btn p" id="calc">' + (g.run ? '重新試算' : '試算薪資') + '</button>' : '') + (g.run && !pub ? '<input type="date" id="pd" style="width:auto" value="' + esc(d10(g.run.pay_date)) + '" title="發薪日"><button class="btn ok" id="pubb">發布（同仁就看得到）</button>' : '') +
+      (pub ? '<button class="btn bad" id="unpub">取消發布</button>' : '') + (g.rows.length ? '<button class="btn" id="csv">下載 CSV</button>' : '') + '</div>' +
+      '<p class="note">試算會抓：每人薪資設定、當月已確認的加班（領加班費）、已核准的無薪／半薪假。生產獎金、獎金減項等請點「加減項」手動加。重新試算會保留手動加減項。' + (pub ? '已發布的月份要修改，請先取消發布。' : '') + '</p>' +
+      (g.noSetting.length && g.run ? '<p class="warnline">⚠ 這些人還沒有薪資設定，沒有算進來：' + g.noSetting.map(esc).join('、') + '</p>' : '') +
+      (g.rows.length ? '<div class="tw"><table><tr><th>工號</th><th>姓名</th><th>單位</th><th class="r">應發</th><th class="r">應扣</th><th class="r">實發</th><th></th></tr>' + g.rows.map(r => '<tr><td>' + esc(r.emp_id) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.unit) + '</td><td class="r">' + money(r.gross) + '</td><td class="r">' + money(r.deduct) + '</td><td class="r"><b>' + money(r.net) + '</b></td><td class="row"><button class="btn s" data-see="' + esc(r.emp_id) + '">明細</button>' + (!pub ? '<button class="btn s" data-man="' + esc(r.emp_id) + '">加減項' + (r.manualCount ? '（' + r.manualCount + '）' : '') + '</button>' : '') + '</td></tr>').join('') +
+        '<tr><th colspan="3">合計 ' + g.rows.length + ' 人</th><th class="r">' + money(sum('gross')) + '</th><th class="r">' + money(sum('deduct')) + '</th><th class="r">' + money(sum('net')) + '</th><th></th></tr></table></div>' : '') + '</div>';
+    $('#ym').onchange = e => { PAY_YM = e.target.value; re(); };
+    if ($('#calc')) $('#calc').onclick = async () => { await run('payrollCompute', { ym: PAY_YM }, '已試算'); re(); };
+    if ($('#pubb')) $('#pubb').onclick = async () => { if (!confirm('發布 ' + PAY_YM + ' 薪資？發布後同仁就能看到自己的薪資條。')) return; await run('payrollPublish', { ym: PAY_YM, pay_date: $('#pd').value }, '已發布'); re(); };
+    if ($('#unpub')) $('#unpub').onclick = async () => { if (!confirm('取消發布後同仁暫時看不到這個月的薪資條，確定？')) return; await run('payrollPublish', { ym: PAY_YM, undo: true }, '已取消發布'); re(); };
+    if ($('#csv')) $('#csv').onclick = async () => { const r = await run('payrollExport', { ym: PAY_YM }); downloadCsv('薪資-' + r.ym + '.csv', [['工號', '姓名', '單位'].concat(r.cols, ['應發', '應扣', '實發'])].concat(r.rows.map(x => [x.emp_id, x.name, x.unit].concat(r.cols.map(k => x.by[k] || ''), [x.gross, x.deduct, x.net])))); };
+    m.querySelectorAll('[data-see]').forEach(b => b.onclick = async () => { const s = await run('mySlip', { ym: PAY_YM, emp_id: b.dataset.see }); modal(slipHtml(s) + '<button class="btn" data-close>關閉</button>'); });
+    m.querySelectorAll('[data-man]').forEach(b => b.onclick = async () => {
+      const s = await run('mySlip', { ym: PAY_YM, emp_id: b.dataset.man }), rows = (s.manual.length ? s.manual : [{}]).concat([{}, {}]);
+      formModal('加減項：' + s.name + '（' + PAY_YM + '）', '<p class="mute">例如生產獎金、獎金減項、補發、代扣。存檔後會重新算這個人的薪資。</p><table class="items"><tr><th>項目</th><th>加／扣</th><th>金額</th><th>說明</th></tr>' +
+        rows.map((x, i) => '<tr><td><input type="text" name="n' + i + '" value="' + esc(x.name || '') + '" placeholder="生產獎金"></td><td><select name="k' + i + '" style="width:auto">' + opt([{ v: 'earn', t: '加項' }, { v: 'deduct', t: '扣項' }], x.kind || 'earn') + '</select></td><td><input type="number" name="a' + i + '" value="' + esc(x.amount == null ? '' : x.amount) + '"></td><td><input type="text" name="o' + i + '" value="' + esc(x.note || '') + '"></td></tr>').join('') +
+        '</table><label class="f" style="margin-top:8px"><span>薪資條備註（同仁看得到）</span><input type="text" name="note" value="' + esc(s.note || '') + '"></label>',
+        v => api('payslipManual', { ym: PAY_YM, emp_id: s.emp_id, note: v.note, manual: rows.map((x, i) => ({ name: v['n' + i], kind: v['k' + i], amount: v['a' + i], note: v['o' + i] })) }), re);
+    });
+    return;
+  }
+  if (PAY_TAB === 'emp') {
+    const d = await api('empPayList'), earn = d.items.filter(i => i.kind === 'earn'), ded = d.items.filter(i => i.kind === 'deduct');
+    m.innerHTML = head + '<div class="card"><h2>每人薪資設定<span class="sp"></span><span class="who">目前生效的金額・調薪請填生效日，歷史會保留</span></h2><input type="text" class="q" id="pq" placeholder="搜尋姓名、單位"><div class="tw"><table id="pt"></table></div></div>';
+    const draw = q => { $('#pt').innerHTML = '<tr><th>姓名</th><th>單位</th>' + d.items.map(i => '<th class="r">' + esc(i.name) + '</th>').join('') + '<th></th></tr>' + d.rows.filter(r => !q || (r.name + r.unit + r.emp_id).includes(q)).map(r => '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.unit) + '</td>' + d.items.map(i => '<td class="r">' + (r.amounts[i.code] ? money(r.amounts[i.code]) : '') + '</td>').join('') + '<td><button class="btn s" data-ep="' + esc(r.emp_id) + '">設定</button></td></tr>').join(''); };
+    draw(''); $('#pq').oninput = e => draw(e.target.value.trim());
+    m.addEventListener('click', async e => { const id = e.target.dataset.ep; if (!id) return; const g = await run('empPayGet', { emp_id: id });
+      const inp = i => '<label class="f"><span>' + esc(i.name) + '</span><input type="number" name="' + esc(i.code) + '" value="' + esc(g.current[i.code] == null ? '' : g.current[i.code]) + '"></label>';
+      formModal('薪資設定：' + g.emp.name, '<label class="f"><span>生效日（新到職填到職日；調薪填從哪天開始）</span><input type="date" name="_eff" value="' + esc(ME.today) + '" required></label><h3>加項（每月）</h3><div class="fg">' + earn.map(inp).join('') + '</div><h3>扣項（照勞保局、健保署繳費單填）</h3><div class="fg">' + ded.map(inp).join('') + '</div>' +
+        (g.history.length ? '<h3>異動紀錄</h3><div class="tw" style="max-height:180px;overflow:auto"><table>' + g.history.map(h => '<tr><td>' + esc(d10(h.effective_on)) + '</td><td>' + esc((d.items.find(i => i.code === h.item_code) || {}).name || h.item_code) + '</td><td class="r">' + money(h.amount) + '</td><td class="mute">' + esc(h.by_name || '') + '</td></tr>').join('') + '</table></div>' : ''),
+        v => { const eff = v._eff; delete v._eff; return api('empPaySave', { emp_id: id, effective_on: eff, amounts: v }); }, re); });
+    return;
+  }
+  const d = await api('payItems');
+  m.innerHTML = head + '<div class="card"><h2>薪資項目<span class="sp"></span><button class="btn s p" id="ni">新增項目</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>加／扣</th><th>應稅</th><th>計入時薪基數</th><th>啟用</th><th></th></tr>' +
+    d.items.map(i => '<tr><td>' + esc(i.code) + '</td><td>' + esc(i.name) + '</td><td>' + (i.kind === 'deduct' ? '扣項' : '加項') + '</td><td>' + (Number(i.taxable) ? '是' : '') + '</td><td>' + (Number(i.ot_base) ? '是' : '') + '</td><td>' + (Number(i.enabled) ? '是' : '否') + '</td><td><button class="btn s" data-ei="' + esc(i.code) + '">修改</button></td></tr>').join('') + '</table></div>' +
+    '<p class="note">「計入時薪基數」的項目合計 ÷ 240 ＝ 時薪，用來算加班費和無薪／半薪假扣款。依勞基法，經常性給與（本薪、固定津貼、伙食津貼等）都應計入。</p></div>';
+  const edit = i => formModal(i.code ? '修改薪資項目' : '新增薪資項目', '<div class="fg"><label class="f"><span>代碼（小寫英文）</span><input type="text" name="code" value="' + esc(i.code || '') + '"' + (i.code ? ' readonly' : '') + ' required></label><label class="f"><span>名稱</span><input type="text" name="name" value="' + esc(i.name || '') + '" required></label>' +
+    '<label class="f"><span>加／扣</span><select name="kind">' + opt([{ v: 'earn', t: '加項' }, { v: 'deduct', t: '扣項' }], i.kind || 'earn') + '</select></label><label class="f"><span>排序</span><input type="number" name="sort" value="' + esc(i.sort == null ? '' : i.sort) + '"></label></div>' +
+    '<div class="row"><label><input type="checkbox" name="taxable"' + (Number(i.taxable) ? ' checked' : '') + '> 應稅</label><label><input type="checkbox" name="ot_base"' + (Number(i.ot_base) ? ' checked' : '') + '> 計入時薪基數</label><label><input type="checkbox" name="enabled"' + (i.code && !Number(i.enabled) ? '' : ' checked') + '> 啟用</label></div>', v => api('payItemSave', { item: v }), re);
+  $('#ni').onclick = () => edit({});
+  m.querySelectorAll('[data-ei]').forEach(b => b.onclick = () => edit(d.items.find(i => i.code === b.dataset.ei)));
 };
 
 /* ---------------- 出差 ---------------- */

@@ -97,5 +97,44 @@ function ot(doc, o) {
   return wrap('加班申請單 ' + doc.no, body);
 }
 
-function renderPrint(type, doc, o) { return type === 'leave' ? leave(doc, o) : type === 'ot' ? ot(doc, o) : trip(doc, o); }
+function itemTable(head, rows, cols, total, min) {
+  let h = '<table><tr>' + head.map(x => '<th>' + x + '</th>').join('') + '</tr>';
+  rows.forEach((r, i) => { h += '<tr><td class="c">' + (i + 1) + '</td>' + cols.map(k => '<td' + (/qty|price|amount/.test(k) ? ' class="r"' : '') + '>' + (/price|amount/.test(k) ? money(r[k]) : esc(r[k] == null ? '' : r[k])) + '</td>').join('') + '</tr>'; });
+  for (let i = rows.length; i < (min || 6); i++) h += '<tr><td class="c">' + (i + 1) + '</td>' + cols.map(() => '<td>&nbsp;</td>').join('') + '</tr>';
+  return h + '<tr><th colspan="' + (cols.length) + '" class="r">合計</th><td class="r"><b>' + money(total) + '</b></td></tr></table>';
+}
+function pr(doc, o) {
+  const e = o.emp, items = o.items || [];
+  const body = '<div class="page">' + (Number(doc.urgent) ? '<div class="stamp">急件</div>' : '') + '<h1>請購單</h1><div class="co">傑克電機股份有限公司</div>' +
+    '<div class="meta"><span>單號：' + esc(doc.no) + (doc.erp_no ? '　鼎新：' + esc(doc.erp_no) : '') + '</span><span>請購日期：' + esc(d10(doc.created_at)) + '</span></div>' +
+    '<table><tr><th>申請人</th><td>' + esc(e.name) + '</td><th>申請部門</th><td>' + esc(o.unit) + '</td></tr>' +
+    '<tr><th>需求日期</th><td>' + esc(d10(doc.need_date)) + '</td><th>指定廠商</th><td>' + esc(doc.vendor || '') + '</td></tr>' +
+    '<tr><th>請購事由</th><td colspan="3">' + esc(doc.reason || '') + '</td></tr>' +
+    (doc.vendor ? '<tr><th>指定原因</th><td colspan="3">' + esc(doc.vendor_reason || '') + '</td></tr>' : '') +
+    (Number(doc.urgent) ? '<tr><th>急件原因</th><td colspan="3">' + esc(doc.urgent_reason || '') + '</td></tr>' : '') + '</table><div style="height:6px"></div>' +
+    itemTable(['#', '品名規格', '用途', '數量', '單位', '單價', '金額'], items.map(x => Object.assign({}, x, { name: (x.item_code ? x.item_code + ' ' : '') + x.name })), ['name', 'purpose', 'qty', 'unit', 'price'], doc.total) +
+    (doc.note ? '<div class="note">備註：' + esc(doc.note) + '</div>' : '') + '<div style="height:6px"></div>' +
+    sigRow(['申請人', '主管', '廠長/部長', '總經理', '總務'], o.approvals, o.sigs, Object.assign({ emp_id: doc.emp_id }, e), { appliedAt: doc.created_at, 總務: doc.ga_received_at }) +
+    '<div class="note">' + (Number(doc.gm_required) ? '電腦設備或工廠生產設備，簽核至總經理。' : '依主管金額授權表簽核。') + '請購需求日期並非實際交期，以總務／採購與廠商訂購後的實際交貨日期為準。' +
+    (Number(doc.urgent) ? '急件：總務／採購 1–3 個工作天內採購。' : '總務／採購 3–5 個工作天內採購。') + (doc.buyer_note ? '　採購說明：' + esc(doc.buyer_note) : '') + '</div></div>';
+  return wrap('請購單 ' + doc.no, body);
+}
+function pay(doc, o) {
+  const e = o.emp, items = o.items || [];
+  const body = '<div class="page">' + (Number(doc.urgent) ? '<div class="stamp">急件</div>' : '') + '<h1>請款單</h1><div class="co">傑克電機股份有限公司</div>' +
+    '<div class="meta"><span>單號：' + esc(doc.no) + (doc.pr_no ? '　請購單：' + esc(doc.pr_no) : '') + '</span><span>申請日期：' + esc(d10(doc.created_at)) + '</span></div>' +
+    '<table><tr><th>申請人</th><td>' + esc(e.name) + '</td><th>申請部門</th><td>' + esc(o.unit) + '</td></tr>' +
+    '<tr><th>請款廠商</th><td>' + esc(doc.payee || '') + '</td><th>付款方式</th><td>' + esc(doc.method || '') + '</td></tr>' +
+    '<tr><th>請款目的</th><td colspan="3">' + esc(doc.purpose || '') + '</td></tr>' +
+    (doc.bank_info ? '<tr><th>廠商資訊</th><td colspan="3">' + esc(doc.bank_info) + '</td></tr>' : '') + '</table><div style="height:6px"></div>' +
+    itemTable(['#', '付款科目／明細', '數量', '單價', '發票號碼／收據', '金額'], items, ['detail', 'qty', 'price', 'invoice'], doc.total) +
+    ((Number(doc.advance) || Number(doc.urgent)) ? '<table style="margin-top:6px"><tr><th style="width:18%">說明原因</th><td>' + (Number(doc.advance) ? '申請人先行代付：' + esc(doc.advance_reason || '') : '') + (Number(doc.urgent) ? (Number(doc.advance) ? '<br>' : '') + '急件：' + esc(doc.urgent_reason || '') : '') + '</td></tr></table>' : '') +
+    '<div style="height:6px"></div>' +
+    sigRow(['申請人', '主管', '廠長/部長', '總經理', '財務'], o.approvals, o.sigs, Object.assign({ emp_id: doc.emp_id }, e), { appliedAt: doc.created_at, 財務: doc.acc_received_at }) +
+    '<div class="note">' + (Number(doc.urgent) ? '急件：會計當日 15:00 前收到並核對無誤，隔日匯款（遇假日順延）。' : '會計收到並核對無誤後，3–5 個工作天匯款。') + '資料不完整經會計退件，補齊後依補交日期重新計算匯款時間。' +
+    (doc.expected_pay_on ? '　預計匯款日：' + esc(d10(doc.expected_pay_on)) : '') + (doc.paid_on ? '　付款日：' + esc(d10(doc.paid_on)) : '') + '</div></div>';
+  return wrap('請款單 ' + doc.no, body);
+}
+
+function renderPrint(type, doc, o) { return type === 'leave' ? leave(doc, o) : type === 'ot' ? ot(doc, o) : type === 'pr' ? pr(doc, o) : type === 'pay' ? pay(doc, o) : trip(doc, o); }
 module.exports = { renderPrint };

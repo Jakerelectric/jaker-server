@@ -18,6 +18,8 @@ const { Org, route, ROLES } = require('./org');
 const { renderPrint } = require('./print');
 const { createAuth } = require('./auth');
 const OT = require('./overtime');
+const expenseApi = require('./expense');
+const payrollApi = require('./payroll');
 
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
@@ -116,7 +118,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   async function approvalsOf(docType, no) {
     return sql('SELECT a.*, e.name AS approver_name FROM hr_approvals a LEFT JOIN hr_employees e ON e.emp_id = a.approver_id WHERE a.doc_type=? AND a.doc_no=? AND a.round = (SELECT MAX(round) FROM hr_approvals WHERE doc_type=? AND doc_no=?) ORDER BY a.seq', [docType, no, docType, no]);
   }
-  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' } };
+  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' }, pr: { table: 'hr_purchases', label: '請購單' }, pay: { table: 'hr_payments', label: '請款單' } };
   async function setDocStatus(docType, no, status) {
     await sql('UPDATE `' + DOC[docType].table + '` SET status=?, updated_at=? WHERE no=?', [status, nowStr(), no]);
   }
@@ -147,7 +149,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const sig = await one('SELECT id FROM hr_signatures WHERE emp_id=? AND active=1 ORDER BY id DESC LIMIT 1', [c.me.id]);
       const [[unack]] = await pool.query('SELECT COUNT(*) AS n FROM hr_announcements a WHERE need_ack=1 AND (publish_on IS NULL OR publish_on<=?) AND (expire_on IS NULL OR expire_on>=?) AND NOT EXISTS (SELECT 1 FROM hr_announcement_reads r WHERE r.ann_id=a.id AND r.emp_id=?)', [todayStr(), todayStr(), c.me.id]);
       const [[ar]] = await pool.query("SELECT COUNT(*) AS n FROM hr_account_requests WHERE status='待審'");
-      return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, accountRequests: c.hr || c.admin ? ar.n : 0, hasSignature: !!sig, unacked: unack.n,
+      return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, canPay: PAY.canPay(c), accountRequests: c.hr || c.admin ? ar.n : 0, hasSignature: !!sig, unacked: unack.n,
         isManager: Array.from(c.org.emps.keys()).some(id => c.org.chain(id)[0] === c.me.id), canPublish: canPublish(c), today: todayStr() };
     },
 
@@ -776,6 +778,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
     async roleSet(c, a) {
       if (!c.admin) fail('只有系統管理員可以設定角色。');
       if (!ROLES.includes(a.role)) fail('沒有這個角色。');
+      if (a.on && a.role === '薪資管理' && c.org.has(S(a.emp_id), '總務')) fail('總務不能看全部人的薪資，所以不能給「薪資管理」角色。');
+      if (a.on && a.role === '總務' && c.org.has(S(a.emp_id), '薪資管理')) fail('這位同仁有「薪資管理」角色，總務不能看全部人的薪資，請先移除。');
       if (a.on) await sql('INSERT IGNORE INTO hr_roles (emp_id,role,created_at,updated_by) VALUES (?,?,?,?)', [S(a.emp_id), a.role, nowStr(), c.me.id]);
       else {
         if (a.role === '系統管理員' && S(a.emp_id) === c.me.id) fail('不能移除自己的系統管理員。');
@@ -815,6 +819,11 @@ async function setupHr(app, { cfg, ROOT, log }) {
     }
   };
 
+  // 請購、請款、薪資（各自的檔案）
+  const H = { pool, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf };
+  const PAY = payrollApi(H);
+  Object.assign(API, expenseApi(H), PAY.api);
+
   async function calcHours(s, e) {
     const st = await settings();
     const cal = await sql('SELECT day, kind, workday FROM hr_calendar WHERE day BETWEEN ? AND ?', [s.slice(0, 10), e.slice(0, 10)]);
@@ -825,6 +834,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
   async function canSeeDoc(c, docType, doc) {
     if (doc.emp_id === c.me.id || c.admin || c.gm) return true;
     if ((docType === 'leave' || docType === 'ot') && (c.hr || c.rel(doc.emp_id) === 'boss')) return true;
+    if (docType === 'pr' && (c.ga || c.roles.has('採購') || c.rel(doc.emp_id) === 'boss')) return true;
+    if (docType === 'pay' && (c.fin || c.ga || c.rel(doc.emp_id) === 'boss')) return true;
     if (docType === 'trip' && (c.ga || c.fin)) return true;
     const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM hr_approvals WHERE doc_type=? AND doc_no=? AND approver_id=?', [docType, doc.no, c.me.id]);
     return r.n > 0;
@@ -853,6 +864,14 @@ async function setupHr(app, { cfg, ROOT, log }) {
       return { doc_type: 'leave', doc_no: no, label: '請假單', who: (c.org.emp(l.emp_id) || {}).name, title: l.type_name + ' ' + l.hours + ' 小時', detail: String(l.start_at).slice(0, 16) + ' ～ ' + String(l.end_at).slice(0, 16) + (l.reason ? '｜' + l.reason : ''), status: l.status,
         agent: l.agent_id ? (c.org.emp(l.agent_id) || {}).name : '',
         sameTime: await overlapLeaves(c, l.emp_id, String(l.start_at), String(l.end_at), no), relative: await relationTo(c.me.id, l.emp_id) };
+    }
+    if (docType === 'pr' || docType === 'pay') {
+      const d = await one('SELECT * FROM `' + DOC[docType].table + '` WHERE no=?', [no]); if (!d) return null;
+      const its = docType === 'pr' ? await sql('SELECT name AS t FROM hr_purchase_items WHERE pr_no=? ORDER BY sort LIMIT 3', [no]) : await sql('SELECT detail AS t FROM hr_payment_items WHERE pay_no=? ORDER BY sort LIMIT 3', [no]);
+      return { doc_type: docType, doc_no: no, label: DOC[docType].label + (docType === 'pr' && Number(d.gm_required) ? '（設備，簽到總經理）' : ''), who: (c.org.emp(d.emp_id) || {}).name,
+        title: (docType === 'pr' ? d.reason : (d.payee + '｜' + d.purpose)) + '　$' + Math.round(Number(d.total) || 0).toLocaleString(),
+        detail: its.map(x => x.t).join('、') + (docType === 'pr' && d.vendor ? '｜指定廠商：' + d.vendor + '（' + (d.vendor_reason || '') + '）' : '') + (d.urgent ? '｜急件：' + (d.urgent_reason || '') : '') + (docType === 'pay' && Number(d.advance) ? '｜代墊：' + (d.advance_reason || '') : ''),
+        status: d.status, urgent: !!Number(d.urgent), relative: await relationTo(c.me.id, d.emp_id) };
     }
     if (docType === 'ot') {
       const o = await one('SELECT * FROM hr_overtime WHERE no=?', [no]); if (!o) return null;
@@ -956,6 +975,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (type === 'leave') extra.type = await one('SELECT * FROM hr_leave_types WHERE code=?', [doc.type_code]), extra.agent = doc.agent_id ? (c.org.emp(doc.agent_id) || {}).name : '';
       if (type === 'trip') extra.items = await sql('SELECT * FROM hr_trip_items WHERE trip_no=? ORDER BY sort, id', [no]);
       if (type === 'ot') extra.month = await otMonth(doc.emp_id, String(doc.day).slice(0, 7), '');
+      if (type === 'pr') extra.items = await sql('SELECT * FROM hr_purchase_items WHERE pr_no=? ORDER BY sort', [no]);
+      if (type === 'pay') extra.items = await sql('SELECT * FROM hr_payment_items WHERE pay_no=? ORDER BY sort', [no]);
       audit(me.id, '列印', type + ' ' + no);
       res.set('Cache-Control', 'no-store').set('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
         .type('html').send(renderPrint(type, doc, { emp, unit: unit ? unit.name : (emp.admin_dept || ''), approvals, sigs, ...extra }));
