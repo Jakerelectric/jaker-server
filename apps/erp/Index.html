@@ -321,6 +321,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button role="tab" data-tab="wo" data-g="prod" data-vis="prod,wh,plan">工單<span class="count" id="woCount" hidden>0</span></button>
   <button role="tab" data-tab="wr" data-g="prod" data-vis="prod,plan">報工<span class="count" id="wrCount" hidden>0</span></button>
   <button role="tab" data-tab="pov" data-g="prod" data-vis="prod,plan">生產一覽</button>
+  <button role="tab" data-tab="mp" data-g="prod" data-vis="plan,prod">製令進度<span class="count" id="mpCount" hidden>0</span></button>
   <button role="tab" data-tab="mo" data-g="prod" data-vis="prod,plan,wh,qc">鼎新製令</button>
   <button role="tab" data-tab="quote" data-g="biz" data-vis="sales">報價單<span class="count" id="qtCount" hidden>0</span></button>
   <button role="tab" data-tab="order" data-g="biz" data-vis="sales,wh,prod,mat,plan">訂單</button>
@@ -428,12 +429,12 @@ nav.tabs [data-tab].g-off{display:none}
           <label class="f"><span id="mvRefText">單號</span><input id="mvRef" placeholder="選填"></label>
           <label class="f" id="mvLotWrap" hidden>出貨批號<input id="mvLotNo" list="mvLotList" placeholder="選填，指定從哪一批出" autocomplete="off"><datalist id="mvLotList"></datalist><small class="muted" id="mvLotHint"></small></label>
           <label class="f" id="mvPartyWrap"><span id="mvPartyText">供應商</span><input id="mvParty" placeholder="選填"></label>
-          <label class="f" id="mvWoWrap" hidden>工單單號<input id="mvWo" list="woOptions" placeholder="選填，會算進工單進度"></label>
+          <label class="f" id="mvWoWrap" hidden>鼎新製令／工單單號<input id="mvWo" list="moWoOptions" placeholder="選填，填鼎新製令號會算進製令進度"></label>
           <label class="f" id="mvOrderWrap" hidden>訂單單號<input id="mvOrder" list="orderOptions" placeholder="選填，出貨會算進訂單進度"></label>
           <label class="f" id="mvLocWrap">庫位<input id="mvLoc" list="locOptions" placeholder="例：WO-A-0001" autocapitalize="characters"><span class="sub" id="mvLocHint"></span></label>
           <label class="f span2">備註<input id="mvNote" placeholder="選填，例：送貨單號、領料人"></label>
         </div>
-        <datalist id="orderOptions"></datalist><datalist id="woOptions"></datalist>
+        <datalist id="orderOptions"></datalist><datalist id="woOptions"></datalist><datalist id="moWoOptions"></datalist>
         <div id="mvOrderHint" class="hint" hidden style="margin-top:10px"></div>
         <div id="scanPanel" hidden style="margin-top:16px">
           <div class="person-box" id="scanPerson"></div>
@@ -652,6 +653,20 @@ nav.tabs [data-tab].g-off{display:none}
       <thead><tr><th>製令單號</th><th>產品</th><th class="r">預計產量</th><th>預計開工 / 完工</th><th>狀態</th><th>製程（課別／委外）</th><th>系統工單</th></tr></thead>
       <tbody id="moRows"></tbody></table></div>
     <div class="muted" id="moMore" style="font-size:13px;margin-top:6px"></div>
+  </section>
+
+  <!-- 製令進度（給生管看：鼎新製令 → 各課工單報工 → 半成品／成品入庫） -->
+  <section id="tab-mp" hidden>
+    <div class="sec-head"><h2>製令進度</h2>
+      <div class="tools"><input id="mpQ" type="search" placeholder="搜尋製令號、品號、品名、訂單" style="width:220px">
+        <select id="mpWc" style="width:auto"><option value="">全部課別</option></select>
+        <select id="mpView" style="width:auto"><option value="act">有工單或入庫的</option><option value="new">有新入庫的</option><option value="late">已逾期</option><option value="week">7 天內到期（含逾期）</option><option value="all">全部未結案製令</option></select>
+        <select id="mpSort" style="width:auto"><option value="in">最新入庫在前</option><option value="due">交期近的在前</option></select>
+        <button class="btn" id="mpReload">重新整理</button></div></div>
+    <p class="muted" id="mpInfo" style="font-size:13px;margin:-4px 0 10px"></p>
+    <div id="mpMsg"></div>
+    <div id="mpList" class="stack" style="gap:12px"></div>
+    <div class="muted" id="mpMore" style="font-size:13px;margin-top:6px"></div>
   </section>
 
   <!-- 待進料（鼎新採購單，只讀，每天同步） -->
@@ -1818,7 +1833,7 @@ nav.tabs [data-tab].g-off{display:none}
       <label class="f">單號<input id="txRef"></label>
       <label class="f">供應商/客戶<input id="txParty"></label>
       <label class="f">訂單單號<input id="txOrder" list="orderOptions"></label>
-      <label class="f">工單單號<input id="txWo" list="woOptions"></label>
+      <label class="f">製令／工單單號<input id="txWo" list="moWoOptions"></label>
       <label class="f" id="txLotWrap">出貨批號<input id="txLot" placeholder="選填，例：IN20260625-009" autocomplete="off"></label>
       <div class="span2 pk-lines" id="txLines" style="grid-column:1/-1"></div>
       <label class="f">包裝 / 棧板尺寸<input id="txPack" list="packOptions"></label>
@@ -2092,7 +2107,7 @@ async function refresh(quiet){
   await run(async () => {
     const d = await call("load"); PRES.ver = d.ver || ""; $("presUpd").hidden = true;
     S.user = d.user; S.items = d.items.sort((a,b)=>String(a.code).localeCompare(String(b.code))); S.whs = d.whs.sort((a,b)=>String(a.code).localeCompare(String(b.code)));
-    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || []; usersTabBadge(d.userAppsN || 0);
+    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || []; usersTabBadge(d.userAppsN || 0); S.prodIns = d.prodIns || []; mpBadge();
     try{ if (BC.d) BC.stale = true; }catch(e){}  // BOM 成本資料下次打開時重新載入（品號可能改過）
     try{ S.sd = await call("salesLoad"); }catch(e){ S.sd = S.sd || null; }
     applyRole(); renderAll();
@@ -2146,7 +2161,7 @@ function paintGroups(){
   document.querySelectorAll("#grpBar [data-grp]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.grp === g)));
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.classList.toggle("g-off", b.dataset.g !== g));
   const n = id => { const e = $(id); return e && !e.hidden && !e.closest("[data-tab]")?.hidden ? Number(e.textContent)||0 : 0; };
-  const biz = n("qtCount"), mat = n("mqCount") + n("shipCount") + n("lowCount") + n("rcvCount"), prod = n("woCount") + n("wrCount");
+  const biz = n("qtCount"), mat = n("mqCount") + n("shipCount") + n("lowCount") + n("rcvCount"), prod = n("woCount") + n("wrCount") + n("mpCount");
   $("gcProd").hidden = !prod; $("gcProd").textContent = prod; $("gcBiz").hidden = !biz; $("gcBiz").textContent = biz; $("gcMat").hidden = !mat; $("gcMat").textContent = mat;
 }
 document.querySelectorAll("#grpBar [data-grp]").forEach(b => b.addEventListener("click", () => showGroup(b.dataset.grp)));
@@ -2155,7 +2170,7 @@ function showTab(t){
   S.tab = t; GRP_LAST[tabBtn(t)?.dataset.g || "mat"] = t;
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===t));
   paintGroups();
-  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mo","po","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
+  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
   if (t==="cust") renderCust();
   if (t==="inv") invPrep();
   if (t==="repack") renderRepack();
@@ -2165,7 +2180,7 @@ function showTab(t){
   if (t==="sl"){ renderSl(); renderSc(); }
   if (typeof PRES !== "undefined"){ renderPres(); ping(); }
   if (t==="report") loadReport();
-  if (t==="mo") loadMO(); if (t==="po") loadPO();
+  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP();
   if (t==="count") renderCount();
   if (t==="users") loadUsers();
   store.lset("inv.tab", t);
@@ -2447,7 +2462,7 @@ function onPurpose(){
   $("mvRefText").textContent = REF_LABEL[p] || "單號";
   $("mvPartyWrap").hidden = !PARTY_LABEL[p]; $("mvPartyText").textContent = PARTY_LABEL[p] || "";
   $("mvOrderWrap").hidden = !(p==="銷貨出庫" || p==="客戶退回"); if ($("mvOrderWrap").hidden){ $("mvOrder").value = ""; }
-  $("mvWoWrap").hidden = !["生產入庫","生產領料","生產退料"].includes(p); if ($("mvWoWrap").hidden) $("mvWo").value = "";
+  $("mvWoWrap").hidden = !["生產入庫","生產領料","生產退料"].includes(p); if ($("mvWoWrap").hidden) $("mvWo").value = ""; else moWoOpts();
   $("mgWrap").hidden = !(S.mvType === "in" && p === "生產入庫"); if ($("mgWrap").hidden && typeof MG !== "undefined" && MG.length){ MG.length = 0; renderMg(); }
   if (typeof renderOrderHint === "function") renderOrderHint();
   updateMoveHint();
@@ -4020,6 +4035,7 @@ function renderWOs(){
 function renderWOBadge(){
   const n = (SD().wos || []).filter(w => ["未開工","生產中"].includes(w.status) && w.dueDate && w.dueDate < today()).length;
   $("woCount").hidden = !n; $("woCount").textContent = n;
+  moWoOpts(true);
   $("woOptions").innerHTML = (SD().wos || []).filter(w => ["未開工","生產中","已完工"].includes(w.status)).map(w => `<option value="${esc(w.no)} ${esc(w.itemCode)} ${esc(w.name)}"></option>`).join("");
   if (S.tab === "wo") renderWOs();
 }
@@ -4598,6 +4614,89 @@ $("moRows").addEventListener("click", e => {
   const a = e.target.closest("[data-mowo]"); if (a){ e.preventDefault(); openWO(a.dataset.mowo); }
 });
 $("moSync").addEventListener("click", () => dxSyncNow("moMsg", () => loadMO(true)));
+/* 製令進度：以鼎新製令為主，看各課工單的報工進度、半成品／成品入庫，生產入庫有新的會在分頁上顯示數字 */
+const mpSeenKey = () => "mp.seen." + (S.user?.id || "");
+function mpSeen(){ try{ return Number(localStorage.getItem(mpSeenKey())) || 0; }catch(e){ return 0; } }
+function mpBadge(){ const seen = mpSeen(); const n = (S.prodIns || []).filter(t => t > seen).length; const e = $("mpCount"); if (!e) return; e.hidden = !n; e.textContent = n; if (typeof paintGroups === "function") paintGroups(); }
+let MP_SEEN = null;   // 這次打開網頁前看過的時間：同一次使用中切換分頁，「新」的標示會留著
+async function moWoOpts(onlyWo){
+  if (!onlyWo && !MO.d && (PM().prod || PM().plan || PM().wh || PM().qc)) { try{ MO.d = await call("moList", {}); }catch(e){} }
+  const mos = (MO.d?.mos || []).map(m => `<option value="${esc(m.no)} ${esc(m.itemCode)} ${esc(m.name)}">鼎新製令</option>`);
+  const ws = (SD().wos || []).filter(w => ["未開工","生產中","已完工"].includes(w.status)).map(w => `<option value="${esc(w.no)} ${esc(w.itemCode)} ${esc(w.name)}">系統工單${w.moNo ? "（製令 " + esc(w.moNo) + "）" : ""}</option>`);
+  $("moWoOptions").innerHTML = mos.join("") + ws.join("");
+}
+async function loadMP(force){
+  if (MP_SEEN === null) MP_SEEN = mpSeen();
+  if (!MO.d || force || !MO.d.inb){ $("mpList").innerHTML = `<div class="muted">載入中…</div>`;
+    try{ MO.d = await busy(() => call("moList", {})); }catch(e){ return msg("mpMsg", e.message, "err"); } }
+  const wcs = [...new Set(MO.d.ops.filter(o => o.kind === "廠內").map(o => o.wc))].sort();
+  const keep = $("mpWc").value; $("mpWc").innerHTML = `<option value="">全部課別</option>` + wcs.map(w => `<option value="${esc(w)}">${esc(DX_WC[w] || w)}</option>`).join(""); $("mpWc").value = keep;
+  if (!keep && PM().plan !== true && S.user?.role !== "admin"){ const mine = Object.keys(DX_SITE).find(k => DX_WC[k] && String(S.user?.dept||"").includes(DX_WC[k])); if (mine && wcs.includes(mine)) $("mpWc").value = mine; }
+  renderMP();
+  try{ localStorage.setItem(mpSeenKey(), String(Date.now())); }catch(e){} mpBadge();
+}
+function mpBar(done, pend, qty){
+  const q = Number(qty) || 0; const a = q ? Math.min(100, done / q * 100) : 0, b = q ? Math.min(100 - a, pend / q * 100) : 0;
+  return `<span style="display:inline-flex;width:120px;height:8px;background:var(--line);border-radius:4px;overflow:hidden;vertical-align:middle"><span style="width:${a}%;background:var(--ok)"></span><span style="width:${b}%;background:var(--warn,#e0a100)"></span></span>`;
+}
+function renderMP(){
+  if (!MO.d) return; const D = MO.d; const T = today(); const wk = new Date(Date.now() + 7*864e5 + 8*36e5).toISOString().slice(0,10);
+  const q = $("mpQ").value.trim().toLowerCase(), wc = $("mpWc").value, view = $("mpView").value, sort = $("mpSort").value;
+  const opsOf = {}; D.ops.forEach(o => (opsOf[o.moNo] = opsOf[o.moNo] || []).push(o));
+  Object.values(opsOf).forEach(a => a.sort((x, y) => String(x.seq).localeCompare(String(y.seq))));
+  const inbOf = {}; (D.inb || []).forEach(t => (inbOf[t.moNo] = inbOf[t.moNo] || []).push(t));
+  Object.values(inbOf).forEach(a => a.sort((x, y) => y.ts - x.ts));
+  let L = D.mos.map(m => ({ m, ops: opsOf[m.no] || [], W: moWosOf(m.no).filter(w => w.status !== "作廢"), I: inbOf[m.no] || [] }));
+  L.forEach(x => { x.last = x.I[0]?.ts || 0; x.fresh = x.I.filter(t => t.ts > MP_SEEN).length; });
+  if (wc) L = L.filter(x => x.ops.some(o => o.wc === wc) || x.W.some(w => w.wc === wc));
+  if (view === "act") L = L.filter(x => x.W.length || x.I.length);
+  if (view === "new") L = L.filter(x => x.fresh);
+  if (view === "late") L = L.filter(x => x.m.dueDate && x.m.dueDate < T);
+  if (view === "week") L = L.filter(x => x.m.dueDate && x.m.dueDate <= wk);
+  if (q) L = L.filter(x => [x.m.no, x.m.itemCode, x.m.name, x.m.spec, x.m.orderNo, ...x.W.map(w => w.no + w.itemCode + w.name)].join(" ").toLowerCase().includes(q));
+  L.sort(sort === "due" ? (a, b) => String(a.m.dueDate || "9").localeCompare(String(b.m.dueDate || "9")) || a.m.no.localeCompare(b.m.no) : (a, b) => b.last - a.last || String(a.m.dueDate || "9").localeCompare(String(b.m.dueDate || "9")));
+  const fresh = D.mos.reduce((s, m) => s + (inbOf[m.no] || []).filter(t => t.ts > MP_SEEN).length, 0);
+  $("mpInfo").textContent = `鼎新未結案製令 ${D.mos.length} 張，上次同步：${D.syncedAt || "還沒同步過"}。生產入庫填了鼎新製令號（或製令底下的工單號）就會出現在這裡；綠色＝已收貨入庫，黃色＝待收貨。` + (fresh ? `　上次看過之後有 ${fresh} 筆新入庫（標「新」）。` : "");
+  const SHOW = 80;
+  $("mpList").innerHTML = L.length ? L.slice(0, SHOW).map(mpCard).join("") : `<div class="empty">${D.mos.length ? "沒有符合條件的製令。" : "還沒有同步鼎新製令。"}</div>`;
+  $("mpMore").textContent = L.length > SHOW ? `共 ${L.length} 張，只列前 ${SHOW} 張；請用搜尋或篩選縮小範圍。` : (L.length ? `共 ${L.length} 張` : "");
+}
+function mpCard(x){
+  const { m, ops, W, I } = x; const T = today(); const late = m.dueDate && m.dueDate < T;
+  const fin = I.filter(t => t.itemCode === m.itemCode || itemByAny(m.itemCode)?.code === t.itemCode);
+  const fDone = round(fin.filter(t => t.pending !== "待收").reduce((s, t) => s + t.qty, 0)), fPend = round(fin.filter(t => t.pending === "待收").reduce((s, t) => s + t.qty, 0));
+  const segs = moSegs(ops); const used = new Set();
+  const woBox = w => { used.add(w.no); const semi = w.itemCode && w.itemCode !== m.itemCode && itemByAny(m.itemCode)?.code !== w.itemCode;
+    const wi = I.filter(t => t.woNo === w.no || (!t.woNo && t.itemCode === w.itemCode && semi));
+    const d = round(wi.filter(t => t.pending !== "待收").reduce((s, t) => s + t.qty, 0)), pd = round(wi.filter(t => t.pending === "待收").reduce((s, t) => s + t.qty, 0));
+    const wops = woOpsOf(w.no);
+    return `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:220px;flex:1">
+      <div><a href="#" data-mpwo="${esc(w.no)}" class="mono">${esc(w.no)}</a> <span class="chip ${WO_ST_CHIP[w.status]||"wh"}">${esc(w.status)}</span></div>
+      <div class="sub">${semi ? '<span class="chip adj">半成品</span> ' : ""}<span class="mono">${esc(w.itemCode)}</span> ${esc(w.name||"")}</div>
+      ${wops.length ? `<div style="font-size:12px;margin-top:4px">${wops.map(o => { const s = opSum(w.no, o.lid); return `<div>${esc(o.name)}${o.vendor ? "（委外）" : ""}：良品 <b>${fmt(s.good,2)}</b>${s.bad ? `，不良 ${fmt(s.bad,2)}` : ""}${s.pend ? `，<span style="color:var(--warn,#b07800)">待審 ${fmt(s.pend,2)}</span>` : ""} / ${fmt(w.qty,2)}${s.done ? " ✓" : ""}</div>`; }).join("")}</div>` : `<div class="sub">沒有設定製程</div>`}
+      <div style="font-size:12px;margin-top:4px">入庫 ${mpBar(d, pd, w.qty)} <b>${fmt(d,2)}</b>${pd ? `（待收貨 ${fmt(pd,2)}）` : ""} / ${fmt(w.qty,2)} ${esc(w.unit||"")}</div></div>`; };
+  const segHtml = segs.map(sg => { const ws = W.filter(w => w.wc === sg.wc && !used.has(w.no));
+    return `<div style="flex:1;min-width:230px"><div style="font-size:13px;font-weight:600;margin-bottom:4px">${esc(sg.wcName)}${sg.after.length ? `<span class="sub" style="display:inline"> → 委外 ${esc(sg.after.map(o => o.wcName).join("、"))}</span>` : ""}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:stretch">${ws.length ? ws.map(woBox).join("") : `<div class="muted" style="font-size:13px;padding:8px 0">還沒開工單${sg.ops.map(o => o.desc).filter(Boolean).length ? "（" + esc(sg.ops.map(o => o.desc).filter(Boolean).join("、")) + "）" : ""}</div>`}</div></div>`; }).join(`<div style="align-self:center;color:var(--muted)">→</div>`);
+  const rest = W.filter(w => !used.has(w.no));
+  const recent = I.slice(0, 6);
+  return `<div class="card" style="padding:12px 14px">
+    <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div><b class="mono">${esc(m.no)}</b> <span class="chip ${m.status==="生產中"?"in":m.status==="已發料"?"wh":"low"}">${esc(m.status)}</span>${x.fresh ? ` <span class="chip out">新入庫 ${x.fresh}</span>` : ""}
+        <div><span class="mono">${esc(m.itemCode)}</span> ${esc(m.name)}${m.spec ? `<span class="sub" style="display:inline"> ${esc(m.spec)}</span>` : ""}</div>
+        <div class="sub">${m.orderNo ? "訂單 " + esc(m.orderNo) + "　" : ""}預計完工 <span ${late ? 'style="color:var(--bad)"' : ""}>${esc(m.dueDate || "—")}${late ? " 已逾期" : ""}</span></div></div>
+      <div style="text-align:right;font-size:13px">成品入庫 ${mpBar(fDone, fPend, m.qty)} <b>${fmt(fDone,2)}</b>${fPend ? `（待收貨 ${fmt(fPend,2)}）` : ""} / ${fmt(m.qty,2)} ${esc(m.unit||"")}
+        <div class="sub">鼎新已生產 ${fmt(m.made||0,2)}　還差 ${fmt(Math.max(0, round(Number(m.qty) - fDone - fPend)),2)}</div></div></div>
+    ${segs.length || rest.length ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">${segHtml}${rest.length ? (segs.length ? `<div style="align-self:center;color:var(--muted)">｜</div>` : "") + `<div style="flex:1;min-width:230px"><div style="font-size:13px;font-weight:600;margin-bottom:4px">${segs.length ? "其他工單" : "工單"}</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:stretch">${rest.map(woBox).join("")}</div></div>` : ""}</div>` : `<div class="muted" style="font-size:13px;margin-top:8px">鼎新沒有排製程，也還沒有工單。</div>`}
+    ${recent.length ? `<details style="margin-top:8px" ${x.fresh ? "open" : ""}><summary style="font-size:13px;cursor:pointer">生產入庫紀錄（${I.length} 筆）</summary>
+      <div class="tbl-wrap" style="margin-top:6px"><table style="font-size:13px"><thead><tr><th>日期</th><th>品號</th><th class="r">數量</th><th>入庫庫別</th><th>工單</th><th>狀態</th><th>登記</th></tr></thead><tbody>
+      ${I.slice(0, 20).map(t => `<tr${t.ts > MP_SEEN ? ' style="background:var(--hl,#fff8e1)"' : ""}><td class="mono">${esc(t.date)}${t.ts > MP_SEEN ? ' <span class="chip out">新</span>' : ""}</td><td><span class="mono">${esc(t.itemCode)}</span>${t.itemCode !== m.itemCode ? ' <span class="chip adj">半成品</span>' : ""}<span class="sub">${esc(t.name)}</span></td>
+        <td class="r num">${fmt(t.qty,2)}</td><td>${esc(whLabel(t.whCode))}</td><td class="mono">${esc(t.woNo || "—")}</td><td>${t.pending === "待收" ? '<span class="chip adj">待收貨</span>' : t.pending === "拒收" ? '<span class="chip low">拒收</span>' : '<span class="chip in">已入庫</span>'}</td><td>${esc(t.filler)}<span class="sub">${esc(t.dept)}</span></td></tr>`).join("")}</tbody></table></div></details>` : ""}
+  </div>`;
+}
+["mpQ","mpWc","mpView","mpSort"].forEach(id => $(id).addEventListener(id === "mpQ" ? "input" : "change", renderMP));
+$("mpReload").addEventListener("click", async () => { await refresh(); loadMP(true); });
+$("mpList").addEventListener("click", e => { const a = e.target.closest("[data-mpwo]"); if (a){ e.preventDefault(); openWO(a.dataset.mpwo); } });
 async function loadPO(force){
   $("poSync").hidden = S.user?.role !== "admin";
   if (!PO.d || force){ $("poRows").innerHTML = `<tr><td colspan="7" class="muted">載入中…</td></tr>`;

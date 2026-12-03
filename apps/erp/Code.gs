@@ -56,7 +56,7 @@ const F = {
           ['palletWt','棧板重量','n'],['report','測試報告','s'],['fillerId','填寫人ID','s'],['filler','填寫人','s'],['dept','填寫單位','s'],
           ['note','備註','s'],['cost','單位成本','n'],['ts','建立時間','n'],['synced','已同步鼎新','s'],['byId','登記帳號','s'],['edited','修改紀錄','s'],['packLines','包裝明細(箱數×每箱數量)','s'],['orderNo','訂單單號','s'],['woNo','工單單號','s'],['lotNo','入庫批號','s'],['pltNo','同板批號','s'],['loc','庫位','s'],['merged','併入原有庫存','n'],
           // ↓ 新欄位一律加在最後面（插在中間會讓資料庫欄位錯位）
-          ['pending','收貨狀態(待收/已收/拒收)','s'],['backWh','未收退回庫別','s'],['recvBy','收貨人','s'],['recvAt','收貨時間','s']],
+          ['pending','收貨狀態(待收/已收/拒收)','s'],['backWh','未收退回庫別','s'],['recvBy','收貨人','s'],['recvAt','收貨時間','s'],['moNo','鼎新製令單號','s']],
   counts:[['date','盤點日','d'],['whCode','庫別','s'],['cat','類別','s'],['total','盤點品號數','n'],['diffCount','差異品號數','n'],
           ['diffAmt','差異金額','n'],['filler','盤點人','s'],['lines','明細JSON','s'],['ts','建立時間','n']],
   packings:[['sc','銷貨單號','s'],['json','內容JSON','s'],['updatedAt','更新時間','s'],['byName','更新人','s']],
@@ -614,8 +614,10 @@ function load_(u) {
   const me = clean_(u); me.perm = pm;
   const repacks = readAll_('repacks', { tail: 200 }).map(r => { delete r._row; return r; }).sort((a, b) => b.ts - a.ts);
   const rcpts = readAll_('txns').filter(t => t.pending === '待收').map(t => { const o = txnOut_(Object.assign({}, t)); if (!pm.cost) delete o.cost; return o; });
+  const pmL = perms_(u);
+  const prodIns = (pmL.plan || pmL.prod) ? readAll_('txns').filter(t => t.purpose === '生產入庫' && t.typeLabel === '入庫' && (t.moNo || t.woNo) && Number(t.ts) > Date.now() - 14 * 864e5).map(t => Number(t.ts)) : [];
   const userAppsN = u.role === 'admin' ? readAll_('userApps').filter(a => a.status === '待審核').length : 0;
-  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, userAppsN, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
+  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, userAppsN, prodIns, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
 }
 /** 線上狀態：每個人約 30 秒回報一次所在分頁；75 秒內有回報的算在線上 */
 function ping_(u, p) {
@@ -778,7 +780,12 @@ function dxReplaceSales_(list, by) {
 }
 function moList_(u, p) {
   const pm = perms_(u); if (!(pm.prod || pm.plan || pm.wh || pm.qc)) throw new Error('只有生產、生管、倉庫人員可以看製令。');
-  return { mos: readAll_('mos').map(noRow_), ops: readAll_('moOps').map(noRow_), syncedAt: setting_('dxMoSyncAt'), err: setting_('dxSyncErr') };
+  const woMo = {}; readAll_('wos').forEach(w => { if (w.moNo) woMo[w.no] = w.moNo; });
+  const items = {}; readAll_('items').forEach(i => items[i.code] = i.name);
+  const inb = readAll_('txns').filter(t => t.typeLabel === '入庫' && t.purpose === '生產入庫' && (t.moNo || woMo[t.woNo]))
+    .map(t => ({ id: t.id, date: t.date, ts: Number(t.ts) || 0, moNo: t.moNo || woMo[t.woNo], woNo: t.woNo || '', itemCode: t.itemCode, name: items[t.itemCode] || '',
+      qty: round_(Number(t.qty || 0) - Number(t.merged || 0)), whCode: t.whCode, pending: t.pending || '', filler: t.filler || '', dept: t.dept || '', lotNo: t.lotNo || '' }));
+  return { mos: readAll_('mos').map(noRow_), ops: readAll_('moOps').map(noRow_), inb, syncedAt: setting_('dxMoSyncAt'), err: setting_('dxSyncErr') };
 }
 function poList_(u, p) {
   const pm = perms_(u); if (!(pm.wh || pm.mat || pm.plan || pm.prod)) throw new Error('只有倉庫、採購、生管人員可以看待進料。');
@@ -803,7 +810,7 @@ function rcptConfirm_(u, p) {
     if (q < orig) {   // 少收：差額入回生產單位自己的庫別，另記一筆
       const d = round_(orig - q); const r2 = adjust_(ctx, item, back, d, { date, dest: true });
       t.note = (t.note ? t.note + '；' : '') + '實收 ' + q + '（送 ' + orig + '）：' + reason; t.qty = q;
-      rec.push(txnRec_(u, item, { type: 'in', qty: d, date, whCode: back, purpose: '生產入庫', ref: t.ref || '', woNo: t.woNo || '', orderNo: t.orderNo || '',
+      rec.push(txnRec_(u, item, { type: 'in', qty: d, date, whCode: back, purpose: '生產入庫', ref: t.ref || '', woNo: t.woNo || '', moNo: t.moNo || '', orderNo: t.orderNo || '',
         note: '收貨差異退回（原批號 ' + (t.lotNo || '') + '）：' + reason, balance: r2.after, filler: t.filler, dept: t.dept, fillerId: t.fillerId || '' }));
     }
   }
@@ -861,6 +868,29 @@ function samePallet_(rec) {
     r.note = (r.note ? r.note + '；' : '') + (i === 0 ? '混裝板：' + codes : '混裝板，與 ' + head.lotNo + ' 同板');
   });
 }
+/** 生產入庫／領料／退料填的「製令或工單單號」：以鼎新製令為準
+ *  填製令號 → 記下製令；生產入庫時，再找這張製令底下「品號一樣」的工單（各課分段做的半成品也是）算進那張工單的完工量
+ *  填系統工單號 → 記下工單，製令取工單上的鼎新製令號；生產入庫的品號要跟工單品號一樣 */
+function prodRef_(v, itemCode, purpose, moHint) {
+  v = String(v || '').trim(); if (!v) return { woNo: '', moNo: '' };
+  const wos = readAll_('wos'); const w = wos.find(x => x.no === v);
+  if (w) {
+    if (purpose === '生產入庫' && w.itemCode && w.itemCode !== itemCode) {
+      const alt = w.moNo ? wos.filter(x => x.moNo === w.moNo && x.itemCode === itemCode && x.status !== '作廢') : [];
+      if (alt.length === 1) return { woNo: alt[0].no, moNo: w.moNo };
+      if (w.moNo) return { woNo: '', moNo: w.moNo };   // 同一張製令的其他半成品，只記到製令
+      throw new Error('入庫品號 ' + itemCode + ' 跟工單 ' + w.no + ' 的品號 ' + w.itemCode + ' 不一樣，請確認工單單號。');
+    }
+    return { woNo: w.no, moNo: w.moNo || String(moHint || '').trim() };
+  }
+  const m = readAll_('mos').find(x => x.no === v);
+  if (m || /^\d{4}-/.test(v)) {   // 製令號（已結案的製令不在同步清單裡，也照記）
+    if (purpose !== '生產入庫') return { woNo: '', moNo: v };
+    const ws = wos.filter(x => x.moNo === v && x.itemCode === itemCode && x.status !== '作廢');
+    return { woNo: ws.length === 1 ? ws[0].no : (ws.find(x => x.status !== '已完工' && x.status !== '已結案') || {}).no || '', moNo: v };
+  }
+  throw new Error('找不到製令或工單 ' + v + '：請填鼎新製令單號（例如 5101-20261201001）或系統工單號。');
+}
 function moveOne_(u, p, ctx, rec, items, whs) {
   const item = itemByAny_(items, p.itemId); if (!item) throw new Error('找不到品號 ' + p.itemId + '。');
   if (!whs.some(w => w.code === p.whId)) throw new Error('找不到庫別 ' + p.whId + '。');
@@ -871,7 +901,7 @@ function moveOne_(u, p, ctx, rec, items, whs) {
   const f = { type, qty, date, whCode: p.whId, purpose: p.purpose || '', ref: p.ref || '', party: p.party || '', note: p.note || '' };
   ['boxes', 'spb', 'mb', 'm', 'pack', 'palletWt', 'report'].forEach(k => { if (p[k] !== undefined && p[k] !== null && p[k] !== '') f[k] = p[k]; });
   if (p.orderNo) f.orderNo = String(p.orderNo).trim();
-  if (p.woNo) f.woNo = String(p.woNo).trim();
+  if (p.woNo || p.moNo) { const pr = prodRef_(p.woNo || p.moNo, item.code, p.purpose, p.moNo); f.woNo = pr.woNo; f.moNo = pr.moNo; }
   if (p.loc) f.loc = locNorm_(p.loc);
   if (type === 'out' && p.lotNo) {   // 出庫指定批號：在庫批號就會扣這一批（沒指定的出庫照舊依先進先出推算）
     const ln = String(p.lotNo).trim().toUpperCase();
@@ -1005,6 +1035,9 @@ function updateTxn_(u, p) {
     log.push(label + ' ' + (ov ?? '空白') + '→' + (nv ?? '空白'));
     t[k] = nv;
   });
+  if (ch.woNo !== undefined && log.some(x => x.indexOf('工單單號') === 0)) {
+    if (t.woNo) { const pr = prodRef_(t.woNo, t.itemCode, t.purpose); t.woNo = pr.woNo; t.moNo = pr.moNo; } else t.moNo = '';
+  }
   if (ch.packLines !== undefined && log.some(x => x.indexOf('包裝明細') === 0)) {
     t.boxes = packNorm_(t.packLines).boxes || null; t.spb = null; t.mb = null; t.m = null;
   }
@@ -1520,10 +1553,13 @@ function salesLoad_(u) {
   const imp = importedShipped_(); Object.keys(imp).forEach(k => shipped[k] = round_((shipped[k] || 0) + imp[k]));
   // 工單：完工入庫量、各用料已領量（領料扣、退料加回）
   const wos = readAll_('wos').map(w => strip_(w, pm)), woMats = readAll_('woMats').map(m => strip_(m, pm));
-  const woDone = {}, woIssued = {}, woUsed = {};
+  const woDone = {}, woIssued = {}, woUsed = {}, woPend = {}; const woItem = {}; wos.forEach(w => woItem[w.no] = w.itemCode);
   readAll_('txns').forEach(t => {
     if (!t.woNo) return;
-    if (t.typeLabel === '入庫' && t.purpose === '生產入庫') woDone[t.woNo] = round_((woDone[t.woNo] || 0) + Number(t.qty || 0) - Number(t.merged || 0));
+    if (t.typeLabel === '入庫' && t.purpose === '生產入庫' && (!woItem[t.woNo] || woItem[t.woNo] === t.itemCode)) {   // 待收貨的另外算，收貨庫別確認後才算完工
+      const q = Number(t.qty || 0) - Number(t.merged || 0);
+      if (t.pending === '待收') woPend[t.woNo] = round_((woPend[t.woNo] || 0) + q); else woDone[t.woNo] = round_((woDone[t.woNo] || 0) + q);
+    }
     const k = t.woNo + '__' + t.itemCode;
     if (t.purpose === '生產領料') woIssued[k] = round_((woIssued[k] || 0) + Number(t.qty || 0));   // 直接出庫或轉到產線都算已領
     if (t.purpose === '生產退料') woIssued[k] = round_((woIssued[k] || 0) - Number(t.qty || 0));
@@ -1573,7 +1609,7 @@ function salesLoad_(u) {
   const payments = pm.price ? readAll_('payments').map(x => { delete x._row; return x; }) : [];
   let badReasons = []; try { badReasons = JSON.parse(setting_('badReasons') || '[]'); } catch (e) {}
   if (!badReasons.length) badReasons = BAD_REASONS_DEFAULT_;
-  return { perm: pm, defects, badReasons, quotes, qLines, orders, oLines, shipped, wos, woMats, woDone, woIssued, woUsed, woOut, woOps, woReports, opSum, sales, sLines, customers, salesPeople, mails, ops, codeRules, bills, payments };
+  return { perm: pm, defects, badReasons, quotes, qLines, orders, oLines, shipped, wos, woMats, woDone, woPend, woIssued, woUsed, woOut, woOps, woReports, opSum, sales, sLines, customers, salesPeople, mails, ops, codeRules, bills, payments };
 }
 function cleanLines_(lines, keepFrom, pm, isQuote) {
   const items = readAll_('items');
