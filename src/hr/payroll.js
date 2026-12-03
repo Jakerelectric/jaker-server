@@ -145,6 +145,28 @@ module.exports = function payrollApi(h) {
       return api.empPayGet(c, { emp_id: id });
     },
 
+    /** 批次匯入薪資設定：rows=[{emp_id, amounts:{代碼:金額}}]，同一個生效日；沒變的項目不寫 */
+    async empPayImport(c, a) {
+      need(c);
+      const eff = dateOrNull(a.effective_on); if (!eff) fail('請填生效日。');
+      const its = await items(), codes = new Set(its.map(i => i.code));
+      let people = 0, changed = 0; const unknown = [];
+      for (const r of (Array.isArray(a.rows) ? a.rows : []).slice(0, 2000)) {
+        const id = S(r.emp_id).toUpperCase(), e = c.org.emp(id) || Array.from(c.org.emps.values()).find(x => String(x.emp_id).toUpperCase() === id);
+        if (!e) { unknown.push(S(r.emp_id) + (r.name ? ' ' + S(r.name) : '')); continue; }
+        const cur = await amountsOn(e.emp_id, eff); let n = 0;
+        for (const [k, v0] of Object.entries(r.amounts || {})) {
+          if (!codes.has(k)) continue;
+          const v = num(v0); if (v == null || v < 0) continue;
+          if ((cur[k] || 0) === v) continue;
+          await sql('INSERT INTO hr_emp_pay (emp_id,item_code,amount,effective_on,created_at,updated_by) VALUES (?,?,?,?,?,?)', [e.emp_id, k, v, eff, nowStr(), c.me.id]); n++;
+        }
+        if (n) { people++; changed += n; }
+      }
+      audit(c.me.id, '匯入薪資設定', '生效日 ' + eff + '，' + people + ' 人 ' + changed + ' 項');
+      return { people, changed, unknown };
+    },
+
     /* ===== 每月薪資 ===== */
     async payrollList(c) {
       need(c);
