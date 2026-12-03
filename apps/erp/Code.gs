@@ -7,7 +7,9 @@
 // ---------- 分頁與欄位定義（key, 標題, 型別 s=文字 n=數字 d=日期文字） ----------
 const F = {
   users: [['id','員工ID','s'],['name','姓名','s'],['dept','單位','s'],['role','角色','s'],['active','啟用','s'],
-          ['hash','密碼雜湊','s'],['salt','鹽','s'],['createdAt','建立時間','s'],['lastLogin','最後登入','s'],['perms','職能(業務/採購/倉庫/生管/生產)','s'],['title','職務(部門主管/代理主管/課長/組長)','s'],['defWh','預設庫別','s'],['whAllow','可異動庫別(空白=全部)','s']],
+          ['hash','密碼雜湊','s'],['salt','鹽','s'],['createdAt','建立時間','s'],['lastLogin','最後登入','s'],['perms','職能(業務/採購/倉庫/生管/生產)','s'],['title','職務(部門主管/代理主管/課長/組長)','s'],['defWh','預設庫別','s'],['whAllow','可異動庫別(空白=全部)','s'],['mustChange','下次登入要改密碼','s']],
+  userApps: [['aid','申請編號','s'],['id','員工ID','s'],['name','姓名','s'],['dept','單位','s'],['perms','需要的功能','s'],['note','說明','s'],
+          ['hash','密碼雜湊','s'],['salt','鹽','s'],['status','狀態','s'],['createdAt','申請時間','s'],['reviewer','審核人','s'],['reviewedAt','審核時間','s'],['reason','退回原因','s']],
   whs:   [['code','庫別代號','s'],['name','庫別名稱','s'],['type','類型','s'],['kind','性質(正式倉・室內、暫放區…)','s']],  // 類型：倉庫 / 生產（生產地點）/ 委外（委外廠商）
   items: [['code','品號','s'],['name','品名','s'],['nameEn','英文品名','s'],['spec','規格','s'],['unit','庫存單位','s'],
           ['cat','類別','s'],['mainWh','主要庫別','s'],['safety','安全存量','n'],['cost','單位成本','n'],
@@ -117,7 +119,7 @@ const F = {
   poLines:[['poNo','採購單號','s'],['seq','序號','s'],['itemCode','品號','s'],['name','品名','s'],['spec','規格','s'],['unit','單位','s'],['wh','入庫庫別','s'],
           ['qty','採購數量','n'],['recvQty','已進貨','n'],['leftQty','未進貨','n'],['dueDate','預交日','d'],['vendor','廠商','s'],['woNo','製令單號','s']]
 };
-const TAB = { mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
+const TAB = { userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
   quotes:'報價單', quoteLines:'報價單身', orders:'訂單', orderLines:'訂單單身', wos:'工單', woMats:'工單用料', sales:'銷貨單', salesLines:'銷貨單身', repacks:'包裝紀錄', pallets:'棧板', invoices:'Invoice', bills:'結帳單', payments:'收款', customers:'客戶', costLog:'單價紀錄', costItems:'成本資料庫', bom:'BOM', bomHeads:'BOM表頭', bomLog:'BOM修改紀錄', metalPrices:'金屬價格', ops:'製程', settings:'設定', mails:'寄信紀錄', woOps:'工單製程', woOut:'委外紀錄', woReports:'報工紀錄', woDefects:'前站不良' };
 const TYPE_LABEL = { in:'入庫', out:'出庫', xfer:'調撥', adj:'調整' };
 const LABEL_TYPE = { '入庫':'in', '出庫':'out', '調撥':'xfer', '調整':'adj' };
@@ -280,6 +282,7 @@ function api(token, action, p) {
     if (action === 'status') return ok_({ hasUsers: readAll_('users').length > 0 });
     if (action === 'setup') return ok_(setup_(p));
     if (action === 'login') return ok_(login_(p));
+    if (action === 'applyUser') return ok_(applyUser_(p));
     if (action === 'logout') {
       const c = CacheService.getScriptCache(); const id = token ? c.get('tk_' + token) : null;
       c.remove('tk_' + token); if (id) c.remove('pr_' + id);
@@ -416,6 +419,8 @@ const HANDLERS = {
   importItems: ['admin', importItems_, true],
   importStock: ['admin', importStock_, true],
   listUsers:   ['admin', listUsers_],
+  listUserApps:['admin', listUserApps_],
+  reviewUserApp:['admin', reviewUserApp_, true],
   saveUser:    ['admin', saveUser_, true],
   deleteUser:  ['admin', deleteUser_, true],
   updateTxn:   ['admin', updateTxn_, true],
@@ -467,10 +472,18 @@ function login_(p) {
   const fails = Number(cache.get(fk) || 0);
   if (fails >= 5) throw new Error('密碼錯誤次數過多，請 10 分鐘後再試，或請管理員重設密碼。');
   const u = userById_(id);
+  if (!u && readAll_('userApps').some(a => a.status === '待審核' && String(a.id).toLowerCase() === id.toLowerCase())) throw new Error('你的帳號申請還在等管理員審核，核准後就能登入。');
+  if (u && !u.hash && u.role !== 'staff' && u.active === '是') throw new Error('這個帳號還沒有設定密碼，請按下方「第一次使用」，用工號＋到職日設定自己的密碼。');
   if (!u || !u.hash || u.hash !== hash_(String(p.pw || ''), u.salt)) { cache.put(fk, String(fails + 1), 600); throw new Error('員工ID或密碼不正確。'); }
   if (u.active !== '是') throw new Error('這個帳號已停用，請洽管理員。');
   if (u.role === 'staff') throw new Error('這個員工ID只能刷卡登記，不能登入系統。');
   cache.remove(fk);
+  // 管理員設定的臨時密碼：第一次登入要先改成自己的密碼
+  if (u.mustChange === '是') {
+    if (!p.newPw) return { mustChange: true, name: u.name };
+    checkPw_(p.newPw); if (String(p.newPw) === String(p.pw)) throw new Error('新密碼不能跟管理員給的臨時密碼一樣。');
+    u.salt = Utilities.getUuid(); u.hash = hash_(p.newPw, u.salt); u.mustChange = '';
+  }
   u.lastLogin = nowStr_(); update_('users', u);
   return { token: newToken_(u), user: clean_(u) };
 }
@@ -484,13 +497,66 @@ function loginByAdmin_(id) {
   u.lastLogin = nowStr_(); update_('users', u);
   return { token: newToken_(u), user: clean_(u) };
 }
+/** 第一次使用：工號＋到職日已由伺服器對過人資資料，本人設定自己的密碼。只有伺服器自己會呼叫，不在 api() 的操作清單裡。
+ *  只限還沒有自己密碼的帳號（管理員新增時沒設密碼、給了臨時密碼、或按了「重設密碼」） */
+function pwSetup_(id, pw) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const u = userById_(id);
+    if (!u) throw new Error('進銷存還沒有你的帳號，請改按「申請帳號」。');
+    if (u.active !== '是') throw new Error('這個帳號已停用，請洽管理員。');
+    if (u.role === 'staff') throw new Error('這個員工ID只能刷卡登記，不能登入系統；需要登入請洽管理員。');
+    if (u.hash && u.mustChange !== '是') throw new Error('你已經設定過密碼了，請直接登入；忘記密碼請洽系統管理員重設。');
+    checkPw_(pw);
+    u.salt = Utilities.getUuid(); u.hash = hash_(pw, u.salt); u.mustChange = ''; u.lastLogin = nowStr_(); update_('users', u);
+    CacheService.getScriptCache().remove('fail_' + u.id.toLowerCase());
+    return { token: newToken_(u), user: clean_(u) };
+  } finally { lock.releaseLock(); }
+}
+/** 申請帳號（不用登入）：申請時就設好密碼，管理員核准後直接可以登入 */
+function applyUser_(p) {
+  const id = String(p.id || '').trim(), name = String(p.name || '').trim();
+  if (!id) throw new Error('請輸入員工ID（工號）。');
+  if (!/^[A-Za-z0-9_.-]{2,20}$/.test(id)) throw new Error('員工ID 只能用英文字母、數字（2～20 個字）。');
+  if (!name) throw new Error('請輸入姓名。');
+  if (!String(p.dept || '').trim()) throw new Error('請選擇單位。');
+  checkPw_(p.pw); if (String(p.pw).toLowerCase() === id.toLowerCase()) throw new Error('密碼不能跟員工ID一樣。');
+  const c = CacheService.getScriptCache(); const n = Number(c.get('apl_n') || 0);
+  if (n >= 30) throw new Error('申請太頻繁，請稍後再試。'); c.put('apl_n', String(n + 1), 3600);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (userById_(id)) throw new Error('員工ID ' + id + ' 已經有帳號了：有密碼請直接登入；還沒有密碼請按「第一次使用」。');
+    if (readAll_('userApps').some(a => a.status === '待審核' && String(a.id).toLowerCase() === id.toLowerCase())) throw new Error('這個員工ID已經送出申請，請等管理員審核。');
+    const salt = Utilities.getUuid(); const aid = 'UA' + Date.now();
+    const perms = ['業務', '採購', '倉庫', '生管', '生產主管', '生產', '品管'].filter(x => String(p.perms || '').split(',').indexOf(x) >= 0).join(',');
+    append_('userApps', [{ aid, id, name, dept: String(p.dept).trim().slice(0, 40), perms, note: String(p.note || '').trim().slice(0, 300), hash: hash_(p.pw, salt), salt, status: '待審核', createdAt: nowStr_(), reviewer: '', reviewedAt: '', reason: '' }]);
+    return { aid };
+  } finally { lock.releaseLock(); }
+}
+function listUserApps_() { return readAll_('userApps').filter(a => a.status === '待審核').map(clean_); }
+/** 審核帳號申請：核准＝依管理員確認的單位、職能、庫別建立帳號，密碼用申請時設定的；退回要寫原因 */
+function reviewUserApp_(u, p) {
+  const a = readAll_('userApps').find(x => x.aid === p.aid); if (!a) throw new Error('找不到這筆申請。');
+  if (a.status !== '待審核') throw new Error('這筆申請已經' + a.status + '了。');
+  if (p.ok) {
+    const d = Object.assign({}, p.user || {}, { id: a.id, isNew: true, pw: '' });
+    saveUser_(u, d);
+    const rec = userById_(a.id); rec.hash = a.hash; rec.salt = a.salt; rec.mustChange = ''; update_('users', rec);
+    Object.assign(a, { status: '已核准', hash: '', salt: '' });
+  } else {
+    const why = String(p.reason || '').trim(); if (!why) throw new Error('請填退回原因。');
+    Object.assign(a, { status: '已退回', reason: why.slice(0, 200), hash: '', salt: '' });
+  }
+  a.reviewer = u.name; a.reviewedAt = nowStr_(); update_('userApps', a);
+  return { users: listUsers_(), apps: listUserApps_() };
+}
 function changePw_(u, p) {
   if (u.hash !== hash_(String(p.old || ''), u.salt)) throw new Error('目前的密碼不正確。');
   checkPw_(p.pw);
-  u.salt = Utilities.getUuid(); u.hash = hash_(p.pw, u.salt); update_('users', u);
+  u.salt = Utilities.getUuid(); u.hash = hash_(p.pw, u.salt); u.mustChange = ''; update_('users', u);
   return true;
 }
-function listUsers_() { return readAll_('users').map(clean_); }
+function listUsers_() { return readAll_('users').map(x => Object.assign(clean_(x), { pwSet: x.hash ? '是' : '' })); }
 function saveUser_(u, p) {
   const id = String(p.id || '').trim(); if (!id) throw new Error('請輸入員工ID。');
   if (!['admin', 'user', 'viewer', 'staff'].includes(p.role)) throw new Error('角色不正確。');
@@ -507,8 +573,9 @@ function saveUser_(u, p) {
   const pin = String(p.perms || '').replace(/資材/g, '採購');  // 舊名稱「資材」改叫「採購」
   rec.perms = ['業務', '採購', '倉庫', '生管', '生產主管', '生產'].filter(x => (x === '生產' ? pin.replace(/生產主管/g, '') : pin).indexOf(x) >= 0).join(',');
   if (!rec.name) throw new Error('請輸入姓名。');
-  if (p.pw) { checkPw_(p.pw); rec.salt = Utilities.getUuid(); rec.hash = hash_(p.pw, rec.salt); }
-  else if (p.role !== 'staff' && !rec.hash) throw new Error('可以登入的帳號要設定密碼（至少 6 個字元）。');
+  // 管理員幫別人設的密碼是臨時密碼，本人第一次登入要改；沒設密碼的帳號，本人用「第一次使用」（工號＋到職日）設定
+  if (p.resetPw && !p.pw) { if (ex && ex.id === u.id) throw new Error('不能重設自己的密碼，請用「修改密碼」。'); rec.hash = ''; rec.salt = ''; rec.mustChange = ''; }
+  if (p.pw) { checkPw_(p.pw); rec.salt = Utilities.getUuid(); rec.hash = hash_(p.pw, rec.salt); rec.mustChange = rec.id === u.id ? '' : '是'; }
   if (ex) update_('users', rec); else append_('users', [rec]);
   // 改了單位：這個人以前的報工也改到新單位（報工上記的是報工人員的單位，設錯時要一起更正）
   if (ex && oldDept && rec.dept && oldDept !== rec.dept) syncReportDept_(rec.id, rec.dept);
@@ -547,7 +614,8 @@ function load_(u) {
   const me = clean_(u); me.perm = pm;
   const repacks = readAll_('repacks', { tail: 200 }).map(r => { delete r._row; return r; }).sort((a, b) => b.ts - a.ts);
   const rcpts = readAll_('txns').filter(t => t.pending === '待收').map(t => { const o = txnOut_(Object.assign({}, t)); if (!pm.cost) delete o.cost; return o; });
-  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
+  const userAppsN = u.role === 'admin' ? readAll_('userApps').filter(a => a.status === '待審核').length : 0;
+  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, userAppsN, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
 }
 /** 線上狀態：每個人約 30 秒回報一次所在分頁；75 秒內有回報的算在線上 */
 function ping_(u, p) {

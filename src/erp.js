@@ -104,6 +104,31 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     }
   }
 
+  // 第一次使用：工號＋到職日對人資系統的人員資料，對得上才讓本人設定進銷存密碼（防亂猜：同一工號 15 分鐘 5 次、同一位址 10 次）
+  const setupHits = new Map();
+  const tooMany = (k, max) => { const now = Date.now(), a = (setupHits.get(k) || []).filter(t => now - t < 15 * 60e3); setupHits.set(k, a); if (setupHits.size > 5000) setupHits.clear(); return a.length >= max; };
+  const hit = k => { const a = setupHits.get(k) || []; a.push(Date.now()); setupHits.set(k, a); };
+  async function pwSetup(p, ip) {
+    const id = String(p.id || '').trim().slice(0, 40), jd = String(p.joinDate || '').trim(), pw = String(p.pw || '').slice(0, 80);
+    if (!id) return { ok: false, error: '請輸入員工ID（工號）。' };
+    if (tooMany('ip:' + ip, 10) || tooMany('id:' + id.toUpperCase(), 5)) return { ok: false, error: '嘗試次數太多，請 15 分鐘後再試。' };
+    if (!store.pool) return { ok: false, error: '這台沒有人資資料可以核對到職日，請洽管理員設定臨時密碼。' };
+    let e = null;
+    try { const [rows] = await store.pool.query("SELECT emp_id, status, DATE_FORMAT(join_date, '%Y-%m-%d') AS jd FROM hr_employees WHERE UPPER(emp_id)=?", [id.toUpperCase()]); e = rows[0] || null; }
+    catch (err) { log('進銷存 第一次使用：讀不到人資資料', err); return { ok: false, error: '目前讀不到人資系統的資料，請洽管理員設定臨時密碼。' }; }
+    if (!e) return { ok: false, error: '人資資料裡找不到這個工號，沒辦法核對到職日：請按「申請帳號」，或請管理員設定臨時密碼。' };
+    if (e.status === '離職') return { ok: false, error: '這個工號在人資資料是離職狀態，請洽管理員。' };
+    if (!e.jd) return { ok: false, error: '人資資料裡還沒有你的到職日，請聯絡人資補上，或請管理員設定臨時密碼。' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(jd) || jd !== e.jd) {
+      hit('ip:' + ip); hit('id:' + id.toUpperCase()); log('進銷存 第一次使用：到職日不符 ' + id + '（' + ip + '）');
+      return { ok: false, error: '工號和到職日對不起來，請確認後再試（到職日以人資資料為準）。' };
+    }
+    return run('pwSetup', () => {
+      try { return { ok: true, data: rt.call('pwSetup_', id, pw) }; }
+      catch (err) { return { ok: false, error: String(err.message || err) }; }
+    });
+  }
+
   // 整批換號、合併品號這類大量改動，執行前先存一份備份（data/backups/erp/before-*.json）
   const RISKY = new Set(['renameItems', 'mergeItem', 'importStock']);
   const callApi = raw => run('api', () => {
@@ -137,6 +162,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
         }
         // 行政服務沒通過：再用這套系統自己的帳號密碼檢查
       }
+      if (body && body.action === 'pwSetup') return res.set('Cache-Control', 'no-store').json(await pwSetup(body.p || {}, req.ip));
       const out = await callApi(raw);
       res.set('Cache-Control', 'no-store').type('application/json').send(out);
     } catch (e) {

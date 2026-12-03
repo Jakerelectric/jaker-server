@@ -240,9 +240,43 @@ nav.tabs [data-tab].g-off{display:none}
       <div class="stack" style="gap:12px">
         <label class="f">員工ID<input id="lgId" autocomplete="username" required></label>
         <label class="f">密碼<input id="lgPw" type="password" autocomplete="current-password" required></label>
+        <div id="lgNewWrap" class="stack" style="gap:12px" hidden>
+          <p class="notice" style="margin:0">這是管理員給的臨時密碼，請設定你自己的新密碼（至少 6 個字元）。</p>
+          <label class="f">新密碼<input id="lgNew" type="password" autocomplete="new-password"></label>
+          <label class="f">再輸入一次新密碼<input id="lgNew2" type="password" autocomplete="new-password"></label>
+        </div>
         <button class="btn primary" type="submit" id="lgBtn">登入</button>
       </div>
-      <p class="notice">忘記密碼請洽系統管理員重設。</p>
+      <div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" id="lgFirst">第一次使用</button><button type="button" class="btn sm" id="lgApply">申請帳號</button></div>
+      <p class="notice">管理員已經幫你建好帳號、但你還沒有密碼：按「第一次使用」，用工號＋到職日設定。還沒有帳號：按「申請帳號」，管理員核准後就能登入。忘記密碼請洽系統管理員重設。</p>
+    </form>
+    <form id="firstForm" hidden autocomplete="off">
+      <h2 style="margin-bottom:6px">第一次使用</h2>
+      <p class="muted" style="margin-top:0">管理員已經幫你建好帳號時使用。用工號和到職日（以人資資料為準）確認是本人，再設定自己的密碼。</p>
+      <div class="stack" style="gap:12px">
+        <label class="f">員工ID（工號）<input id="fsId" required autocomplete="username"></label>
+        <label class="f">到職日<input id="fsJd" type="date" required></label>
+        <label class="f">設定密碼（至少 6 個字元）<input id="fsPw" type="password" required autocomplete="new-password"></label>
+        <label class="f">再輸入一次密碼<input id="fsPw2" type="password" required autocomplete="new-password"></label>
+        <button class="btn primary" type="submit" id="fsBtn">設定並登入</button>
+        <button class="btn" type="button" data-authback>回登入</button>
+      </div>
+    </form>
+    <form id="applyForm" hidden autocomplete="off">
+      <h2 style="margin-bottom:6px">申請帳號</h2>
+      <p class="muted" style="margin-top:0">送出後由系統管理員審核，核准後用這裡設定的員工ID和密碼登入。</p>
+      <div class="stack" style="gap:12px">
+        <label class="f">員工ID（工號）<input id="apId" required autocomplete="username"></label>
+        <label class="f">姓名<input id="apName" required></label>
+        <label class="f">部門<select id="apDept" required></select></label>
+        <label class="f" id="apUnitWrap" hidden>課／組<select id="apUnit"></select></label>
+        <div class="f"><span>需要用到的功能（不確定可以不勾，管理員會再確認）</span><span class="row" style="gap:12px;flex-wrap:wrap;margin-top:4px" id="apPerms"></span></div>
+        <label class="f">說明（選填）<input id="apNote" placeholder="例：負責成品倉出貨"></label>
+        <label class="f">設定密碼（至少 6 個字元）<input id="apPw" type="password" required autocomplete="new-password"></label>
+        <label class="f">再輸入一次密碼<input id="apPw2" type="password" required autocomplete="new-password"></label>
+        <button class="btn primary" type="submit" id="apBtn">送出申請</button>
+        <button class="btn" type="button" data-authback>回登入</button>
+      </div>
     </form>
     <form id="setupForm" hidden>
       <h2 style="margin-bottom:6px">建立管理員帳號</h2>
@@ -274,7 +308,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button type="button" data-grp="mat">資材<span class="count" id="gcMat" hidden>0</span></button>
   <button type="button" data-grp="prod">生產<span class="count" id="gcProd" hidden>0</span></button>
   <button type="button" data-grp="biz">業務<span class="count" id="gcBiz" hidden>0</span></button>
-  <button type="button" data-grp="set">設定</button>
+  <button type="button" data-grp="set">設定<span class="count" id="gcSet" hidden>0</span></button>
 </div></div>
 <div class="wrap" role="tablist">
   <button role="tab" data-tab="dash" data-g="mat" data-vis="all" aria-selected="true">總覽</button>
@@ -1443,7 +1477,9 @@ nav.tabs [data-tab].g-off{display:none}
   <!-- 帳號管理（管理員） -->
   <section id="tab-users" hidden>
     <div class="sec-head"><h2>帳號管理</h2><div class="tools"><button class="btn primary" id="btnNewUser">新增帳號</button></div></div>
-    <p class="muted" style="margin-top:-8px">管理員：所有功能與帳號管理。一般：登記出入庫、盤點、Packing List。檢視：只能查詢。刷卡人員：不能登入，只用來刷員工證帶出填寫人和單位（不用設密碼）。停用的帳號無法登入，也不能刷卡。</p>
+    <div id="uaBox" hidden style="margin-bottom:16px"><h3 style="margin:0 0 8px">待審核的帳號申請</h3>
+      <div class="tbl-wrap"><table><thead><tr><th>申請時間</th><th>員工ID</th><th>姓名</th><th>單位</th><th>需要的功能</th><th>說明</th><th></th></tr></thead><tbody id="uaRows"></tbody></table></div></div>
+    <p class="muted" style="margin-top:-8px">新增帳號可以不設密碼，本人用登入頁的「第一次使用」（工號＋到職日，以人資資料為準）自己設定；也可以設臨時密碼，本人第一次登入時要改成自己的。管理員：所有功能與帳號管理。一般：登記出入庫、盤點、Packing List。檢視：只能查詢。刷卡人員：不能登入，只用來刷員工證帶出填寫人和單位（不用設密碼）。停用的帳號無法登入，也不能刷卡。</p>
     <div class="tbl-wrap"><table>
       <thead><tr><th>員工ID</th><th>姓名</th><th>單位</th><th>角色</th><th>狀態</th><th>最後登入</th><th></th></tr></thead>
       <tbody id="userRows"></tbody>
@@ -1834,14 +1870,16 @@ nav.tabs [data-tab].g-off{display:none}
         <label class="row" style="font-size:14px"><input type="checkbox" id="usPermPlan"> 生管：開工單、指定生產地點與委外、登記委外送出／收回</label>
         <label class="row" style="font-size:14px"><input type="checkbox" id="usPermQc"> 品管：確認後站回報的前站不良、維護不良原因選單</label></span>
         <span class="muted" style="font-size:12px;margin-top:4px" id="usPermHint">選部門／課組／職務時會自動勾建議的職能，可以再自己調整。一個都沒勾的一般帳號視為「倉庫」。管理員不用勾，全部都看得到。</span></div>
-      <label class="f"><span id="usPwLab">密碼</span><input id="usPw" type="password" autocomplete="new-password"></label>
+      <label class="f" id="usPwWrap"><span id="usPwLab">密碼</span><input id="usPw" type="password" autocomplete="new-password"></label>
+      <label class="row" id="usResetWrap" style="font-size:14px;align-self:end" hidden><input type="checkbox" id="usReset"> 清除密碼：讓本人用「第一次使用」（工號＋到職日）重新設定</label>
     </div>
+    <div class="row" id="usRejRow" hidden style="margin-top:10px;gap:8px"><input id="usRejReason" placeholder="退回原因（會留在申請紀錄）" style="flex:1"><button class="btn danger" type="button" id="usRejYes">確定退回</button></div>
     <div id="usDlgMsg"></div>
     <div class="row" style="margin-top:16px">
       <button class="btn primary" type="submit" id="usSave">儲存</button>
       <button class="btn" type="button" id="usCancel">取消</button>
       <span style="flex:1"></span>
-      <button class="btn danger" type="button" id="usDel" hidden>刪除帳號</button>
+      <button class="btn danger" type="button" id="usDel" hidden>刪除帳號</button><button class="btn danger" type="button" id="usRej" hidden>退回申請</button>
     </div>
     <div class="row" id="usDelConfirm" hidden style="margin-top:10px"><span class="muted">確定刪除這個帳號？過去的紀錄會保留。</span><button class="btn danger" type="button" id="usDelYes">確定刪除</button><button class="btn" type="button" id="usDelNo">保留</button></div>
   </form>
@@ -1959,17 +1997,51 @@ async function busy(fn){ busyN++; const b = $("busy"); if (b.parentNode !== topL
   try{ return await fn(); } finally{ if (--busyN<=0){ busyN=0; b.hidden = true; } } }
 
 /* ---------- auth ---------- */
+function authForm(id){ ["loginForm","setupForm","firstForm","applyForm"].forEach(f => $(f).hidden = f !== id); msg("authMsg",""); }
 async function showAuth(text){
-  S.token = null; store.set("inv.token", null);
-  $("appView").hidden = true; $("authView").hidden = false; msg("authMsg", text||"", "err");
-  try{ const st = await call("status"); $("setupForm").hidden = st.hasUsers; $("loginForm").hidden = !st.hasUsers; }
-  catch(e){ $("loginForm").hidden = false; }
+  S.token = null; store.set("inv.token", null); $("lgNewWrap").hidden = true;
+  $("appView").hidden = true; $("authView").hidden = false; authForm("loginForm"); msg("authMsg", text||"", "err");
+  try{ const st = await call("status"); if (!st.hasUsers) authForm("setupForm"); }
+  catch(e){}
 }
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault(); msg("authMsg",""); $("lgBtn").disabled = true;
-  try{ const r = await call("login", { id:$("lgId").value, pw:$("lgPw").value }); $("lgPw").value=""; await enter(r); }
+  const chg = !$("lgNewWrap").hidden;
+  if (chg && $("lgNew").value !== $("lgNew2").value){ $("lgBtn").disabled = false; return msg("authMsg","兩次輸入的新密碼不一樣。","err"); }
+  try{ const r = await call("login", { id:$("lgId").value, pw:$("lgPw").value, newPw: chg ? $("lgNew").value : undefined });
+    if (r && r.mustChange){ $("lgNewWrap").hidden = false; $("lgBtn").textContent = "設定新密碼並登入"; $("lgNew").focus(); return msg("authMsg", `${r.name||""} 你好，第一次登入請先設定自己的密碼。`, "ok"); }
+    $("lgPw").value = ""; $("lgNew").value = ""; $("lgNew2").value = ""; $("lgNewWrap").hidden = true; $("lgBtn").textContent = "登入"; await enter(r); }
   catch(err){ msg("authMsg", err.message, "err"); }
   finally{ $("lgBtn").disabled = false; }
+});
+$("lgId").addEventListener("input", () => { if (!$("lgNewWrap").hidden){ $("lgNewWrap").hidden = true; $("lgBtn").textContent = "登入"; } });
+$("lgFirst").addEventListener("click", () => { authForm("firstForm"); $("fsId").value = $("lgId").value; $("fsId").focus(); });
+$("lgApply").addEventListener("click", () => { authForm("applyForm"); $("apId").value = $("lgId").value;
+  if (!$("apDept").options.length) $("apDept").innerHTML = `<option value="">請選擇</option>` + Object.keys(ORG).map(d=>`<option>${esc(d)}</option>`).join("");
+  if (!$("apPerms").innerHTML) $("apPerms").innerHTML = ["業務","採購","倉庫","生管","生產","生產主管","品管"].map(x=>`<label class="row" style="font-size:14px"><input type="checkbox" value="${x}"> ${x}</label>`).join("");
+  $("apId").focus(); });
+document.querySelectorAll("[data-authback]").forEach(b => b.addEventListener("click", () => authForm("loginForm")));
+$("apDept").addEventListener("change", () => { const us = ORG[$("apDept").value] || []; $("apUnitWrap").hidden = !us.length;
+  $("apUnit").innerHTML = `<option value="">部門主管／不分課組</option>` + us.map(u=>`<option>${esc(u)}</option>`).join(""); });
+$("firstForm").addEventListener("submit", async e => {
+  e.preventDefault(); msg("authMsg","");
+  if ($("fsPw").value !== $("fsPw2").value) return msg("authMsg","兩次輸入的密碼不一樣。","err");
+  $("fsBtn").disabled = true;
+  try{ const r = await call("pwSetup", { id:$("fsId").value, joinDate:$("fsJd").value, pw:$("fsPw").value }); ["fsPw","fsPw2"].forEach(i=>$(i).value=""); await enter(r); flash("密碼已設定完成，下次用員工ID和這個密碼登入。"); }
+  catch(err){ msg("authMsg", err.message, "err"); }
+  finally{ $("fsBtn").disabled = false; }
+});
+$("applyForm").addEventListener("submit", async e => {
+  e.preventDefault(); msg("authMsg","");
+  if ($("apPw").value !== $("apPw2").value) return msg("authMsg","兩次輸入的密碼不一樣。","err");
+  if (!$("apDept").value) return msg("authMsg","請選擇部門。","err");
+  $("apBtn").disabled = true;
+  try{ await call("applyUser", { id:$("apId").value, name:$("apName").value, dept:$("apUnit").value || $("apDept").value, note:$("apNote").value,
+      perms:[...$("apPerms").querySelectorAll("input:checked")].map(x=>x.value).join(","), pw:$("apPw").value });
+    const id = $("apId").value.trim(); ["apPw","apPw2","apNote","apName"].forEach(i=>$(i).value=""); authForm("loginForm"); $("lgId").value = id;
+    msg("authMsg", "申請已送出，請等系統管理員審核。核准後用剛才設定的員工ID和密碼登入。", "ok"); }
+  catch(err){ msg("authMsg", err.message, "err"); }
+  finally{ $("apBtn").disabled = false; }
 });
 $("setupForm").addEventListener("submit", async e => {
   e.preventDefault(); msg("authMsg","");
@@ -2020,7 +2092,7 @@ async function refresh(quiet){
   await run(async () => {
     const d = await call("load"); PRES.ver = d.ver || ""; $("presUpd").hidden = true;
     S.user = d.user; S.items = d.items.sort((a,b)=>String(a.code).localeCompare(String(b.code))); S.whs = d.whs.sort((a,b)=>String(a.code).localeCompare(String(b.code)));
-    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || [];
+    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || []; usersTabBadge(d.userAppsN || 0);
     try{ if (BC.d) BC.stale = true; }catch(e){}  // BOM 成本資料下次打開時重新載入（品號可能改過）
     try{ S.sd = await call("salesLoad"); }catch(e){ S.sd = S.sd || null; }
     applyRole(); renderAll();
@@ -3709,29 +3781,42 @@ $("whAdd").addEventListener("click", async () => {
 
 /* ---------- 帳號管理（管理員） ---------- */
 async function loadUsers(){
-  try{ S.users = await busy(() => call("listUsers")); renderUsers(); }catch(err){ msg("usMsg", err.message, "err"); }
+  try{ const [us, ap] = await busy(() => Promise.all([call("listUsers"), call("listUserApps").catch(() => [])])); S.users = us; S.userApps = ap; renderUsers(); }catch(err){ msg("usMsg", err.message, "err"); }
 }
+let REVIEW_APP = null;
+function renderUserApps(){
+  const L = S.userApps || []; $("uaBox").hidden = !L.length; usersTabBadge(L.length);
+  $("uaRows").innerHTML = L.map(a => `<tr><td class="mono">${esc(a.createdAt)}</td><td class="mono">${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.dept)}</td><td>${esc(String(a.perms||"").replace(/,/g,"、")||"—")}</td><td>${esc(a.note||"")}</td><td><button class="btn sm primary" data-uarev="${esc(a.aid)}">審核</button></td></tr>`).join("");
+  $("uaRows").querySelectorAll("[data-uarev]").forEach(b => b.addEventListener("click", () => openUser(null, (S.userApps||[]).find(a => a.aid === b.dataset.uarev))));
+}
+function usersTabBadge(n){ const b = document.querySelector('[role=tab][data-tab="users"]'); if (b) b.textContent = "帳號管理" + (n ? `（待審核 ${n}）` : ""); $("gcSet").hidden = !n; $("gcSet").textContent = n; }
 function usDeptLabel(u){ const o = orgOf(u.dept); return o.legacy !== undefined ? (u.dept||"") : (o.unit==="head" ? o.dept : o.dept + "・" + o.unit) + (u.title ? "（" + u.title + "）" : ""); }
 function renderUsers(){
+  renderUserApps();
   $("userRows").innerHTML = S.users.map(u => `<tr class="clickable" data-uid="${esc(u.id)}"><td class="mono">${esc(u.id)}</td><td>${esc(u.name)}${u.id===S.user.id?' <span class="chip wh">你</span>':""}</td><td>${esc(usDeptLabel(u))}${u.role!=="admin"&&u.whAllow?`<span class="sub">只能異動：${esc(u.whAllow.split(",").map(id=>(whById(id)?.code)||id).join("、"))}</span>`:""}</td><td>${ROLE_LABEL[u.role]||u.role}${u.perms?`<span class="sub">${esc(u.perms.replace(/,/g,"、"))}</span>`:""}</td>
-    <td>${u.active==="是"?'<span class="chip in">啟用</span>':'<span class="chip low">停用</span>'}</td><td class="mono">${esc(u.lastLogin||"—")}</td><td><button class="btn sm">編輯</button></td></tr>`).join("");
+    <td>${u.active==="是"?'<span class="chip in">啟用</span>':'<span class="chip low">停用</span>'}${u.role!=="staff"&&!u.pwSet?'<span class="sub">還沒設密碼</span>':u.mustChange==="是"?'<span class="sub">臨時密碼（待本人修改）</span>':""}</td><td class="mono">${esc(u.lastLogin||"—")}</td><td><button class="btn sm">編輯</button></td></tr>`).join("");
   $("userRows").querySelectorAll("[data-uid]").forEach(tr => tr.addEventListener("click", () => openUser(tr.dataset.uid)));
 }
 let editingUser = null;
-function openUser(id){
-  const u = id ? S.users.find(x=>x.id===id) : null; editingUser = u;
-  $("userDlgTitle").textContent = u ? `編輯帳號 ${u.id}` : "新增帳號";
-  $("usId").value = u?.id || ""; $("usId").readOnly = !!u; $("usName").value = u?.name || ""; usOrgSet(u?.dept || "", u?.title || ""); fillSelect("usDefWh", [["","（不指定，看全部）"], ...S.whs.map(w => [w.id, `${w.code} ${w.name||""}`.trim()])]); $("usDefWh").value = u?.defWh || ""; const wa = String(u?.whAllow||"").split(",").filter(Boolean); $("usWhAllow").innerHTML = S.whs.map(w => `<label class="row" style="font-size:14px"><input type="checkbox" value="${esc(w.id)}"${wa.includes(w.id)?" checked":""}> ${esc(`${w.code} ${w.name||""}`.trim())}</label>`).join(""); $("usPermHint").textContent = "選部門／課組／職務時會自動勾建議的職能，可以再自己調整。一個都沒勾的一般帳號視為「倉庫」。管理員不用勾，全部都看得到。";
+function openUser(id, app){
+  const u = id ? S.users.find(x=>x.id===id) : null; editingUser = u; REVIEW_APP = app || null;
+  $("userDlgTitle").textContent = app ? `審核帳號申請 ${app.id}` : u ? `編輯帳號 ${u.id}` : "新增帳號";
+  const src = u || app;
+  $("usId").value = src?.id || ""; $("usId").readOnly = !!src; $("usName").value = src?.name || ""; usOrgSet(src?.dept || "", u?.title || ""); fillSelect("usDefWh", [["","（不指定，看全部）"], ...S.whs.map(w => [w.id, `${w.code} ${w.name||""}`.trim()])]); $("usDefWh").value = u?.defWh || ""; const wa = String(u?.whAllow||"").split(",").filter(Boolean); $("usWhAllow").innerHTML = S.whs.map(w => `<label class="row" style="font-size:14px"><input type="checkbox" value="${esc(w.id)}"${wa.includes(w.id)?" checked":""}> ${esc(`${w.code} ${w.name||""}`.trim())}</label>`).join(""); $("usPermHint").textContent = "選部門／課組／職務時會自動勾建議的職能，可以再自己調整。一個都沒勾的一般帳號視為「倉庫」。管理員不用勾，全部都看得到。";
   $("usRole").value = u?.role || "user"; $("usActive").value = u?.active || "是"; $("usPw").value = "";
   $("usPermSales").checked = String(u?.perms||"").includes("業務"); $("usPermMat").checked = /採購|資材/.test(String(u?.perms||""));
   $("usPermWh").checked = String(u?.perms||"").includes("倉庫"); $("usPermLead").checked = String(u?.perms||"").includes("生產主管"); $("usPermPlan").checked = String(u?.perms||"").includes("生管"); $("usPermQc").checked = String(u?.perms||"").includes("品管"); $("usPermProd").checked = String(u?.perms||"").replace("生產主管","").includes("生產");
+  if (app){ const ps = String(app.perms||""); $("usPermSales").checked = ps.includes("業務"); $("usPermMat").checked = ps.includes("採購"); $("usPermWh").checked = ps.includes("倉庫"); $("usPermLead").checked = ps.includes("生產主管"); $("usPermPlan").checked = ps.includes("生管"); $("usPermQc").checked = ps.includes("品管"); $("usPermProd").checked = ps.replace("生產主管","").includes("生產");
+    $("usPermHint").textContent = "已依申請勾選" + (app.note ? `（說明：${app.note}）` : "") + "，請確認職能與可異動庫別後按「核准並建立帳號」。"; }
   usPwText();
+  $("usPwWrap").hidden = !!app; $("usResetWrap").hidden = !u || u.id===S.user.id || u.role==="staff" || !u.pwSet; $("usReset").checked = false;
+  $("usSave").textContent = app ? "核准並建立帳號" : "儲存"; $("usRej").hidden = !app; $("usRejRow").hidden = true; $("usRejReason").value = "";
   $("usDel").hidden = !u || u.id===S.user.id; $("usDelConfirm").hidden = true; msg("usDlgMsg","");
   $("userDlg").showModal();
 }
 function usPwText(){
   const staff = $("usRole").value==="staff";
-  $("usPwLab").textContent = staff ? "密碼（刷卡人員不用設定）" : (editingUser ? (editingUser.role==="staff" ? "設定密碼（改成可登入的角色時必填）" : "重設密碼（留空表示不變）") : "初始密碼（至少 6 個字元）");
+  $("usPwLab").textContent = staff ? "密碼（刷卡人員不用設定）" : (editingUser && editingUser.id===S.user.id ? "重設密碼（留空表示不變）" : editingUser && editingUser.pwSet ? "設臨時密碼（留空表示不變；本人登入時要改）" : "臨時密碼（可留空，讓本人用「第一次使用」自己設定）");
   $("usPw").disabled = staff; if (staff) $("usPw").value = "";
 }
 $("usRole").addEventListener("change", usPwText);
@@ -3747,10 +3832,21 @@ $("userForm").addEventListener("submit", async e => {
   const p = { id:$("usId").value.trim(), name:$("usName").value.trim(), dept:$("usDept").value.trim(), title:usTitleOf(), role:$("usRole").value, active:$("usActive").value, pw:$("usPw").value, defWh:$("usDefWh").value, whAllow:[...$("usWhAllow").querySelectorAll("input:checked")].map(x=>x.value).join(","), isNew:!editingUser,
     perms:[$("usPermSales").checked?"業務":"", $("usPermMat").checked?"採購":"", $("usPermWh").checked?"倉庫":"", $("usPermProd").checked?"生產":"", $("usPermLead").checked?"生產主管":"", $("usPermPlan").checked?"生管":"", $("usPermQc").checked?"品管":""].filter(Boolean).join(",") };
   if (!p.name) return msg("usDlgMsg","請輸入姓名。","err");
-  try{ S.users = await busy(() => call("saveUser", p)); $("userDlg").close(); renderUsers(); msg("usMsg", p.isNew ? (p.role==="staff" ? `已新增刷卡人員 ${p.id}。` : `已新增帳號 ${p.id}，請把初始密碼告訴本人並請他登入後修改。`) : `已更新 ${p.id}。`); refresh(); }
+  if (REVIEW_APP){ try{ const r = await busy(() => call("reviewUserApp", { aid:REVIEW_APP.aid, ok:true, user:{ ...p, pw:"" } })); S.users = r.users; S.userApps = r.apps; $("userDlg").close(); renderUsers(); msg("usMsg", `已核准 ${p.id} 的申請，本人可以用申請時設定的密碼登入了。`); }
+    catch(err){ msg("usDlgMsg", err.message, "err"); } return; }
+  p.resetPw = $("usReset").checked && !p.pw;
+  try{ S.users = await busy(() => call("saveUser", p)); $("userDlg").close(); renderUsers();
+    msg("usMsg", p.isNew ? (p.role==="staff" ? `已新增刷卡人員 ${p.id}。` : p.pw ? `已新增帳號 ${p.id}。請把臨時密碼告訴本人，第一次登入時會要求改成自己的密碼。` : `已新增帳號 ${p.id}。請本人在登入頁按「第一次使用」，用工號＋到職日設定密碼。`)
+      : p.resetPw ? `已清除 ${p.id} 的密碼，請本人在登入頁按「第一次使用」重新設定。` : p.pw && p.id !== S.user.id ? `已更新 ${p.id}，並設了臨時密碼（本人下次登入要改）。` : `已更新 ${p.id}。`); refresh(); }
   catch(err){ msg("usDlgMsg", err.message, "err"); }
 });
 $("usDel").addEventListener("click", () => $("usDelConfirm").hidden = false);
+$("usRej").addEventListener("click", () => { $("usRejRow").hidden = false; $("usRejReason").focus(); });
+$("usRejYes").addEventListener("click", async () => {
+  const reason = $("usRejReason").value.trim(); if (!reason) return msg("usDlgMsg","請填退回原因。","err");
+  try{ const r = await busy(() => call("reviewUserApp", { aid:REVIEW_APP.aid, ok:false, reason })); S.users = r.users; S.userApps = r.apps; $("userDlg").close(); renderUsers(); msg("usMsg", `已退回 ${REVIEW_APP.id} 的申請。`); }
+  catch(err){ msg("usDlgMsg", err.message, "err"); }
+});
 $("usDelNo").addEventListener("click", () => $("usDelConfirm").hidden = true);
 $("usDelYes").addEventListener("click", async () => {
   try{ S.users = await busy(() => call("deleteUser", { id:editingUser.id })); $("userDlg").close(); renderUsers(); msg("usMsg","帳號已刪除。"); }
