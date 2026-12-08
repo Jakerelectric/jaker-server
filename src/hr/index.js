@@ -118,7 +118,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   async function approvalsOf(docType, no) {
     return sql('SELECT a.*, e.name AS approver_name FROM hr_approvals a LEFT JOIN hr_employees e ON e.emp_id = a.approver_id WHERE a.doc_type=? AND a.doc_no=? AND a.round = (SELECT MAX(round) FROM hr_approvals WHERE doc_type=? AND doc_no=?) ORDER BY a.seq', [docType, no, docType, no]);
   }
-  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' }, pr: { table: 'hr_purchases', label: '請購單' }, pay: { table: 'hr_payments', label: '請款單' } };
+  const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' }, pr: { table: 'hr_purchases', label: '請購／需求單' }, pay: { table: 'hr_payments', label: '請款單' } };
   async function setDocStatus(docType, no, status) {
     await sql('UPDATE `' + DOC[docType].table + '` SET status=?, updated_at=? WHERE no=?', [status, nowStr(), no]);
   }
@@ -870,7 +870,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const its = docType === 'pr' ? await sql('SELECT name AS t FROM hr_purchase_items WHERE pr_no=? ORDER BY sort LIMIT 3', [no]) : await sql('SELECT detail AS t FROM hr_payment_items WHERE pay_no=? ORDER BY sort LIMIT 3', [no]);
       return { doc_type: docType, doc_no: no, label: DOC[docType].label + (docType === 'pr' && Number(d.gm_required) ? '（設備，簽到總經理）' : ''), who: (c.org.emp(d.emp_id) || {}).name,
         title: (docType === 'pr' ? d.reason : (d.payee + '｜' + d.purpose)) + '　$' + Math.round(Number(d.total) || 0).toLocaleString(),
-        detail: its.map(x => x.t).join('、') + (docType === 'pr' && d.vendor ? '｜指定廠商：' + d.vendor + '（' + (d.vendor_reason || '') + '）' : '') + (d.urgent ? '｜急件：' + (d.urgent_reason || '') : '') + (docType === 'pay' && Number(d.advance) ? '｜代墊：' + (d.advance_reason || '') : ''),
+        detail: its.map(x => x.t).join('、') + (docType === 'pr' && d.vendor ? '｜指定廠商：' + d.vendor + '（' + (d.vendor_reason || '') + '）' : '') + (d.urgent ? '｜急件：' + (d.urgent_reason || '') : '') + (docType === 'pay' && Number(d.advance) ? '｜代墊：' + (d.advance_reason || '') : '') + (docType === 'pay' ? (d.pr_no ? '｜請購／需求單 ' + d.pr_no : d.basis === '固定' ? '｜固定費用' : '｜⚠ 未先請購（急件代墊，事後補請購）') + (Number(d.over_amount) > 0 ? '｜⚠ 超出請購核准金額 $' + Math.round(Number(d.over_amount)).toLocaleString() : '') : ''),
         status: d.status, urgent: !!Number(d.urgent), relative: await relationTo(c.me.id, d.emp_id) };
     }
     if (docType === 'ot') {

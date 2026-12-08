@@ -107,7 +107,7 @@ const TABLES = {
   hr_payments: { name: '請款單', cols: [
     ['no', 'VARCHAR(20) NOT NULL', '單號'], ['emp_id', 'VARCHAR(40) NOT NULL', '申請人'], ['payee', V(120), '請款廠商／收款人'], ['purpose', T, '請款目的'],
     ['method', V(10), '付款方式（現金／匯款／支票）'], ['bank_info', V(500), '廠商名稱、匯款銀行、帳號'], ['pr_no', V(20), '對應請購單號'],
-    ['advance', B, '申請人先行代付'], ['advance_reason', T, '代付原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['note', T, '備註'], ['total', D, '合計'],
+    ['basis', V(10), '請款依據（請購／代墊／固定）'], ['over_amount', D, '超出請購／需求單核准金額'], ['advance', B, '申請人先行代付'], ['advance_reason', T, '代付原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['note', T, '備註'], ['total', D, '合計'],
     ['status', V(10), '草稿／簽核中／已核准／已收件／已付款／退回／已取消'], ['acc_received_at', TS, '會計收件時間'], ['acc_id', ID, '會計收件人'],
     ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明']],
     idx: ['unique:no', 'emp_id', 'status', 'pr_no'] },

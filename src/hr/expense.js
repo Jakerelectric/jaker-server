@@ -35,6 +35,20 @@ module.exports = function expenseApi(h) {
     o.sort = i + 1; return o;
   }).filter(x => S(x.name || x.detail) && x.amount != null).slice(0, 30);
   const unitName = (c, empId) => { const e = c.org.emp(empId) || {}, u = c.org.units.get(e.unit_code); return u ? u.name : (e.admin_dept || ''); };
+  /** 某張請購／需求單還剩多少可請款（核准金額 − 其他已送出的請款單） */
+  async function prRemain(prNo, exceptNo) {
+    const pr = await one('SELECT total FROM hr_purchases WHERE no=?', [prNo]);
+    const [[u]] = await h.pool.query("SELECT COALESCE(SUM(total),0) AS t FROM hr_payments WHERE pr_no=? AND no<>? AND status NOT IN ('草稿','退回','已取消')", [prNo, exceptNo || '']);
+    return Math.max(0, Math.round((Number(pr && pr.total) - Number(u.t)) * 100) / 100);
+  }
+  /** 可以拿來請款的請購／需求單：自己的；總務、採購、財務可以選全部 */
+  async function prsForPay(c) {
+    const all = c.ga || c.fin || c.admin || c.roles.has('採購');
+    const rows = await sql("SELECT no, emp_id, reason, total FROM hr_purchases WHERE status IN ('已核准','已收件','已完成')" + (all ? '' : ' AND emp_id=?') + ' ORDER BY id DESC LIMIT 300', all ? [] : [c.me.id]);
+    const out = [];
+    for (const r of rows) out.push({ no: r.no, reason: r.reason, total: r.total, remain: await prRemain(r.no), who: (c.org.emp(r.emp_id) || {}).name });
+    return out;
+  }
   const isDesk = c => c.ga || c.fin || c.admin || c.gm || c.roles.has('採購');
 
   const api = {
@@ -44,7 +58,7 @@ module.exports = function expenseApi(h) {
       const prs = await sql('SELECT * FROM hr_purchases WHERE emp_id=? ORDER BY id DESC LIMIT 100', [c.me.id]);
       const pays = await sql('SELECT * FROM hr_payments WHERE emp_id=? ORDER BY id DESC LIMIT 100', [c.me.id]);
       const out = { prs, pays, desk: isDesk(c), isGa: c.ga || c.admin || c.roles.has('採購'), isFin: c.fin || c.admin,
-        approvedPrs: prs.filter(p => ['已核准', '已收件', '已完成'].includes(p.status)).map(p => ({ no: p.no, reason: p.reason, total: p.total })) };
+        approvedPrs: await prsForPay(c) };
       if (out.desk) {
         out.deskPrs = (await sql("SELECT * FROM hr_purchases WHERE status IN ('已核准','已收件','已完成') ORDER BY FIELD(status,'已核准','已收件','已完成'), id DESC LIMIT 200")).map(p => Object.assign(p, { emp_name: name(p.emp_id) }));
         out.deskPays = (await sql("SELECT * FROM hr_payments WHERE status IN ('已核准','已收件','已付款') ORDER BY FIELD(status,'已核准','已收件','已付款'), urgent DESC, id DESC LIMIT 200")).map(p => Object.assign(p, { emp_name: name(p.emp_id) }));
@@ -118,12 +132,24 @@ module.exports = function expenseApi(h) {
       const items = cleanItems(a.items, ['detail', 'invoice']).map(x => Object.assign(x, { detail: clip(x.detail, 200), invoice: clip(x.invoice, 60) }));
       const total = Math.round(items.reduce((t, x) => t + Number(x.amount || 0), 0) * 100) / 100;
       const method = ['現金', '匯款', '支票'].includes(a.method) ? a.method : '匯款';
+      // 請款依據：原則上要有核准的請購／需求單；例外只有急件代墊（事後補請購）、固定費用（財務）
+      const basis = ['請購', '代墊', '固定'].includes(a.basis) ? a.basis : '請購';
       const prNo = S(a.pr_no) || null;
-      if (prNo) { const pr = await one('SELECT emp_id, status FROM hr_purchases WHERE no=?', [prNo]); if (!pr || !['已核准', '已收件', '已完成'].includes(pr.status)) fail('對應的請購單還沒核准。'); }
+      let over = null;
+      if (prNo) {
+        const pr = await one('SELECT emp_id, status FROM hr_purchases WHERE no=?', [prNo]);
+        if (!pr || !['已核准', '已收件', '已完成'].includes(pr.status)) fail('對應的請購／需求單還沒核准，核准後才能請款。');
+        if (pr.emp_id !== c.me.id && !(c.ga || c.fin || c.admin || c.roles.has('採購'))) fail('只能用自己的請購／需求單請款（總務、採購、財務除外）。');
+        const rem = await prRemain(prNo, no);
+        over = total > rem ? Math.round((total - rem) * 100) / 100 : null;
+      }
       if (a.submit) {
         if (!items.length) fail('請至少填一筆付款明細和金額。');
         if (!S(a.payee)) fail('請填請款廠商（或收款人）。');
         if (!S(a.purpose)) fail('請填請款目的。');
+        if (basis === '請購' && !prNo) fail('請款前要先有核准的請購／需求單，請選擇對應的單號。急件已先代墊的，請款依據選「急件代墊」。');
+        if (basis === '代墊' && !(a.advance && a.urgent)) fail('沒有請購／需求單的代墊請款，只限急件：請勾選「申請人已先行代付」和「急件」，並寫原因。');
+        if (basis === '固定' && !(c.fin || c.admin)) fail('固定費用（水電、租金、電話等）由財務直接請款。');
         if (method === '匯款' && !S(a.bank_info)) fail('匯款請填完整的廠商資訊：廠商名稱、匯款銀行、帳號。');
         if (a.advance && !S(a.advance_reason)) fail('申請人先行代付，要寫說明原因，並附上發票或收據。');
         if (a.urgent && !S(a.urgent_reason)) fail('急件請寫急件原因。');
@@ -131,7 +157,7 @@ module.exports = function expenseApi(h) {
         if (a.advance && !fileCount) fail('先行代付要附上發票或收據的照片。');
       }
       const f = { emp_id: c.me.id, payee: clip(a.payee, 120), purpose: S(a.purpose).slice(0, 1000), method, bank_info: S(a.bank_info).slice(0, 500) || null, pr_no: prNo,
-        advance: a.advance ? 1 : 0, advance_reason: S(a.advance_reason).slice(0, 1000) || null, urgent: a.urgent ? 1 : 0, urgent_reason: S(a.urgent_reason).slice(0, 1000) || null,
+        basis, over_amount: over, advance: a.advance ? 1 : 0, advance_reason: S(a.advance_reason).slice(0, 1000) || null, urgent: a.urgent ? 1 : 0, urgent_reason: S(a.urgent_reason).slice(0, 1000) || null,
         note: S(a.note).slice(0, 2000) || null, total, status: a.submit ? '簽核中' : '草稿' };
       const cols = Object.keys(f);
       if (old) await sql('UPDATE hr_payments SET ' + cols.map(k => '`' + k + '`=?').join(',') + ',updated_at=?,updated_by=? WHERE no=?', cols.map(k => f[k]).concat([nowStr(), c.me.id, no]));
@@ -142,7 +168,7 @@ module.exports = function expenseApi(h) {
       if (a.submit) {
         const st = await startApproval(c, 'pay', no, c.me.id, 'amount', { amount: total });
         if (st === 'done') await setDocStatus('pay', no, '已核准');
-        audit(c.me.id, '送出請款單', no, { total, urgent: f.urgent });
+        audit(c.me.id, '送出請款單', no, { total, basis, pr: prNo, over, urgent: f.urgent });
       }
       return api.payGet(c, { no });
     },

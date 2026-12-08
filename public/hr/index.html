@@ -699,21 +699,21 @@ VIEWS.ot = async m => {
 /* ---------------- 請購、請款 ---------------- */
 let EXP_TAB = 'pr';
 const EXP = {
-  pr: { label: '請購單', get: 'prGet', save: 'prSave', cancel: 'prCancel', listKey: 'prs',
+  pr: { label: '請購／需求單', get: 'prGet', save: 'prSave', cancel: 'prCancel', listKey: 'prs',
     cols: [['item_code', '鼎新品號', 110], ['name', '品名規格'], ['purpose', '用途', 120], ['qty', '數量', 70], ['unit', '單位', 60], ['price', '單價', 90]] },
   pay: { label: '請款單', get: 'payGet', save: 'paySave', cancel: 'payCancel', listKey: 'pays',
     cols: [['detail', '付款科目／明細'], ['qty', '數量', 70], ['price', '單價', 90], ['invoice', '發票號碼／收據', 130]] }
 };
 VIEWS.exp = async m => {
   const d = await api('expList');
-  const tabs = [['pr', '我的請購單'], ['pay', '我的請款單']].concat(d.desk ? [['desk', '總務・財務處理']] : []);
+  const tabs = [['pr', '我的請購／需求單'], ['pay', '我的請款單']].concat(d.desk ? [['desk', '總務・財務處理']] : []);
   const row = (k, x) => '<tr><td><a href="#expview/' + k + '/' + esc(x.no) + '">' + esc(x.no) + '</a>' + (Number(x.urgent) ? ' <span class="tag bad">急</span>' : '') + '</td><td>' + esc(d10(x.created_at).slice(5).replace('-', '/')) + '</td>' + (x.emp_name ? '<td>' + esc(x.emp_name) + '</td>' : '') +
     '<td>' + esc(k === 'pr' ? x.reason : (x.payee + '｜' + x.purpose)) + '</td><td class="r">' + money(x.total) + '</td><td>' + statusTag(x.status) + (x.expected_pay_on && x.status === '已收件' ? '<div class="note">預計 ' + esc(d10(x.expected_pay_on).slice(5)) + ' 匯款</div>' : '') + '</td></tr>';
   const table = (k, list, who) => list.length ? '<div class="tw"><table><tr><th>單號</th><th>日期</th>' + (who ? '<th>申請人</th>' : '') + '<th>' + (k === 'pr' ? '事由' : '廠商｜目的') + '</th><th class="r">金額</th><th>狀態</th></tr>' + list.map(x => row(k, x)).join('') + '</table></div>' : '<div class="empty">沒有資料</div>';
   const body = EXP_TAB === 'desk'
-    ? (d.isGa ? '<div class="card"><h2>請購單（總務／採購）</h2>' + table('pr', d.deskPrs, true) + '</div>' : '') + (d.isFin ? '<div class="card"><h2>請款單（財務）</h2>' + table('pay', d.deskPays, true) + '</div>' : '') + (!d.isGa && !d.isFin ? '<div class="card">' + table('pr', d.deskPrs, true) + table('pay', d.deskPays, true) + '</div>' : '')
+    ? (d.isGa ? '<div class="card"><h2>請購／需求單（總務／採購）</h2>' + table('pr', d.deskPrs, true) + '</div>' : '') + (d.isFin ? '<div class="card"><h2>請款單（財務）</h2>' + table('pay', d.deskPays, true) + '</div>' : '') + (!d.isGa && !d.isFin ? '<div class="card">' + table('pr', d.deskPrs, true) + table('pay', d.deskPays, true) + '</div>' : '')
     : '<div class="card"><h2>' + EXP[EXP_TAB].label + '<span class="sp"></span><a class="btn s p" href="#expedit/' + EXP_TAB + '/new">＋新增' + EXP[EXP_TAB].label + '</a></h2>' + table(EXP_TAB, d[EXP[EXP_TAB].listKey]) +
-      '<p class="note">' + (EXP_TAB === 'pr' ? '請購單依主管金額授權表簽核；電腦設備或生產設備一律簽到總經理。核准後交總務／採購處理，完成後可以直接轉成請款單。' : '請款單依主管金額授權表簽核，核准後交財務收件：一般 3–5 個工作天匯款；急件當日 15:00 前收件隔日匯款。') + '</p></div>';
+      '<p class="note">' + (EXP_TAB === 'pr' ? '買東西或其他費用（維修、服務、活動等），都要先送請購／需求單，依主管金額授權表簽核；電腦設備或生產設備一律簽到總經理。核准後才能轉成請款單。' : '請款單依主管金額授權表簽核，核准後交財務收件：一般 3–5 個工作天匯款；急件當日 15:00 前收件隔日匯款。') + '</p></div>';
   m.innerHTML = '<div class="tabs">' + tabs.map(([k, t]) => '<button class="tab' + (k === EXP_TAB ? ' on' : '') + '" data-et="' + k + '">' + t + '</button>').join('') + '</div>' + body;
   m.onclick = e => { const k = e.target.dataset.et; if (k) { EXP_TAB = k; VIEWS.exp(m); } };
 };
@@ -736,7 +736,11 @@ VIEWS.expedit = async (m, arg) => {
       '<div id="vr"' + (doc.vendor ? '' : ' style="display:none"') + '>' + F('vendor_reason', '指定廠商原因（請附上廠商規格及報價）') + '</div>' +
       '<div class="row" style="margin-bottom:10px">' + chk('gm_required', '電腦設備或工廠生產設備（簽到總經理）') + chk('urgent', '急件') + '</div>'
     : '<div class="fg">' + F('payee', '請款廠商／收款人') + F('method', '付款方式', '<select name="method">' + opt(['匯款', '現金', '支票'], doc.method || '匯款') + '</select>') +
-      F('pr_no', '對應請購單（可不選）', '<select name="pr_no">' + opt(list.approvedPrs.map(p => ({ v: p.no, t: p.no + ' ' + p.reason })), doc.pr_no, '（無）') + '</select>') + '</div>' + F('purpose', '請款目的') +
+      '</div>' + '<div class="side"><div class="row" style="margin-bottom:6px"><b>請款依據</b>' +
+        [['請購', '依核准的請購／需求單'], ['代墊', '急件代墊（事後補請購）']].concat(ME.roles.some(r => ['財務', '系統管理員'].includes(r)) ? [['固定', '固定費用（水電、租金、電話等）']] : [])
+          .map(([v, t]) => '<label><input type="radio" name="basis" value="' + v + '"' + ((doc.basis || '請購') === v ? ' checked' : '') + '> ' + t + '</label>').join('') + '</div>' +
+        '<div id="prw">' + F('pr_no', '對應的請購／需求單（只列出已核准的）', '<select name="pr_no">' + opt(list.approvedPrs.map(p => ({ v: p.no, t: p.no + '　' + p.reason + '　核准 $' + money(p.total) + '　可請 $' + money(p.remain) + (p.who && p.who !== ME.name ? '（' + p.who + '）' : '') })), doc.pr_no, list.approvedPrs.length ? '選擇單號' : '（沒有已核准的請購／需求單，請先申請）') + '</select>') + '<div id="prm" class="note"></div></div>' +
+        '<div id="bnote" class="note"></div></div>' + F('purpose', '請款目的') +
       F('bank_info', '廠商資訊：廠商名稱、匯款銀行、帳號（匯款必填）') +
       '<div class="row" style="margin-bottom:10px">' + chk('advance', '申請人已先行代付（要附發票或收據）') + chk('urgent', '急件') + '</div><div id="ar"' + (Number(doc.advance) ? '' : ' style="display:none"') + '>' + F('advance_reason', '代付說明原因') + '</div>';
   m.innerHTML = '<div class="card"><h2>' + (doc.no ? '修改' : '新增') + C.label + (doc.no ? ' <span class="mute">' + esc(doc.no) + '</span>' : '') + '</h2><form id="xf">' + head +
@@ -756,8 +760,17 @@ VIEWS.expedit = async (m, arg) => {
   f.urgent.onchange = () => { $('#ur').style.display = f.urgent.checked ? '' : 'none'; };
   if (f.vendor) f.vendor.oninput = () => { $('#vr').style.display = f.vendor.value.trim() ? '' : 'none'; };
   if (f.advance) f.advance.onchange = () => { $('#ar').style.display = f.advance.checked ? '' : 'none'; };
+  if (kind === 'pay') {
+    const basisUi = () => { const b = (f.querySelector('[name=basis]:checked') || {}).value;
+      $('#prw').style.display = b === '固定' ? 'none' : '';
+      $('#bnote').innerHTML = b === '代墊' ? '急件已先代墊、來不及先送請購／需求單時才用：要勾「申請人已先行代付」和「急件」並寫原因，主管簽核時會看到「未先請購」提醒；有補送請購／需求單的話也可以在上面選。' : b === '固定' ? '固定費用由財務直接請款，不需要請購／需求單。' : '';
+      if (b === '代墊') { f.advance.checked = true; f.urgent.checked = true; f.advance.onchange(); f.urgent.onchange(); } };
+    const prInfo = () => { const p = list.approvedPrs.find(x => x.no === f.pr_no.value), t = Number(String($('#tot').textContent).replace(/[^\d.]/g, '')) || 0;
+      $('#prm').innerHTML = !p ? '' : '核准 $' + money(p.total) + '，' + (p.remain <= 0 ? '已請完' : '已請款 $' + money(p.total - p.remain)) + '，還可請 $' + money(p.remain) + (t > p.remain ? '　<span class="warnline">⚠ 這張請款超出 $' + money(t - p.remain) + '，會依金額授權重新簽核</span>' : ''); };
+    f.querySelectorAll('[name=basis]').forEach(r => r.onchange = basisUi); f.pr_no.onchange = prInfo; tb.addEventListener('input', () => setTimeout(prInfo)); basisUi(); prInfo();
+  }
   const save = async submit => {
-    const v = formData(f); v.no = doc.no || ''; v.submit = submit;
+    const v = formData(f); v.no = doc.no || ''; v.submit = submit; if (kind === 'pay') v.basis = (f.querySelector('[name=basis]:checked') || {}).value;
     v.items = Array.from(tb.querySelectorAll('tr')).map(r => { const o = {}; r.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; }); return o; });
     v.files = await Promise.all(Array.from($('#xfiles').files).map(fileToB64));
     const r = await run(C.save, v, submit ? '已送出簽核' : '已存草稿'); location.hash = 'expview/' + kind + '/' + r.doc.no;
@@ -770,7 +783,7 @@ VIEWS.expview = async (m, arg) => {
   const mine = x.emp_id === ME.id, isGa = ME.roles.some(k => ['總務', '採購', '系統管理員'].includes(k)), isFin = ME.roles.some(k => ['財務', '系統管理員'].includes(k));
   const info = kind === 'pr'
     ? [['申請人', x.emp_name + '（' + x.unit + '）'], ['需求日期', d10(x.need_date)], ['請購事由', x.reason], ['指定廠商', x.vendor ? x.vendor + '：' + (x.vendor_reason || '') : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['簽核', Number(x.gm_required) ? '設備，簽到總經理' : '依金額授權'], ['備註', x.note], ['採購說明', x.buyer_note]]
-    : [['申請人', x.emp_name + '（' + x.unit + '）'], ['請款廠商', x.payee], ['請款目的', x.purpose], ['付款方式', x.method], ['廠商資訊', x.bank_info], ['請購單', x.pr_no], ['代付', Number(x.advance) ? x.advance_reason : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['備註', x.note], ['預計匯款日', d10(x.expected_pay_on)], ['付款日', d10(x.paid_on)], ['財務說明', x.pay_note]];
+    : [['申請人', x.emp_name + '（' + x.unit + '）'], ['請款廠商', x.payee], ['請款目的', x.purpose], ['付款方式', x.method], ['廠商資訊', x.bank_info], ['請款依據', x.pr_no ? '請購／需求單 ' + x.pr_no + (Number(x.over_amount) > 0 ? '（超出 $' + money(x.over_amount) + '）' : '') : x.basis === '固定' ? '固定費用' : x.basis === '代墊' ? '急件代墊，未先請購' : ''], ['代付', Number(x.advance) ? x.advance_reason : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['備註', x.note], ['預計匯款日', d10(x.expected_pay_on)], ['付款日', d10(x.paid_on)], ['財務說明', x.pay_note]];
   const ap = r.approvals.map(a => '<tr><td>' + a.seq + '</td><td>' + esc(a.slot) + '</td><td>' + esc(a.approver_name) + '</td><td>' + statusTag(a.result === '待簽' ? '簽核中' : a.result === '核准' ? '已核准' : a.result) + '</td><td>' + esc(d16(a.acted_at)) + '</td><td>' + esc(a.comment || '') + '</td></tr>').join('');
   let desk = '';
   if (kind === 'pr' && isGa && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>總務／採購處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">總務收件</button>' : '') + '<button class="btn ok" data-act="done">採購完成</button><button class="btn bad" data-act="reject">退件</button></div></div>';
@@ -782,7 +795,7 @@ VIEWS.expview = async (m, arg) => {
     '<div class="tw" style="margin-top:10px"><table><tr><th>#</th>' + C.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th class="r">金額</th></tr>' + r.items.map((it, i) => '<tr><td>' + (i + 1) + '</td>' + C.cols.map(([k]) => '<td' + (/qty|price/.test(k) ? ' class="r"' : '') + '>' + esc(k === 'price' ? money(it[k]) : it[k] == null ? '' : it[k]) + '</td>').join('') + '<td class="r">' + money(it.amount) + '</td></tr>').join('') +
     '<tr><th colspan="' + (C.cols.length + 1) + '" class="r">合計</th><td class="r"><b>' + money(x.total) + '</b></td></tr></table></div>' +
     (r.files.length ? '<div style="margin-top:8px"><span class="mute">附件：</span>' + r.files.map(f => '<a href="/hr/file/' + f.id + '" target="_blank">' + esc(f.name) + '</a>').join('、') + '</div>' : '') +
-    (r.pays && r.pays.length ? '<div class="mute" style="margin-top:6px">已轉請款：' + r.pays.map(p => '<a href="#expview/pay/' + esc(p.no) + '">' + esc(p.no) + '</a> ' + statusTag(p.status)).join('、') + '</div>' : '') + '</div>' +
+    (r.pays && r.pays.length ? '<div class="mute" style="margin-top:6px">已請款：' + r.pays.map(p => '<a href="#expview/pay/' + esc(p.no) + '">' + esc(p.no) + '</a> ' + statusTag(p.status)).join('、') + '</div>' : '') + '</div>' +
     '<div class="card"><h2>簽核進度</h2>' + (ap ? '<div class="tw"><table><tr><th>#</th><th>欄位</th><th>簽核人</th><th>結果</th><th>時間</th><th>意見</th></tr>' + ap + '</table></div>' : '<div class="empty">還沒送出</div>') + '</div>' + desk;
   m.onclick = async e => {
     const act = e.target.dataset.act; if (!act) return;
