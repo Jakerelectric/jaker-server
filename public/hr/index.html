@@ -54,6 +54,7 @@ textarea{min-height:72px;resize:vertical}
 .tag.ok{background:#e6f4ea;color:var(--ok)}.tag.warn{background:#fff3df;color:var(--warn)}.tag.bad{background:#fde8e6;color:var(--red)}.tag.pri{background:var(--soft);color:var(--brand)}
 .mute,.note{color:var(--sub);font-size:13px}.big{font-size:24px;font-weight:700;color:var(--brand)}
 .warnline{color:var(--warn);font-size:13px}
+.okline{color:var(--ok,#1a7f37);font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .stat{background:var(--soft);border-radius:8px;padding:10px;text-align:center}
 .stat .num{font-size:24px;font-weight:700;color:var(--brand)}.stat .lb{font-size:12px;color:var(--sub)}
@@ -724,7 +725,7 @@ VIEWS.expedit = async (m, arg) => {
   if (no && no !== 'new') { const r = await api(C.get, { no }); doc = r.doc; items = r.items; files = r.files; }
   const pre = new URLSearchParams(location.hash.split('?')[1] || '');
   if (kind === 'pay' && !doc.no && pre.get('pr')) {   // 從請購單轉請款
-    const r = await api('prGet', { no: pre.get('pr') }); doc = { pr_no: r.doc.no, payee: r.doc.vendor || '', purpose: r.doc.reason };
+    const r = await api('prGet', { no: pre.get('pr') }); doc = { pr_no: r.doc.no, payee: r.doc.vendor || '', purpose: r.doc.reason, advance: Number(r.doc.self_buy) ? 1 : 0, advance_reason: Number(r.doc.self_buy) ? '依請購／需求單 ' + r.doc.no + ' 自行購買' : '' };
     items = r.items.map(x => ({ detail: x.name, qty: x.qty, price: x.price, amount: x.amount }));
   }
   const itemRow = x => '<tr>' + C.cols.map(([k, t, w]) => '<td' + (w ? ' style="width:' + w + 'px"' : '') + '><input type="' + (/qty|price/.test(k) ? 'number' : 'text') + '" data-k="' + k + '" value="' + esc(x[k] == null ? '' : x[k]) + '"></td>').join('') +
@@ -734,7 +735,8 @@ VIEWS.expedit = async (m, arg) => {
   const head = kind === 'pr'
     ? '<div class="fg">' + F('need_date', '需求日期', '<input type="date" name="need_date" value="' + esc(d10(doc.need_date)) + '">') + F('vendor', '指定廠商（沒有就空白）') + '</div>' + F('reason', '請購事由') +
       '<div id="vr"' + (doc.vendor ? '' : ' style="display:none"') + '>' + F('vendor_reason', '指定廠商原因（請附上廠商規格及報價）') + '</div>' +
-      '<div class="row" style="margin-bottom:10px">' + chk('gm_required', '電腦設備或工廠生產設備（簽到總經理）') + chk('urgent', '急件') + '</div>'
+      '<div class="row" style="margin-bottom:10px">' + chk('gm_required', '電腦設備或工廠生產設備（簽到總經理）') + chk('urgent', '急件') + (list.myBuy.buyer ? '' : chk('self_buy', '由我自行購買（不經總務／採購）')) + '</div>' +
+      (list.myBuy.buyer ? '' : '<div id="sbw"' + (Number(doc.self_buy) ? '' : ' style="display:none"') + '><div id="sbm" class="note"></div>' + F('self_reason', '自行購買原因（超出本人額度或沒有額度時必填）') + '</div>')
     : '<div class="fg">' + F('payee', '請款廠商／收款人') + F('method', '付款方式', '<select name="method">' + opt(['匯款', '現金', '支票'], doc.method || '匯款') + '</select>') +
       '</div>' + '<div class="side"><div class="row" style="margin-bottom:6px"><b>請款依據</b>' +
         [['請購', '依核准的請購／需求單'], ['代墊', '急件代墊（事後補請購）']].concat(ME.roles.some(r => ['財務', '系統管理員'].includes(r)) ? [['固定', '固定費用（水電、租金、電話等）']] : [])
@@ -760,14 +762,20 @@ VIEWS.expedit = async (m, arg) => {
   f.urgent.onchange = () => { $('#ur').style.display = f.urgent.checked ? '' : 'none'; };
   if (f.vendor) f.vendor.oninput = () => { $('#vr').style.display = f.vendor.value.trim() ? '' : 'none'; };
   if (f.advance) f.advance.onchange = () => { $('#ar').style.display = f.advance.checked ? '' : 'none'; };
+  const buyMsg = (t, what) => { const b = list.myBuy, L = b.limit; if (!L) return '<span class="warnline">⚠ 你的職等沒有購買額度，' + what + '要由主管核准指定，並寫原因。</span>';
+    const ok = t <= L.per_txn && b.used.month + t <= L.per_month && b.used.year + t <= L.per_year;
+    return '你的本人購買額度：單筆 $' + money(L.per_txn) + '；本月已用 $' + money(b.used.month) + '／$' + money(L.per_month) + '；今年已用 $' + money(b.used.year) + '／$' + money(L.per_year) +
+      (ok ? '　<span class="okline">✓ 這張在額度內</span>' : '　<span class="warnline">⚠ 這張超出本人額度，' + what + '要上一層主管同意，並寫原因。</span>'); };
+  const curTot = () => Number(String($('#tot').textContent).replace(/[^\d.]/g, '')) || 0;
+  if (f.self_buy) { const sb = () => { $('#sbw').style.display = f.self_buy.checked ? '' : 'none'; $('#sbm').innerHTML = buyMsg(curTot(), '自行購買'); }; f.self_buy.onchange = sb; tb.addEventListener('input', () => setTimeout(sb)); sb(); }
   if (kind === 'pay') {
     const basisUi = () => { const b = (f.querySelector('[name=basis]:checked') || {}).value;
       $('#prw').style.display = b === '固定' ? 'none' : '';
       $('#bnote').innerHTML = b === '代墊' ? '急件已先代墊、來不及先送請購／需求單時才用：要勾「申請人已先行代付」和「急件」並寫原因，主管簽核時會看到「未先請購」提醒；有補送請購／需求單的話也可以在上面選。' : b === '固定' ? '固定費用由財務直接請款，不需要請購／需求單。' : '';
-      if (b === '代墊') { f.advance.checked = true; f.urgent.checked = true; f.advance.onchange(); f.urgent.onchange(); } };
+      if (b === '代墊') { f.advance.checked = true; f.urgent.checked = true; f.advance.onchange(); f.urgent.onchange(); if (!list.myBuy.buyer) $('#bnote').innerHTML += '<div>' + buyMsg(curTot(), '代墊') + '</div>'; } };
     const prInfo = () => { const p = list.approvedPrs.find(x => x.no === f.pr_no.value), t = Number(String($('#tot').textContent).replace(/[^\d.]/g, '')) || 0;
       $('#prm').innerHTML = !p ? '' : '核准 $' + money(p.total) + '，' + (p.remain <= 0 ? '已請完' : '已請款 $' + money(p.total - p.remain)) + '，還可請 $' + money(p.remain) + (t > p.remain ? '　<span class="warnline">⚠ 這張請款超出 $' + money(t - p.remain) + '，會依金額授權重新簽核</span>' : ''); };
-    f.querySelectorAll('[name=basis]').forEach(r => r.onchange = basisUi); f.pr_no.onchange = prInfo; tb.addEventListener('input', () => setTimeout(prInfo)); basisUi(); prInfo();
+    f.querySelectorAll('[name=basis]').forEach(r => r.onchange = basisUi); f.pr_no.onchange = prInfo; tb.addEventListener('input', () => setTimeout(() => { prInfo(); if ((f.querySelector('[name=basis]:checked') || {}).value === '代墊') basisUi(); })); basisUi(); prInfo();
   }
   const save = async submit => {
     const v = formData(f); v.no = doc.no || ''; v.submit = submit; if (kind === 'pay') v.basis = (f.querySelector('[name=basis]:checked') || {}).value;
@@ -782,11 +790,12 @@ VIEWS.expview = async (m, arg) => {
   const [kind, no] = String(arg).split('/'), C = EXP[kind], r = await api(C.get, { no }), x = r.doc;
   const mine = x.emp_id === ME.id, isGa = ME.roles.some(k => ['總務', '採購', '系統管理員'].includes(k)), isFin = ME.roles.some(k => ['財務', '系統管理員'].includes(k));
   const info = kind === 'pr'
-    ? [['申請人', x.emp_name + '（' + x.unit + '）'], ['需求日期', d10(x.need_date)], ['請購事由', x.reason], ['指定廠商', x.vendor ? x.vendor + '：' + (x.vendor_reason || '') : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['簽核', Number(x.gm_required) ? '設備，簽到總經理' : '依金額授權'], ['備註', x.note], ['採購說明', x.buyer_note]]
-    : [['申請人', x.emp_name + '（' + x.unit + '）'], ['請款廠商', x.payee], ['請款目的', x.purpose], ['付款方式', x.method], ['廠商資訊', x.bank_info], ['請款依據', x.pr_no ? '請購／需求單 ' + x.pr_no + (Number(x.over_amount) > 0 ? '（超出 $' + money(x.over_amount) + '）' : '') : x.basis === '固定' ? '固定費用' : x.basis === '代墊' ? '急件代墊，未先請購' : ''], ['代付', Number(x.advance) ? x.advance_reason : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['備註', x.note], ['預計匯款日', d10(x.expected_pay_on)], ['付款日', d10(x.paid_on)], ['財務說明', x.pay_note]];
+    ? [['申請人', x.emp_name + '（' + x.unit + '）'], ['需求日期', d10(x.need_date)], ['請購事由', x.reason], ['指定廠商', x.vendor ? x.vendor + '：' + (x.vendor_reason || '') : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['簽核', Number(x.gm_required) ? '設備，簽到總經理' : '依金額授權'], ['採購方式', Number(x.self_buy) ? '申請人自行購買' + (x.self_check === '超出' ? '（⚠ 超出本人額度，需上一層主管同意）' : x.self_check === '無權限' ? '（⚠ 無購買額度，需主管指定）' : '（本人額度內）') + (x.self_reason ? '：' + x.self_reason : '') : '總務／採購代辦'], ['備註', x.note], ['採購說明', x.buyer_note]]
+    : [['申請人', x.emp_name + '（' + x.unit + '）'], ['請款廠商', x.payee], ['請款目的', x.purpose], ['付款方式', x.method], ['廠商資訊', x.bank_info], ['請款依據', x.pr_no ? '請購／需求單 ' + x.pr_no + (Number(x.over_amount) > 0 ? '（超出 $' + money(x.over_amount) + '）' : '') : x.basis === '固定' ? '固定費用' : x.basis === '代墊' ? '急件代墊，未先請購' : ''], ['代付', Number(x.advance) ? x.advance_reason + (x.self_check && x.self_check !== '額度內' ? '（⚠ ' + (x.self_check === '超出' ? '超出代墊人本人購買額度' : '代墊人沒有購買額度') + '）' : '') : ''], ['急件', Number(x.urgent) ? x.urgent_reason : ''], ['備註', x.note], ['預計匯款日', d10(x.expected_pay_on)], ['付款日', d10(x.paid_on)], ['財務說明', x.pay_note]];
   const ap = r.approvals.map(a => '<tr><td>' + a.seq + '</td><td>' + esc(a.slot) + '</td><td>' + esc(a.approver_name) + '</td><td>' + statusTag(a.result === '待簽' ? '簽核中' : a.result === '核准' ? '已核准' : a.result) + '</td><td>' + esc(d16(a.acted_at)) + '</td><td>' + esc(a.comment || '') + '</td></tr>').join('');
   let desk = '';
-  if (kind === 'pr' && isGa && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>總務／採購處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">總務收件</button>' : '') + '<button class="btn ok" data-act="done">採購完成</button><button class="btn bad" data-act="reject">退件</button></div></div>';
+  if (kind === 'pr' && mine && Number(x.self_buy) && x.status === '已核准') desk = '<div class="card"><h2>自行購買</h2><p class="note">核准了，請自己去買；買好、拿到發票或收據後按「購買完成」，再轉請款單（記得勾「申請人已先行代付」並附收據）。</p><div class="row"><button class="btn ok" data-act="selfdone">購買完成</button></div></div>';
+  else if (kind === 'pr' && isGa && !Number(x.self_buy) && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>總務／採購處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">總務收件</button>' : '') + '<button class="btn ok" data-act="done">採購完成</button><button class="btn bad" data-act="reject">退件</button></div></div>';
   if (kind === 'pay' && isFin && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>財務處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">會計收件（自動算預計匯款日）</button>' : '') + '<input type="date" id="pdd" value="' + ME.today + '" style="width:auto"><button class="btn ok" data-act="paid">登記付款</button><button class="btn bad" data-act="reject">退件補資料</button></div></div>';
   m.innerHTML = '<div class="card"><h2>' + C.label + ' ' + esc(x.no) + ' ' + statusTag(x.status) + (Number(x.urgent) ? ' <span class="tag bad">急件</span>' : '') + '<span class="sp"></span><a class="btn s" href="/hr/print/' + kind + '/' + esc(x.no) + '" target="_blank">列印</a>' +
     (mine && ['草稿', '退回'].includes(x.status) ? '<a class="btn s p" href="#expedit/' + kind + '/' + esc(x.no) + '">修改</a>' : '') + (mine && ['草稿', '退回', '簽核中'].includes(x.status) ? '<button class="btn s bad" data-act="cancel">取消</button>' : '') +
@@ -802,6 +811,7 @@ VIEWS.expview = async (m, arg) => {
     if (act === 'cancel') { if (confirm('確定取消這張' + C.label + '？')) { await run(C.cancel, { no }, '已取消'); location.hash = 'exp'; } return; }
     const arg = { no, action: act };
     if (act === 'reject') { arg.note = prompt(kind === 'pay' ? '要補什麼資料？' : '退件原因：'); if (!arg.note) return; }
+    if (act === 'selfdone') { arg.note = prompt('購買說明（例如購買日期、實際廠商，可不填）：') || ''; }
     if (act === 'done') { arg.note = prompt('採購說明（例如到貨日、實際廠商，可不填）：') || ''; }
     if (act === 'paid') arg.paid_on = $('#pdd').value;
     await run(kind === 'pr' ? 'prDesk' : 'payDesk', arg, '已更新'); VIEWS.expview(m, kind + '/' + no);

@@ -98,7 +98,8 @@ const TABLES = {
     ['vendor', V(120), '指定廠商'], ['vendor_reason', T, '指定廠商原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['gm_required', B, '電腦或生產設備（簽到總經理）'],
     ['note', T, '備註'], ['total', D, '合計'], ['status', V(10), '草稿／簽核中／已核准／已收件／已完成／退回／已取消'],
     ['ga_received_at', TS, '總務收件時間'], ['ga_id', ID, '總務收件人'], ['purchased_at', TS, '採購完成時間'], ['buyer_id', ID, '採購人'], ['buyer_note', T, '採購／總務說明'],
-    ['erp_no', V(40), '鼎新請購單號（之後串鼎新用）']],
+    ['erp_no', V(40), '鼎新請購單號（之後串鼎新用）'],
+    ['self_buy', B, '申請人自行購買'], ['self_check', V(10), '本人購買權限：額度內／超出／無權限'], ['self_reason', T, '自行購買原因']],
     idx: ['unique:no', 'emp_id', 'status'] },
   hr_purchase_items: { name: '請購明細', cols: [
     ['pr_no', 'VARCHAR(20) NOT NULL', '請購單號'], ['item_code', V(40), '鼎新品號（之後串鼎新用）'], ['name', V(200), '品名規格'], ['purpose', V(200), '用途'],
@@ -109,7 +110,8 @@ const TABLES = {
     ['method', V(10), '付款方式（現金／匯款／支票）'], ['bank_info', V(500), '廠商名稱、匯款銀行、帳號'], ['pr_no', V(20), '對應請購單號'],
     ['basis', V(10), '請款依據（請購／代墊／固定）'], ['over_amount', D, '超出請購／需求單核准金額'], ['advance', B, '申請人先行代付'], ['advance_reason', T, '代付原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['note', T, '備註'], ['total', D, '合計'],
     ['status', V(10), '草稿／簽核中／已核准／已收件／已付款／退回／已取消'], ['acc_received_at', TS, '會計收件時間'], ['acc_id', ID, '會計收件人'],
-    ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明']],
+    ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明'],
+    ['self_check', V(10), '代墊人購買權限：額度內／超出／無權限']],
     idx: ['unique:no', 'emp_id', 'status', 'pr_no'] },
   hr_payment_items: { name: '請款明細', cols: [
     ['pay_no', 'VARCHAR(20) NOT NULL', '請款單號'], ['detail', V(200), '付款科目／明細'], ['qty', D, '數量'], ['price', D, '單價'], ['amount', D, '金額'], ['invoice', V(60), '發票號碼／收據'], ['sort', I, '順序']],

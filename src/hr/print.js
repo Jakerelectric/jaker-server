@@ -143,7 +143,7 @@ function rows10(items, render, cols) {
 }
 function pay(doc, o) {
   const e = o.emp, items = o.items || [], urgent = Number(doc.urgent);
-  const why = [Number(doc.advance) ? '申請人先行代付：' + (doc.advance_reason || '') : '', urgent ? '急件：' + (doc.urgent_reason || '') : '', doc.bank_info ? '廠商資訊：' + doc.bank_info : '', doc.pr_no ? '請購／需求單號：' + doc.pr_no + (Number(doc.over_amount) > 0 ? '（超出核准金額 $' + money(doc.over_amount) + '，已依金額授權簽核）' : '') : doc.basis === '固定' ? '固定費用（財務直接請款）' : '未先請購：急件代墊，事後補請購', doc.note || '', doc.pay_note || ''].filter(Boolean).join('\n');
+  const why = [Number(doc.advance) ? '申請人先行代付：' + (doc.advance_reason || '') : '', urgent ? '急件：' + (doc.urgent_reason || '') : '', doc.bank_info ? '廠商資訊：' + doc.bank_info : '', doc.self_check && doc.self_check !== '額度內' ? '代墊金額' + (doc.self_check === '超出' ? '超出代墊人本人購買額度' : '：代墊人沒有購買額度') + '，經主管同意' : '', doc.pr_no ? '請購／需求單號：' + doc.pr_no + (Number(doc.over_amount) > 0 ? '（超出核准金額 $' + money(doc.over_amount) + '，已依金額授權簽核）' : '') : doc.basis === '固定' ? '固定費用（財務直接請款）' : '未先請購：急件代墊，事後補請購', doc.note || '', doc.pay_note || ''].filter(Boolean).join('\n');
   const rmk = urgent
     ? ['此請款單需由單位主管（組長/課長）說明急件原因，當日15:00前收到請款單核對無誤後，於隔日匯款，如遇假日則順延至下一個上班日匯款。', '付款方式請填寫：現金、匯款、支票。', '請提供完整的廠商資訊（廠商名稱、匯款銀行、帳號）', '如有上述資料不完整經會計部門退件，待補齊資料繳交後，需按照補交日期重新計算匯款時間。']
     : ['收到請款單核對無誤後，於3-5個工作天匯款，急單貨款需填寫急件單。', '付款方式請填寫：現金、匯款、支票。', '請提供完整的廠商資訊（廠商名稱、匯款銀行、帳號）', '如申請人已經先行代付貨款給廠商，需再下方說明原因填寫並附上發票或收據，經單位主管（組長/課長）確認無誤後繳交請款單。', '如有上述資料不完整經會計部門退件，待補齊資料繳交後，需按照補交日期重新計算匯款時間。'];
@@ -166,7 +166,7 @@ function pay(doc, o) {
 }
 function pr(doc, o) {
   const e = o.emp, items = o.items || [], urgent = Number(doc.urgent);
-  const note = [doc.vendor ? '指定廠商原因：' + (doc.vendor_reason || '') : '', urgent ? '急件原因：' + (doc.urgent_reason || '') : '', Number(doc.gm_required) ? '電腦設備／生產設備，簽核至總經理' : '', doc.note || '', doc.buyer_note ? '採購說明：' + doc.buyer_note : ''].filter(Boolean).join('；');
+  const note = [doc.vendor ? '指定廠商原因：' + (doc.vendor_reason || '') : '', urgent ? '急件原因：' + (doc.urgent_reason || '') : '', Number(doc.gm_required) ? '電腦設備／生產設備，簽核至總經理' : '', Number(doc.self_buy) ? '申請人自行購買' + (doc.self_check === '超出' ? '（超出本人購買額度，經主管同意）：' + (doc.self_reason || '') : doc.self_check === '無權限' ? '（無購買額度，經主管指定）：' + (doc.self_reason || '') : '（本人額度內）') : '', doc.note || '', doc.buyer_note ? '採購說明：' + doc.buyer_note : ''].filter(Boolean).join('；');
   const rmk = urgent
     ? ['請購單統一交由總務分類處理。', '此請購單需由單位主管（組長/課長）說明急件原因，經確認請購資料無誤，總務/採購需再1-3個工作天內進行採購事宜，如需要多家廠商報價比價，則不再此限。', '請購需求日期填寫並非實際交期，需依照總務/採購與廠商訂購後實際交貨日期為準。', '此單急件需自行購買時，按照主管授權金額權限，呈報給不同主管簽核完成後購買，並在填寫請款單時連同此筆請購單一併繳交給會計處理。', '如請購單資料不完整經總務/採購退件，待補齊資料繳交後，需按照補交日期重新計算採購交期。']
     : ['請購單統一交由總務分類處理。', '各單位生產常用耗材（如：手套、口罩、紙張．．．等）用品，請自行管理庫存並提前提出申請採購。', '請購單收件後，經確認請購資料無誤，總務/採購需再3-5個工作天內進行採購事宜，如需要多家廠商報價比價，則不再此限。', '請購需求日期填寫並非實際交期，需依照總務/採購與廠商訂購後實際交貨日期為準。', '如請購單資料不完整經總務/採購退件，待補齊資料繳交後，需按照補交日期重新計算採購交期。'];

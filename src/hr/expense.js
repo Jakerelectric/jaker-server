@@ -5,7 +5,9 @@
  *   請款：請款廠商、請款目的、付款方式（現金／匯款／支票）、廠商匯款資訊、明細（科目／數量／單價／金額／發票號碼）
  *         申請人先代付要寫原因並附發票收據；急件要寫原因（會計當日 15:00 前收件 → 隔個上班日匯款，一般 3–5 個上班日）
  *   簽核：依主管金額授權表（直屬主管往上，到第一位額度夠的主管）
- *   處理：請購 → 總務收件 → 採購完成；請款 → 財務收件（算預計匯款日）→ 登記付款；財務可退件
+ *   自行購買／代墊：申請人不是總務、採購時，用申請人自己的金額授權（單筆＋當月＋當年累計）判斷能不能自己付；
+ *         額度內照常簽；超出或沒有授權（職等 1–3）標示出來，要直屬主管以上同意（主管核准即視為指定由申請人購買）
+ *   處理：請購 → 總務收件 → 採購完成（自行購買由申請人按「購買完成」）；請款 → 財務收件（算預計匯款日）→ 登記付款；財務可退件
  */
 module.exports = function expenseApi(h) {
   const { sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf } = h;
@@ -50,6 +52,20 @@ module.exports = function expenseApi(h) {
     return out;
   }
   const isDesk = c => c.ga || c.fin || c.admin || c.gm || c.roles.has('採購');
+  const isBuyer = (c, id) => { const r = c.org.rolesOf(id); return r.includes('總務') || r.includes('採購'); };
+  /** 本人購買額度：用申請人自己的金額授權，累計他自己買／代墊的金額（自行購買的請購單＋沒有請購單的代墊請款） */
+  async function selfUse(empId, except) {
+    const m = todayStr().slice(0, 7), y = todayStr().slice(0, 4), ex = except || '';
+    const [[a]] = await h.pool.query("SELECT COALESCE(SUM(CASE WHEN LEFT(created_at,7)=? THEN total END),0) AS month, COALESCE(SUM(CASE WHEN LEFT(created_at,4)=? THEN total END),0) AS year FROM hr_purchases WHERE emp_id=? AND self_buy=1 AND no<>? AND status IN ('簽核中','已核准','已收件','已完成')", [m, y, empId, ex]);
+    const [[b]] = await h.pool.query("SELECT COALESCE(SUM(CASE WHEN LEFT(created_at,7)=? THEN total END),0) AS month, COALESCE(SUM(CASE WHEN LEFT(created_at,4)=? THEN total END),0) AS year FROM hr_payments WHERE emp_id=? AND basis='代墊' AND no<>? AND status IN ('簽核中','已核准','已收件','已付款')", [m, y, empId, ex]);
+    return { month: Number(a.month) + Number(b.month), year: Number(a.year) + Number(b.year) };
+  }
+  async function selfInfo(c, empId, amount, except) {
+    const lim = c.org.limitOf(empId), use = await selfUse(empId, except), amt = Number(amount) || 0;
+    const L = lim ? { per_txn: Number(lim.per_txn), per_month: Number(lim.per_month), per_year: Number(lim.per_year) } : null;
+    const check = !L ? '無權限' : (amt <= L.per_txn && use.month + amt <= L.per_month && use.year + amt <= L.per_year) ? '額度內' : '超出';
+    return { check, limit: L, used: use, buyer: isBuyer(c, empId) };
+  }
 
   const api = {
     /* ===== 清單 ===== */
@@ -58,9 +74,9 @@ module.exports = function expenseApi(h) {
       const prs = await sql('SELECT * FROM hr_purchases WHERE emp_id=? ORDER BY id DESC LIMIT 100', [c.me.id]);
       const pays = await sql('SELECT * FROM hr_payments WHERE emp_id=? ORDER BY id DESC LIMIT 100', [c.me.id]);
       const out = { prs, pays, desk: isDesk(c), isGa: c.ga || c.admin || c.roles.has('採購'), isFin: c.fin || c.admin,
-        approvedPrs: await prsForPay(c) };
+        approvedPrs: await prsForPay(c), myBuy: await selfInfo(c, c.me.id, 0) };
       if (out.desk) {
-        out.deskPrs = (await sql("SELECT * FROM hr_purchases WHERE status IN ('已核准','已收件','已完成') ORDER BY FIELD(status,'已核准','已收件','已完成'), id DESC LIMIT 200")).map(p => Object.assign(p, { emp_name: name(p.emp_id) }));
+        out.deskPrs = (await sql("SELECT * FROM hr_purchases WHERE status IN ('已核准','已收件','已完成') AND COALESCE(self_buy,0)=0 ORDER BY FIELD(status,'已核准','已收件','已完成'), id DESC LIMIT 200")).map(p => Object.assign(p, { emp_name: name(p.emp_id) }));
         out.deskPays = (await sql("SELECT * FROM hr_payments WHERE status IN ('已核准','已收件','已付款') ORDER BY FIELD(status,'已核准','已收件','已付款'), urgent DESC, id DESC LIMIT 200")).map(p => Object.assign(p, { emp_name: name(p.emp_id) }));
       }
       return out;
@@ -85,8 +101,12 @@ module.exports = function expenseApi(h) {
         if (S(a.vendor) && !S(a.vendor_reason)) fail('有指定廠商時，要寫指定原因（並附上廠商規格、報價）。');
         if (a.urgent && !S(a.urgent_reason)) fail('急件請寫急件原因。');
       }
+      const selfBuy = a.self_buy && !isBuyer(c, c.me.id) ? 1 : 0;
+      const si = selfBuy ? await selfInfo(c, c.me.id, total, old && old.no) : null;
+      if (a.submit && selfBuy && si.check !== '額度內' && !S(a.self_reason)) fail(si.check === '無權限' ? '你沒有購買授權額度，要自行購買請寫原因，由主管核准指定。' : '金額超出你本人的購買額度，要自行購買請寫原因，由上一層主管同意。');
       const f = { emp_id: c.me.id, need_date: dateOrNull(a.need_date), reason: S(a.reason).slice(0, 2000), vendor: clip(a.vendor, 120) || null, vendor_reason: S(a.vendor_reason).slice(0, 1000) || null,
-        urgent: a.urgent ? 1 : 0, urgent_reason: S(a.urgent_reason).slice(0, 1000) || null, gm_required: a.gm_required ? 1 : 0, note: S(a.note).slice(0, 2000) || null, total, status: a.submit ? '簽核中' : '草稿' };
+        urgent: a.urgent ? 1 : 0, urgent_reason: S(a.urgent_reason).slice(0, 1000) || null, gm_required: a.gm_required ? 1 : 0, note: S(a.note).slice(0, 2000) || null, total, status: a.submit ? '簽核中' : '草稿',
+        self_buy: selfBuy, self_check: si ? si.check : null, self_reason: selfBuy ? (S(a.self_reason).slice(0, 1000) || null) : null };
       const cols = Object.keys(f);
       if (old) await sql('UPDATE hr_purchases SET ' + cols.map(k => '`' + k + '`=?').join(',') + ',updated_at=?,updated_by=? WHERE no=?', cols.map(k => f[k]).concat([nowStr(), c.me.id, no]));
       else await sql('INSERT INTO hr_purchases (no,' + cols.join(',') + ',created_at,updated_at,updated_by) VALUES (?' + ',?'.repeat(cols.length) + ',?,?,?)', [no].concat(cols.map(k => f[k]), [nowStr(), nowStr(), c.me.id]));
@@ -96,13 +116,21 @@ module.exports = function expenseApi(h) {
       if (a.submit) {
         const st = f.gm_required ? await startApproval(c, 'pr', no, c.me.id, 'gm', {}) : await startApproval(c, 'pr', no, c.me.id, 'amount', { amount: total });
         if (st === 'done') await setDocStatus('pr', no, '已核准');
-        audit(c.me.id, '送出請購單', no, { total, gm: f.gm_required });
+        audit(c.me.id, '送出請購單', no, { total, gm: f.gm_required, self: f.self_check });
       }
       return api.prGet(c, { no });
     },
     async prDesk(c, a) {
       const p = await one('SELECT * FROM hr_purchases WHERE no=?', [S(a.no)]); if (!p) fail('找不到這張請購單。');
+      if (a.action === 'selfdone') {   // 自行購買：申請人自己按購買完成
+        if (p.emp_id !== c.me.id || !Number(p.self_buy)) fail('這張不是你自行購買的請購單。');
+        if (p.status !== '已核准') fail('核准後才能標記購買完成。');
+        await sql("UPDATE hr_purchases SET status='已完成', purchased_at=?, buyer_id=?, buyer_note=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, S(a.note).slice(0, 1000) || null, nowStr(), p.no]);
+        audit(c.me.id, '自行購買完成', p.no);
+        return api.prGet(c, { no: p.no });
+      }
       if (!(c.ga || c.admin || c.roles.has('採購'))) fail('只有總務、採購可以處理請購單。');
+      if (Number(p.self_buy) && ['receive', 'done'].includes(a.action)) fail('這張是申請人自行購買，由申請人自己按「購買完成」，不用總務收件。');
       if (a.action === 'receive') { if (p.status !== '已核准') fail('這張請購單目前不能收件。'); await sql("UPDATE hr_purchases SET status='已收件', ga_received_at=?, ga_id=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, nowStr(), p.no]); }
       else if (a.action === 'done') { if (!['已核准', '已收件'].includes(p.status)) fail('這張請購單目前不能標記完成。'); await sql("UPDATE hr_purchases SET status='已完成', purchased_at=?, buyer_id=?, buyer_note=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, S(a.note).slice(0, 1000) || null, nowStr(), p.no]); }
       else if (a.action === 'reject') { if (!S(a.note)) fail('退件請寫原因。'); await sql("UPDATE hr_purchases SET status='退回', buyer_note=?, updated_at=? WHERE no=?", ['總務退件：' + S(a.note).slice(0, 900), nowStr(), p.no]); }
@@ -156,9 +184,10 @@ module.exports = function expenseApi(h) {
         const fileCount = (old ? (await files('pay', no)).length : 0) + (Array.isArray(a.files) ? a.files.length : 0);
         if (a.advance && !fileCount) fail('先行代付要附上發票或收據的照片。');
       }
+      const selfCheck = basis === '代墊' && !isBuyer(c, c.me.id) ? (await selfInfo(c, c.me.id, total, old && old.no)).check : null;
       const f = { emp_id: c.me.id, payee: clip(a.payee, 120), purpose: S(a.purpose).slice(0, 1000), method, bank_info: S(a.bank_info).slice(0, 500) || null, pr_no: prNo,
         basis, over_amount: over, advance: a.advance ? 1 : 0, advance_reason: S(a.advance_reason).slice(0, 1000) || null, urgent: a.urgent ? 1 : 0, urgent_reason: S(a.urgent_reason).slice(0, 1000) || null,
-        note: S(a.note).slice(0, 2000) || null, total, status: a.submit ? '簽核中' : '草稿' };
+        note: S(a.note).slice(0, 2000) || null, total, status: a.submit ? '簽核中' : '草稿', self_check: selfCheck };
       const cols = Object.keys(f);
       if (old) await sql('UPDATE hr_payments SET ' + cols.map(k => '`' + k + '`=?').join(',') + ',updated_at=?,updated_by=? WHERE no=?', cols.map(k => f[k]).concat([nowStr(), c.me.id, no]));
       else await sql('INSERT INTO hr_payments (no,' + cols.join(',') + ',created_at,updated_at,updated_by) VALUES (?' + ',?'.repeat(cols.length) + ',?,?,?)', [no].concat(cols.map(k => f[k]), [nowStr(), nowStr(), c.me.id]));
