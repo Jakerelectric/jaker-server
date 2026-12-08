@@ -119,6 +119,12 @@ async function setupHr(app, { cfg, ROOT, log }) {
     return sql('SELECT a.*, e.name AS approver_name FROM hr_approvals a LEFT JOIN hr_employees e ON e.emp_id = a.approver_id WHERE a.doc_type=? AND a.doc_no=? AND a.round = (SELECT MAX(round) FROM hr_approvals WHERE doc_type=? AND doc_no=?) ORDER BY a.seq', [docType, no, docType, no]);
   }
   const DOC = { leave: { table: 'hr_leave_requests', label: '請假單' }, trip: { table: 'hr_trips', label: '出差單' }, ot: { table: 'hr_overtime', label: '加班單' }, pr: { table: 'hr_purchases', label: '請購／需求單' }, pay: { table: 'hr_payments', label: '請款單' } };
+  /** 個人通知：單據有進度（核准、退回、收件、付款）時通知申請人，登入後右上角 🔔 看得到 */
+  async function notify(empId, title, body, link) {
+    if (!empId) return;
+    try { await sql('INSERT INTO hr_notices (emp_id,title,body,link,created_at,updated_at) VALUES (?,?,?,?,?,?)', [empId, String(title).slice(0, 200), body ? String(body).slice(0, 500) : null, link || null, nowStr(), nowStr()]); } catch (e) { /* 通知失敗不影響單據 */ }
+  }
+  const DOC_LINK = { leave: 'leave', trip: 'trip', ot: 'ot', pr: 'expview/pr/', pay: 'expview/pay/' };
   async function setDocStatus(docType, no, status) {
     await sql('UPDATE `' + DOC[docType].table + '` SET status=?, updated_at=? WHERE no=?', [status, nowStr(), no]);
   }
@@ -150,7 +156,14 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const [[unack]] = await pool.query('SELECT COUNT(*) AS n FROM hr_announcements a WHERE need_ack=1 AND (publish_on IS NULL OR publish_on<=?) AND (expire_on IS NULL OR expire_on>=?) AND NOT EXISTS (SELECT 1 FROM hr_announcement_reads r WHERE r.ann_id=a.id AND r.emp_id=?)', [todayStr(), todayStr(), c.me.id]);
       const [[ar]] = await pool.query("SELECT COUNT(*) AS n FROM hr_account_requests WHERE status='待審'");
       return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, canPay: PAY.canPay(c), accountRequests: c.hr || c.admin ? ar.n : 0, hasSignature: !!sig, unacked: unack.n,
-        isManager: Array.from(c.org.emps.keys()).some(id => c.org.chain(id)[0] === c.me.id), canPublish: canPublish(c), today: todayStr() };
+        notices: Number((await one('SELECT COUNT(*) AS n FROM hr_notices WHERE emp_id=? AND read_at IS NULL', [c.me.id])).n), isManager: Array.from(c.org.emps.keys()).some(id => c.org.chain(id)[0] === c.me.id), canPublish: canPublish(c), today: todayStr() };
+    },
+
+    /* ===== 個人通知 ===== */
+    async notices(c) {
+      const list = await sql('SELECT id, title, body, link, created_at, read_at FROM hr_notices WHERE emp_id=? ORDER BY id DESC LIMIT 50', [c.me.id]);
+      await sql('UPDATE hr_notices SET read_at=? WHERE emp_id=? AND read_at IS NULL', [nowStr(), c.me.id]);
+      return list;
     },
 
     /* ===== 公佈欄 ===== */
@@ -657,6 +670,12 @@ async function setupHr(app, { cfg, ROOT, log }) {
           await sql("UPDATE hr_overtime SET actual_hours=plan_hours, status='已完成', note=CONCAT(COALESCE(note,''), ?), updated_at=? WHERE no=?", ['［超過核准時數的部分主管未同意：' + S(a.comment).slice(0, 200) + '］', nowStr(), no]);
         } else await setDocStatus(docType, no, '退回');
       } else if (!(await currentStep(docType, no))) await setDocStatus(docType, no, ot && ot.actual_hours != null ? '已完成' : '已核准');
+      const fin = !ok || !(await currentStep(docType, no));
+      if (fin) {
+        const d = await one('SELECT * FROM `' + DOC[docType].table + '` WHERE no=?', [no]);
+        const link = DOC_LINK[docType] + (DOC_LINK[docType].endsWith('/') ? no : '');
+        if (d) await notify(d.emp_id, DOC[docType].label + ' ' + no + (ok ? ' 已核准' : ' 被退回'), ok ? (docType === 'pr' ? (d && Number(d.self_buy) ? '請自行購買，買好後在單據頁按「購買完成」。' : '已轉給總務／採購處理。') : docType === 'pay' ? '接下來由財務收件、安排付款。' : '') : '退回人：' + ((c.org.emp(c.me.id) || {}).name || c.me.id) + '；原因：' + S(a.comment).slice(0, 300), link);
+      }
       audit(c.me.id, ok ? '核准' : '退回', docType + ' ' + no, a.comment);
       return API.inbox(c);
     },
@@ -820,7 +839,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   };
 
   // 請購、請款、薪資（各自的檔案）
-  const H = { pool, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf };
+  const H = { notify, pool, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf };
   const PAY = payrollApi(H);
   Object.assign(API, expenseApi(H), PAY.api);
 

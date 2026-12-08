@@ -15,7 +15,9 @@ header h1{margin:0;font-size:18px}header p{margin:2px 0 0;font-size:13px;opacity
 .bar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .bar .lb{font-size:13px;color:var(--sub)}.bar .me{font-weight:600}
 .role{font-size:13px;background:var(--soft);color:var(--brand);padding:3px 10px;border-radius:99px}
-.bar .out{margin-left:auto;font-size:13px}
+.bar .bell{margin-left:auto;background:none;border:1px solid var(--line);border-radius:99px;padding:3px 10px;cursor:pointer;font-size:15px;position:relative}.bar .bell .dot{margin-left:4px}
+.bar .bell~.out{margin-left:0}.bar .out{margin-left:auto;font-size:13px}
+.nl{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto}.ni{display:block;padding:8px 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}.ni.new{border-left:4px solid var(--brand);background:var(--soft)}.ni:hover{border-color:var(--brand)}
 .nav{display:flex;gap:0;margin-top:14px;border-bottom:2px solid var(--line);overflow-x:auto}
 .nav a{font-size:15px;font-weight:600;padding:8px 16px;color:var(--sub);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}
 .nav a.on{color:var(--brand);border-bottom-color:var(--brand)}
@@ -198,9 +200,18 @@ async function boot() {
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
   $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
-    (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
+    (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<button type="button" class="bell" id="bell" title="通知">🔔<span id="bn"></span></button><a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
   $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
+  $('#bell').onclick = showNotices; bellCount();
+  if (!window._bellT) window._bellT = setInterval(() => { if (!document.hidden && TOKEN) refreshMe(); }, 120000);   // 每 2 分鐘更新通知數
   window.onhashchange = render; render();
+}
+/* 個人通知：單據核准、退回、收件、付款時通知申請人 */
+function bellCount() { const b = $('#bn'); if (b) b.innerHTML = ME.notices ? '<span class="dot">' + ME.notices + '</span>' : ''; }
+async function showNotices() {
+  const list = await api('notices'); ME.notices = 0; bellCount();
+  modal('<h3>我的通知</h3>' + (list.length ? '<div class="nl">' + list.map(n => '<a class="ni' + (n.read_at ? '' : ' new') + '" href="#' + esc(n.link || '') + '" data-close><b>' + esc(n.title) + '</b>' + (n.body ? '<div class="mute">' + esc(n.body) + '</div>' : '') + '<div class="note">' + esc(d16(n.created_at)) + '</div></a>').join('') + '</div>' : '<div class="empty">目前沒有通知</div>') +
+    '<div class="row" style="margin-top:10px"><button class="btn" data-close>關閉</button></div>');
 }
 function navHtml(cur) {
   const show = p => p === 'people' ? (ME.isManager || ME.roles.some(r => ['系統管理員', '總經理', '人資主管', '人資'].includes(r)))
@@ -215,7 +226,7 @@ async function render() {
   try { await (VIEWS[page] || VIEWS.home)(m, arg && decodeURIComponent(arg)); }
   catch (e) { m.innerHTML = '<div class="card empty">' + esc(e.message) + '</div>'; }
 }
-async function refreshMe() { try { ME = await api('me'); $('#nav').innerHTML = navHtml((location.hash.slice(1) || 'home').split('/')[0]); } catch (e) {} }
+async function refreshMe() { try { ME = await api('me'); $('#nav').innerHTML = navHtml((location.hash.slice(1) || 'home').split('/')[0]); bellCount(); } catch (e) {} }
 
 /* ---------------- 公佈欄 ---------------- */
 const VIEWS = {};

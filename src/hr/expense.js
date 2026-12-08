@@ -10,7 +10,7 @@
  *   處理：請購 → 總務收件 → 採購完成（自行購買由申請人按「購買完成」）；請款 → 財務收件（算預計匯款日）→ 登記付款；財務可退件
  */
 module.exports = function expenseApi(h) {
-  const { sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf } = h;
+  const { notify, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf } = h;
 
   async function isWorkday(d) {
     const cal = await sql('SELECT kind, workday FROM hr_calendar WHERE day=?', [d]);
@@ -132,9 +132,13 @@ module.exports = function expenseApi(h) {
       }
       if (!(c.ga || c.admin || c.roles.has('採購'))) fail('只有總務、採購可以處理請購單。');
       if (Number(p.self_buy) && ['receive', 'done'].includes(a.action)) fail('這張是申請人自行購買，由申請人自己按「購買完成」，不用總務收件。');
-      if (a.action === 'receive') { if (p.status !== '已核准') fail('這張請購單目前不能收件。'); await sql("UPDATE hr_purchases SET status='已收件', ga_received_at=?, ga_id=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, nowStr(), p.no]); }
-      else if (a.action === 'done') { if (!['已核准', '已收件'].includes(p.status)) fail('這張請購單目前不能標記完成。'); await sql("UPDATE hr_purchases SET status='已完成', purchased_at=?, buyer_id=?, buyer_note=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, S(a.note).slice(0, 1000) || null, nowStr(), p.no]); }
-      else if (a.action === 'reject') { if (!S(a.note)) fail('退件請寫原因。'); await sql("UPDATE hr_purchases SET status='退回', buyer_note=?, updated_at=? WHERE no=?", ['總務退件：' + S(a.note).slice(0, 900), nowStr(), p.no]); }
+      const me = nm(c, c.me.id), link = 'expview/pr/' + p.no;
+      if (a.action === 'receive') { if (p.status !== '已核准') fail('這張請購單目前不能收件。'); await sql("UPDATE hr_purchases SET status='已收件', ga_received_at=?, ga_id=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, nowStr(), p.no]);
+        await notify(p.emp_id, '請購／需求單 ' + p.no + ' 總務已收件', '收件人：' + me, link); }
+      else if (a.action === 'done') { if (!['已核准', '已收件'].includes(p.status)) fail('這張請購單目前不能標記完成。'); await sql("UPDATE hr_purchases SET status='已完成', purchased_at=?, buyer_id=?, buyer_note=?, updated_at=? WHERE no=?", [nowStr(), c.me.id, S(a.note).slice(0, 1000) || null, nowStr(), p.no]);
+        await notify(p.emp_id, '請購／需求單 ' + p.no + ' 採購完成', '採購人：' + me + (S(a.note) ? '；' + S(a.note).slice(0, 200) : '') + '。拿到發票或收據後可以轉請款單。', link); }
+      else if (a.action === 'reject') { if (!S(a.note)) fail('退件請寫原因。'); await sql("UPDATE hr_purchases SET status='退回', buyer_note=?, rejected_by=?, updated_at=? WHERE no=?", ['總務退件（' + me + '）：' + S(a.note).slice(0, 880), c.me.id, nowStr(), p.no]);
+        await notify(p.emp_id, '請購／需求單 ' + p.no + ' 被總務退件', '退件人：' + me + '；原因：' + S(a.note).slice(0, 300), link); }
       else fail('不支援的動作。');
       audit(c.me.id, '請購單處理 ' + a.action, p.no);
       return api.prGet(c, { no: p.no });
@@ -205,18 +209,22 @@ module.exports = function expenseApi(h) {
     async payDesk(c, a) {
       const p = await one('SELECT * FROM hr_payments WHERE no=?', [S(a.no)]); if (!p) fail('找不到這張請款單。');
       if (!(c.fin || c.admin)) fail('只有財務可以處理請款單。');
+      const me = nm(c, c.me.id), link = 'expview/pay/' + p.no;
       if (a.action === 'receive') {
         if (p.status !== '已核准') fail('這張請款單目前不能收件。');
         const now = nowStr(), d = now.slice(0, 10);
         // 急件：當日 15:00 前收件 → 隔個上班日；一般：3–5 個上班日（記最晚那天）
         const exp = p.urgent ? await addWorkdays(now.slice(11, 16) < '15:00' ? d : await addWorkdays(d, 1), 1) : await addWorkdays(d, 5);
         await sql("UPDATE hr_payments SET status='已收件', acc_received_at=?, acc_id=?, expected_pay_on=?, updated_at=? WHERE no=?", [now, c.me.id, exp, now, p.no]);
+        await notify(p.emp_id, '請款單 ' + p.no + ' 財務已收件', '收件人：' + me + '；預計 ' + exp + ' 付款', link);
       } else if (a.action === 'paid') {
         if (!['已核准', '已收件'].includes(p.status)) fail('這張請款單目前不能登記付款。');
         await sql("UPDATE hr_payments SET status='已付款', paid_on=?, pay_note=?, paid_by=?, paid_at=?, updated_at=? WHERE no=?", [dateOrNull(a.paid_on) || todayStr(), S(a.note).slice(0, 500) || null, c.me.id, nowStr(), nowStr(), p.no]);
+        await notify(p.emp_id, '請款單 ' + p.no + ' 已付款 $' + Math.round(Number(p.total)).toLocaleString(), '付款日 ' + (dateOrNull(a.paid_on) || todayStr()) + '（' + p.method + '）；登記人：' + me + (S(a.note) ? '；' + S(a.note).slice(0, 200) : ''), link);
       } else if (a.action === 'reject') {
         if (!S(a.note)) fail('退件請寫要補什麼。');
-        await sql("UPDATE hr_payments SET status='退回', pay_note=?, acc_received_at=NULL, expected_pay_on=NULL, updated_at=? WHERE no=?", ['會計退件：' + S(a.note).slice(0, 480), nowStr(), p.no]);
+        await sql("UPDATE hr_payments SET status='退回', pay_note=?, rejected_by=?, acc_received_at=NULL, expected_pay_on=NULL, updated_at=? WHERE no=?", ['會計退件（' + me + '）：' + S(a.note).slice(0, 460), c.me.id, nowStr(), p.no]);
+        await notify(p.emp_id, '請款單 ' + p.no + ' 被財務退件', '退件人：' + me + '；要補：' + S(a.note).slice(0, 300) + '。補齊後依補交日期重新計算付款時間。', link);
       } else fail('不支援的動作。');
       audit(c.me.id, '請款單處理 ' + a.action, p.no);
       return api.payGet(c, { no: p.no });
