@@ -838,7 +838,7 @@ VIEWS.expview = async (m, arg) => {
   if (kind === 'pay' && isFin && ['已核准', '已收件'].includes(x.status)) desk = '<div class="card"><h2>財務處理</h2><div class="row">' + (x.status === '已核准' ? '<button class="btn" data-act="receive">會計收件（自動算預計匯款日）</button>' : '') + '<input type="date" id="pdd" value="' + ME.today + '" style="width:auto"><button class="btn ok" data-act="paid">登記付款</button><button class="btn bad" data-act="reject">退件補資料</button></div></div>';
   m.innerHTML = '<div class="card"><h2>' + C.label + ' ' + esc(x.no) + ' ' + statusTag(x.status) + (Number(x.urgent) ? ' <span class="tag bad">急件</span>' : '') + '<span class="sp"></span><a class="btn s" href="/hr/print/' + kind + '/' + esc(x.no) + '" target="_blank">列印</a>' +
     (mine && ['草稿', '退回'].includes(x.status) ? '<a class="btn s p" href="#expedit/' + kind + '/' + esc(x.no) + '">修改</a>' : '') + (mine && ['草稿', '退回', '簽核中'].includes(x.status) ? '<button class="btn s bad" data-act="cancel">取消</button>' : '') +
-    (kind === 'pr' && mine && ['已核准', '已收件', '已完成'].includes(x.status) ? '<a class="btn s p" href="#expedit/pay/new?pr=' + esc(x.no) + '">轉請款單</a>' : '') + '</h2>' +
+    (kind === 'pr' && mine && ['已核准', '已收件', '已完成'].includes(x.status) ? '<a class="btn s p" href="#expedit/pay/new?pr=' + esc(x.no) + '">轉請款單</a>' : '') + (ME.roles.includes('系統管理員') && x.status !== '已取消' ? '<a class="btn s bad" href="#admin?void=' + esc(x.no) + '">作廢</a>' : '') + '</h2>' +
     '<div class="grid">' + info.filter(i => i[1]).map(i => kv(i[0], i[1])).join('') + '</div>' +
     '<div class="tw" style="margin-top:10px"><table><tr><th>#</th>' + C.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th class="r">金額</th></tr>' + r.items.map((it, i) => '<tr><td>' + (i + 1) + '</td>' + C.cols.map(([k]) => '<td' + (/qty|price/.test(k) ? ' class="r"' : '') + '>' + esc(k === 'price' ? money(it[k]) : it[k] == null ? '' : it[k]) + '</td>').join('') + '<td class="r">' + money(it.amount) + '</td></tr>').join('') +
     '<tr><th colspan="' + (C.cols.length + 1) + '" class="r">合計</th><td class="r"><b>' + money(x.total) + '</b></td></tr></table></div>' +
@@ -1017,7 +1017,11 @@ VIEWS.admin = async m => {
     (ar.rows.length ? '<div class="tw"><table><tr><th>申請時間</th><th>工號</th><th>姓名</th><th>部門・職稱</th><th>到職日</th><th>說明</th><th>狀態</th><th></th></tr>' + ar.rows.map(r => '<tr><td>' + esc(d16(r.created_at)) + '</td><td>' + esc(r.final_emp_id || r.emp_id || '（無）') + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.dept || '') + (r.title ? '・' + esc(r.title) : '') + '</td><td>' + esc(d10(r.join_date)) + '</td><td>' + esc(r.note || '') + (r.mobile ? '<div class="mute">' + esc(r.mobile) + '</div>' : '') + '</td><td>' +
       (r.status === '待審' ? '<span class="tag warn">待審</span>' : '<span class="tag ' + (r.status === '核准' ? 'ok' : 'bad') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.reviewer || '') + (r.result_note ? '：' + esc(r.result_note) : '') + '</div>') + '</td><td>' +
       (r.status === '待審' ? '<button class="btn s ok" data-arok="' + r.id + '">核准</button> <button class="btn s bad" data-arno="' + r.id + '">駁回</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">目前沒有申請</div>') + '</div>';
-  m.innerHTML = reqCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，更新一次會一起更新。</p></div>' : '') +
+  const voidCard = d.isAdmin ? '<div class="card"><h2>單據作廢<span class="sp"></span><span class="who">只有系統管理員看得到；測試單、開錯的單用</span></h2>' +
+    '<div class="row"><select id="vt" style="width:auto">' + opt([{ v: 'pr', t: '請購／需求單 PR' }, { v: 'pay', t: '請款單 PY' }, { v: 'leave', t: '請假單' }, { v: 'ot', t: '加班單' }, { v: 'trip', t: '出差單' }]) + '</select>' +
+    '<input type="text" id="vno" placeholder="單號，例如 PR20261208001" style="flex:1;min-width:180px"><button class="btn" id="vfind">查詢</button></div><div id="vres"></div>' +
+    '<p class="note">作廢後單據變成「已取消」：待簽的關卡會略過，不算入特休、加班、請款金額與額度；單據和簽核紀錄都會留著，系統紀錄寫明誰、何時、原因。不會真的刪除。</p></div>' : '';
+  m.innerHTML = reqCard + voidCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，更新一次會一起更新。</p></div>' : '') +
     '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
@@ -1035,6 +1039,21 @@ VIEWS.admin = async m => {
   api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });
   $('#sigf').onchange = async e => { const f = await fileToB64(e.target.files[0]); const r = await run('signatureSave', { file: f }, '簽名檔已更新'); $('#sigp').innerHTML = '<img src="' + r.preview + '" style="max-height:70px">'; refreshMe(); };
   m.querySelectorAll('[data-ra]').forEach(s => s.onchange = async () => { if (!s.value) return; await run('roleSet', { emp_id: s.value, role: s.dataset.ra, on: true }, '已加入'); re(); });
+    if (d.isAdmin) {
+    const vt = $('#vt'), vno = $('#vno'), vres = $('#vres');
+    const vfind = async () => { const no = vno.value.trim(); if (!no) return; const auto = { PR: 'pr', PY: 'pay' }[no.slice(0, 2).toUpperCase()]; if (auto) vt.value = auto;
+      try { const r = await api('docLookup', { doc_type: vt.value, doc_no: no });
+        vres.innerHTML = '<div class="side" style="margin-top:8px"><b>' + esc(r.label) + ' ' + esc(r.doc_no) + '</b> ' + statusTag(r.status) + '<div>' + esc(r.who) + '｜' + esc(r.title) + '</div><div class="mute">' + esc(r.detail) + '</div>' +
+          (r.pays.length ? '<div class="warnline">這張還有請款單：' + r.pays.map(p => esc(p.no) + '（' + esc(p.status) + '）').join('、') + '</div><label><input type="checkbox" id="vwp"> 連同請款單一起作廢</label>' : '') +
+          (r.status === '已取消' ? '<div class="mute">已經是取消狀態。</div>' : '<label class="f" style="margin-top:6px"><span>作廢原因</span><input type="text" id="vwhy" placeholder="例如：測試單"></label><label><input type="checkbox" id="vsil"> 不要通知申請人（測試單用）</label><div class="row" style="margin-top:6px"><button class="btn bad" id="vgo">作廢這張單</button></div>') + '</div>';
+        const go = $('#vgo'); if (go) go.onclick = async () => { const why = $('#vwhy').value.trim(); if (!why) { toast('請寫作廢原因', true); return; }
+          if (!confirm('確定作廢 ' + r.doc_no + '？')) return;
+          const x = await run('docVoid', { doc_type: r.doc_type, doc_no: r.doc_no, reason: why, withPays: $('#vwp') ? $('#vwp').checked : false, silent: $('#vsil').checked }, '已作廢');
+          toast('已作廢：' + x.voided.join('、')); vfind(); };
+      } catch (e) { vres.innerHTML = '<div class="warnline" style="margin-top:8px">' + esc(e.message) + '</div>'; } };
+    $('#vfind').onclick = vfind; vno.onkeydown = e => { if (e.key === 'Enter') vfind(); };
+    const pv = new URLSearchParams(location.hash.split('?')[1] || '').get('void'); if (pv) { vno.value = pv; vfind(); vno.scrollIntoView({ block: 'center' }); }
+  }
   m.onclick = async e => {
     const ds = e.target.dataset;
     if (ds.arok) { const r = ar.rows.find(x => x.id == ds.arok);

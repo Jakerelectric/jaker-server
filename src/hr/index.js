@@ -94,7 +94,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
   /* ---------- 簽核 ---------- */
   async function usage(id) {
     const m = todayStr().slice(0, 7), y = todayStr().slice(0, 4);
-    const [[r]] = await pool.query("SELECT COALESCE(SUM(CASE WHEN LEFT(acted_at,7)=? THEN amount END),0) AS month, COALESCE(SUM(CASE WHEN LEFT(acted_at,4)=? THEN amount END),0) AS year FROM hr_approvals WHERE approver_id=? AND result='核准' AND amount IS NOT NULL", [m, y, id]);
+    const [[r]] = await pool.query("SELECT COALESCE(SUM(CASE WHEN LEFT(acted_at,7)=? THEN amount END),0) AS month, COALESCE(SUM(CASE WHEN LEFT(acted_at,4)=? THEN amount END),0) AS year FROM hr_approvals a WHERE approver_id=? AND result='核准' AND amount IS NOT NULL" +
+      " AND NOT EXISTS (SELECT 1 FROM hr_purchases x WHERE a.doc_type='pr' AND x.no=a.doc_no AND x.status='已取消')" +
+      " AND NOT EXISTS (SELECT 1 FROM hr_payments x WHERE a.doc_type='pay' AND x.no=a.doc_no AND x.status='已取消')", [m, y, id]);   // 作廢或取消的單不佔主管額度
     return { month: Number(r.month) || 0, year: Number(r.year) || 0 };
   }
   async function startApproval(c, docType, no, applicant, kind, opt) {
@@ -157,6 +159,39 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const [[ar]] = await pool.query("SELECT COUNT(*) AS n FROM hr_account_requests WHERE status='待審'");
       return { id: c.me.id, name: e ? e.name : c.me.name, roles: Array.from(c.roles), pendingApprovals: mine, canPay: PAY.canPay(c), accountRequests: c.hr || c.admin ? ar.n : 0, hasSignature: !!sig, unacked: unack.n,
         notices: Number((await one('SELECT COUNT(*) AS n FROM hr_notices WHERE emp_id=? AND read_at IS NULL', [c.me.id])).n), isManager: Array.from(c.org.emps.keys()).some(id => c.org.chain(id)[0] === c.me.id), canPublish: canPublish(c), today: todayStr() };
+    },
+
+    /* ===== 單據作廢（系統管理員）：測試單或開錯的單，任何狀態都能作廢；保留單據與紀錄，寫明誰、何時、原因 ===== */
+    async docLookup(c, a) {
+      if (!c.admin) fail('只有系統管理員可以作廢單據。');
+      const docType = S(a.doc_type), no = S(a.doc_no).toUpperCase();
+      if (!DOC[docType]) fail('單據種類不對。');
+      const d = await one('SELECT * FROM `' + DOC[docType].table + '` WHERE no=?', [no]); if (!d) fail('找不到 ' + DOC[docType].label + ' ' + no + '。');
+      const sum = await docSummary(c, docType, no) || {};
+      const pays = docType === 'pr' ? await sql("SELECT no, total, status FROM hr_payments WHERE pr_no=? AND status<>'已取消'", [no]) : [];
+      return { doc_type: docType, doc_no: no, label: DOC[docType].label, who: (c.org.emp(d.emp_id) || {}).name || d.emp_id, status: d.status, title: sum.title || '', detail: sum.detail || '', pays };
+    },
+    async docVoid(c, a) {
+      if (!c.admin) fail('只有系統管理員可以作廢單據。');
+      const docType = S(a.doc_type), no = S(a.doc_no).toUpperCase(), why = S(a.reason).slice(0, 300);
+      if (!DOC[docType]) fail('單據種類不對。');
+      if (!why) fail('作廢要寫原因（例如：測試單、開錯單）。');
+      const d = await one('SELECT * FROM `' + DOC[docType].table + '` WHERE no=?', [no]); if (!d) fail('找不到這張單。');
+      if (d.status === '已取消') fail('這張單已經是取消狀態。');
+      const voidOne = async (t, n) => {
+        await sql("UPDATE hr_approvals SET result='略過', comment=COALESCE(comment, ?) WHERE doc_type=? AND doc_no=? AND result='待簽'", ['系統管理員作廢', t, n]);
+        await setDocStatus(t, n, '已取消');
+        audit(c.me.id, '作廢單據', DOC[t].label + ' ' + n, why);
+      };
+      const done = [];
+      if (docType === 'pr') {
+        const pays = await sql("SELECT no FROM hr_payments WHERE pr_no=? AND status<>'已取消'", [no]);
+        if (pays.length && !a.withPays) fail('這張請購／需求單還有請款單：' + pays.map(p => p.no).join('、') + '。要一起作廢請勾「連同請款單一起作廢」。');
+        for (const p of pays) { await voidOne('pay', p.no); done.push(p.no); }
+      }
+      await voidOne(docType, no); done.unshift(no);
+      if (d.emp_id !== c.me.id && !a.silent) await notify(d.emp_id, DOC[docType].label + ' ' + no + ' 已由系統管理員作廢', '作廢人：' + ((c.org.emp(c.me.id) || {}).name || c.me.id) + '；原因：' + why, DOC_LINK[docType] + (DOC_LINK[docType].endsWith('/') ? no : ''));
+      return { ok: true, voided: done };
     },
 
     /* ===== 個人通知 ===== */
