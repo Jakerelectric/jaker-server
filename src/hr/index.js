@@ -980,7 +980,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       // 總務、採購、財務收件人的簽名與姓名
       for (const [k, n] of [['ga_id', 'gaName'], ['buyer_id', 'buyerName'], ['acc_id', 'accName']]) if (doc[k]) { extra[n] = (c.org.emp(doc[k]) || {}).name; if (!sigs[doc[k]]) sigs[doc[k]] = await sigDataUrl(doc[k]); }
       audit(me.id, '列印', type + ' ' + no);
-      res.set('Cache-Control', 'no-store').set('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+      res.set('Cache-Control', 'no-store').set('Content-Security-Policy', "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
         .type('html').send(renderPrint(type, doc, { emp, unit: unit ? unit.name : (emp.admin_dept || ''), approvals, sigs, ...extra }));
     } catch (e) { log('人資系統 列印錯誤', e); res.status(500).send('伺服器發生錯誤'); }
   });

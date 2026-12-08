@@ -1,18 +1,31 @@
 'use strict';
 /** 列印用紙本：版面照現行 Excel 表單，核准過的關卡貼上簽名檔 */
+const fs = require('fs'), path = require('path');
+// 品牌：Logo、英文 Oswald 字體（依 CIS 規範：主色藍 #0064F3、英文 Oswald、中文黑體）
+const BRAND = path.join(__dirname, '..', '..', 'public', 'hr', 'brand');
+const b64 = f => { try { return fs.readFileSync(path.join(BRAND, f)).toString('base64'); } catch (e) { return ''; } };
+const LOGO = b64('logo.png'), OSWALD = b64('Oswald-Medium.ttf');
+const EN = { '請假單': 'LEAVE APPLICATION', '加班申請單': 'OVERTIME APPLICATION', '請款單': 'PAYMENT REQUEST', '請購單': 'PURCHASE REQUISITION',
+  '國內出差費用申請單': 'DOMESTIC TRAVEL EXPENSE', '國外出差費用申請單': 'OVERSEAS TRAVEL EXPENSE', '國外出差計畫審核表': 'OVERSEAS TRAVEL PLAN' };
+/** 頁首：左邊公司 Logo、右邊單據名稱（中＋英），下方藍線（同信紙範本） */
+const brandHead = zh => '<div class="bh">' + (LOGO ? '<img class="logo" src="data:image/png;base64,' + LOGO + '" alt="傑克電機股份有限公司 JAKER ELECTRIC CO., LTD.">' : '<b>傑克電機股份有限公司</b>') +
+  '<div class="tt"><div class="zh">' + zh + '</div><div class="en">' + (EN[zh] || '') + '</div></div></div>';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => (n == null || n === '' ? '' : Math.round(Number(n)).toLocaleString('en-US'));
 const d10 = s => String(s || '').slice(0, 10), d16 = s => String(s || '').slice(0, 16);
 
 const CSS = `
-*{box-sizing:border-box}body{font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;color:#000;margin:0;background:#eee}
+*{box-sizing:border-box}body{font-family:"Noto Sans TC","Microsoft JhengHei","微軟正黑體","PingFang TC",sans-serif;color:#1a1a1a;margin:0;background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bh{display:flex;align-items:flex-end;justify-content:space-between;gap:10mm;border-bottom:2px solid #0064F3;padding-bottom:3mm;margin-bottom:5mm}.bh .logo{height:13mm;width:auto;display:block}
+.bh .tt{text-align:right}.bh .zh{font-size:24px;font-weight:700;letter-spacing:4px;line-height:1.2}.bh .en{font-family:"Oswald","Arial Narrow",sans-serif;font-weight:500;font-size:11px;letter-spacing:2px;color:#0064F3}
+.foot{margin-top:5mm;padding-top:2mm;border-top:.5px solid #c9cdd3;font-size:9.5px;color:#6B7280;display:flex;justify-content:space-between}.foot .co{font-family:"Oswald","Noto Sans TC",sans-serif;letter-spacing:.5px}
 .page{width:210mm;min-height:148mm;margin:10px auto;background:#fff;padding:12mm 12mm 10mm;position:relative}
 h1{font-size:20px;text-align:center;margin:0 0 2px;letter-spacing:6px}.co{text-align:center;font-size:13px;margin-bottom:8px}
 .meta{display:flex;justify-content:space-between;font-size:12px;margin:6px 0}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #000;padding:5px 6px;vertical-align:middle}th{background:#f2f2f2;font-weight:600;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #000;padding:5px 6px;vertical-align:middle}th{background:#eef4fe;font-weight:600;white-space:nowrap}
 .r{text-align:right}.c{text-align:center}.sig td{height:22mm;text-align:center;vertical-align:bottom;padding:2px}.sig th{width:16.6%}
 .sig img{max-width:100%;max-height:14mm;display:block;margin:0 auto}.sig .when{font-size:10px;color:#333}
-.stamp{position:absolute;top:10mm;right:14mm;border:3px solid #c00;color:#c00;font-size:22px;font-weight:700;padding:2px 10px;transform:rotate(-8deg)}
+.stamp{position:absolute;top:13mm;right:62mm;background:#fff;border:3px solid #c00;color:#c00;font-size:22px;font-weight:700;padding:2px 10px;transform:rotate(-8deg)}
 .note{font-size:11px;line-height:1.6;margin-top:6px}.rej{color:#c00;font-size:10px}
 .bar{text-align:center;margin:10px}.bar button{font-size:15px;padding:6px 18px}
 @media print{body{background:#fff}.page{margin:0;width:auto;min-height:0}.bar{display:none}@page{size:A4;margin:8mm}}`;
@@ -32,13 +45,14 @@ const sigInner = (img, name, when) => (img ? '<img src="' + img + '" alt="">' : 
 const sigCell = (img, name, when) => '<td>' + (img || name || when ? sigInner(img, name, when) : '') + '</td>';
 
 function wrap(title, body) {
-  return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' +
-    '<div class="bar"><button onclick="print()">列印</button></div>' + body + '</body></html>';
+  const font = OSWALD ? '@font-face{font-family:"Oswald";font-weight:500;src:url(data:font/ttf;base64,' + OSWALD + ') format("truetype")}' : '';
+  return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + font + CSS + '</style></head><body>' +
+    '<div class="bar"><button onclick="print()">列印</button></div>' + (body.includes('class="foot"') ? body : body.replace(/<\/div>$/, '<div class="foot"><span class="co">傑克電機股份有限公司　JAKER ELECTRIC CO., LTD.</span><span></span></div></div>')) + '</body></html>';
 }
 
 function leave(doc, o) {
   const e = o.emp, t = o.type || {};
-  const body = '<div class="page"><h1>請假單</h1><div class="co">傑克電機股份有限公司</div>' +
+  const body = '<div class="page">' + brandHead('請假單') +
     '<div class="meta"><span>單號：' + esc(doc.no) + (doc.paper ? '（紙本已收）' : '') + '</span><span>申請日期：' + esc(d10(doc.created_at)) + '</span></div>' +
     '<table><tr><th>姓名</th><td>' + esc(e.name) + '</td><th>員工編號</th><td>' + esc(doc.emp_id) + '</td><th>部門</th><td>' + esc(o.unit) + '</td></tr>' +
     '<tr><th>假別</th><td>' + esc(t.name || doc.type_code) + '</td><th>時數</th><td>' + esc(doc.hours) + ' 小時（' + (Math.round(Number(doc.hours) / 8 * 100) / 100) + ' 天）</td><th>職務代理人</th><td>' + esc(o.agent || '') + '</td></tr>' +
@@ -67,7 +81,7 @@ function trip(doc, o) {
       '<tr><th>實際核發費用（總經理）</th><td class="r">' + money(doc.granted_amount) + '</td><th>剩餘金額</th><td class="r">' + money(doc.remain_amount) + '</td></tr></table>' +
       (items.length ? '<div style="height:6px"></div><table>' + head + rows + '</table>' : '');
   } else money_block = '<table>' + head + rows + '<tr><th colspan="' + (foreign ? 5 : 3) + '" class="r">合計（新台幣）</th><td class="r"><b>' + money(doc.total_twd != null ? doc.total_twd : tot) + '</b></td><td></td></tr></table>';
-  const body = '<div class="page">' + (doc.urgent ? '<div class="stamp">急件</div>' : '') + '<h1>' + esc(TRIP_TITLE[doc.kind]) + '</h1><div class="co">傑克電機股份有限公司</div>' +
+  const body = '<div class="page">' + (doc.urgent ? '<div class="stamp">急件</div>' : '') + brandHead(esc(TRIP_TITLE[doc.kind])) +
     '<div class="meta"><span>單號：' + esc(doc.no) + (doc.plan_no ? '　計畫單號：' + esc(doc.plan_no) : '') + '</span><span>申請日期：' + esc(d10(doc.created_at)) + '</span></div>' +
     '<table><tr><th>申請人</th><td>' + esc(e.name) + '（' + esc(doc.emp_id) + '）</td><th>部門</th><td>' + esc(o.unit) + '</td></tr>' +
     '<tr><th>出差期間</th><td>' + esc(d16(doc.start_at)) + ' 至 ' + esc(d16(doc.end_at)) + '</td><th>同行人員</th><td>' + esc(doc.companions || '') + '</td></tr>' +
@@ -84,7 +98,7 @@ function trip(doc, o) {
 
 function ot(doc, o) {
   const e = o.emp, done = doc.actual_hours != null;
-  const body = '<div class="page"><h1>加班申請單</h1><div class="co">傑克電機股份有限公司</div>' +
+  const body = '<div class="page">' + brandHead('加班申請單') +
     '<div class="meta"><span>單號：' + esc(doc.no) + (doc.paper ? '（紙本已收）' : '') + '</span><span>申請日期：' + esc(d10(doc.created_at)) + '</span></div>' +
     '<table><tr><th>姓名</th><td>' + esc(e.name) + '</td><th>員工編號</th><td>' + esc(doc.emp_id) + '</td><th>部門</th><td>' + esc(o.unit) + '</td></tr>' +
     '<tr><th>加班日期</th><td>' + esc(d10(doc.day)) + '</td><th>類別</th><td>' + esc(doc.kind) + '</td><th>處理方式</th><td>' + (Number(doc.comp) ? '換補休' : '領加班費') + '</td></tr>' +
@@ -99,7 +113,7 @@ function ot(doc, o) {
 
 /* ===== 請購單、請款單：照現行 Excel 表單的版面 ===== */
 const XCSS = `
-.xf{font-family:"Times New Roman","PMingLiU","新細明體","Microsoft JhengHei",serif;font-size:14px}
+.xf{font-size:13.5px}
 .xf h1{font-size:30px;letter-spacing:2px;margin:0 0 10px;font-weight:700}
 .xf table{font-size:14px}.xf td{border:1px solid #000;padding:3px 6px;height:8.2mm}
 .xf .hd td{border:1px solid #000}.xf .lb{white-space:nowrap}
@@ -133,7 +147,7 @@ function pay(doc, o) {
   const rmk = urgent
     ? ['此請款單需由單位主管（組長/課長）說明急件原因，當日15:00前收到請款單核對無誤後，於隔日匯款，如遇假日則順延至下一個上班日匯款。', '付款方式請填寫：現金、匯款、支票。', '請提供完整的廠商資訊（廠商名稱、匯款銀行、帳號）', '如有上述資料不完整經會計部門退件，待補齊資料繳交後，需按照補交日期重新計算匯款時間。']
     : ['收到請款單核對無誤後，於3-5個工作天匯款，急單貨款需填寫急件單。', '付款方式請填寫：現金、匯款、支票。', '請提供完整的廠商資訊（廠商名稱、匯款銀行、帳號）', '如申請人已經先行代付貨款給廠商，需再下方說明原因填寫並附上發票或收據，經單位主管（組長/課長）確認無誤後繳交請款單。', '如有上述資料不完整經會計部門退件，待補齊資料繳交後，需按照補交日期重新計算匯款時間。'];
-  const body = '<div class="page xf">' + (urgent ? '<div class="stamp">急件</div>' : '') + '<h1 class="c">傑克電機請款單</h1>' +
+  const body = '<div class="page xf">' + (urgent ? '<div class="stamp">急件</div>' : '') + brandHead('請款單') +
     '<table class="hd"><colgroup><col style="width:62%"><col></colgroup>' +
     '<tr><td>申請日期:' + esc(ymd(doc.created_at)) + '</td><td>申請人：' + esc(e.name) + '</td></tr>' +
     '<tr><td>請款廠商:' + esc(doc.payee || '') + '</td><td>申請部門:' + esc(o.unit) + '</td></tr>' +
@@ -147,7 +161,7 @@ function pay(doc, o) {
     '<table class="sg"><tr><td>申請人:' + personSig(doc.emp_id, e.name, doc.created_at, o) + '</td><td>財務:' + personSig(doc.acc_id, o.accName, null, o) + '</td><td>會計收件日期:' + esc(ymd(doc.acc_received_at)) +
       (doc.expected_pay_on ? '<span class="sub"><br>預計匯款日 ' + esc(ymd(doc.expected_pay_on)) + '</span>' : '') + '</td></tr>' +
     '<tr><td>主管:' + slotSig('主管', o) + '</td><td>' + (urgent ? '廠長/部長:' : '部長:') + slotSig('廠長/部長', o) + '</td><td>總經理:' + slotSig('總經理', o) + '</td></tr></table>' +
-    '<div class="sub" style="text-align:right;margin-top:4px">單號 ' + esc(doc.no) + '　狀態：' + esc(doc.status) + '</div></div>';
+    '<div class="foot"><span class="co">傑克電機股份有限公司　JAKER ELECTRIC CO., LTD.</span><span>單號 ' + esc(doc.no) + '　狀態：' + esc(doc.status) + '</span></div></div>';
   return wrap('請款單 ' + doc.no, body).replace('</style>', XCSS + '</style>');
 }
 function pr(doc, o) {
@@ -156,7 +170,7 @@ function pr(doc, o) {
   const rmk = urgent
     ? ['請購單統一交由總務分類處理。', '此請購單需由單位主管（組長/課長）說明急件原因，經確認請購資料無誤，總務/採購需再1-3個工作天內進行採購事宜，如需要多家廠商報價比價，則不再此限。', '請購需求日期填寫並非實際交期，需依照總務/採購與廠商訂購後實際交貨日期為準。', '此單急件需自行購買時，按照主管授權金額權限，呈報給不同主管簽核完成後購買，並在填寫請款單時連同此筆請購單一併繳交給會計處理。', '如請購單資料不完整經總務/採購退件，待補齊資料繳交後，需按照補交日期重新計算採購交期。']
     : ['請購單統一交由總務分類處理。', '各單位生產常用耗材（如：手套、口罩、紙張．．．等）用品，請自行管理庫存並提前提出申請採購。', '請購單收件後，經確認請購資料無誤，總務/採購需再3-5個工作天內進行採購事宜，如需要多家廠商報價比價，則不再此限。', '請購需求日期填寫並非實際交期，需依照總務/採購與廠商訂購後實際交貨日期為準。', '如請購單資料不完整經總務/採購退件，待補齊資料繳交後，需按照補交日期重新計算採購交期。'];
-  const body = '<div class="page xf">' + (urgent ? '<div class="stamp">急件</div>' : '') + '<h1 class="c">傑克電機請購單</h1>' +
+  const body = '<div class="page xf">' + (urgent ? '<div class="stamp">急件</div>' : '') + brandHead('請購單') +
     '<table class="hd"><colgroup><col style="width:52%"><col></colgroup>' +
     '<tr><td>請購日期:' + esc(ymd(doc.created_at)) + '</td><td>申請人：' + esc(e.name) + '</td></tr>' +
     '<tr><td>需求日期:' + esc(ymd(doc.need_date)) + '</td><td>申請部門:' + esc(o.unit) + '</td></tr>' +
@@ -169,7 +183,7 @@ function pr(doc, o) {
     '<div class="rmk"><b>備註事項:</b>' + rmk.map((t, i) => (i + 1) + '. ' + esc(t)).join('<br>') + '</div>' +
     '<table class="sg" style="margin-top:8mm"><tr><td>申請人:' + personSig(doc.emp_id, e.name, doc.created_at, o) + '</td><td>總務:' + personSig(doc.ga_id, o.gaName, null, o) + '<br>採購:' + personSig(doc.buyer_id, o.buyerName, doc.purchased_at, o) + '</td><td>總務收件日期:' + esc(ymd(doc.ga_received_at)) + '</td></tr>' +
     '<tr><td>主管:' + slotSig('主管', o) + '</td><td>廠長/部長:' + slotSig('廠長/部長', o) + '</td><td>總經理:' + slotSig('總經理', o) + '</td></tr></table>' +
-    '<div class="sub" style="text-align:right;margin-top:4px">單號 ' + esc(doc.no) + (doc.erp_no ? '　鼎新 ' + esc(doc.erp_no) : '') + '　狀態：' + esc(doc.status) + '</div></div>';
+    '<div class="foot"><span class="co">傑克電機股份有限公司　JAKER ELECTRIC CO., LTD.</span><span>單號 ' + esc(doc.no) + (doc.erp_no ? '　鼎新 ' + esc(doc.erp_no) : '') + '　狀態：' + esc(doc.status) + '</span></div></div>';
   return wrap('請購單 ' + doc.no, body).replace('</style>', XCSS + '</style>');
 }
 
