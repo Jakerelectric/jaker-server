@@ -33,7 +33,7 @@ module.exports = function expenseApi(h) {
   const cleanItems = (items, keys) => (Array.isArray(items) ? items : []).map((x, i) => {
     const o = {}; keys.forEach(k => { o[k] = x[k]; });
     o.qty = num(x.qty); o.price = num(x.price); o.amount = num(x.amount);
-    if (o.amount == null && o.qty != null && o.price != null) o.amount = Math.round(o.qty * o.price * 100) / 100;
+    if (o.qty != null && o.price != null) o.amount = Math.round(o.qty * o.price * 100) / 100;
     o.sort = i + 1; return o;
   }).filter(x => S(x.name || x.detail) && x.amount != null).slice(0, 30);
   const unitName = (c, empId) => { const e = c.org.emp(empId) || {}, u = c.org.units.get(e.unit_code); return u ? u.name : (e.admin_dept || ''); };

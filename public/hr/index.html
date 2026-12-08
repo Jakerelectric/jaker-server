@@ -748,15 +748,17 @@ VIEWS.expedit = async (m, arg) => {
   m.innerHTML = '<div class="card"><h2>' + (doc.no ? '修改' : '新增') + C.label + (doc.no ? ' <span class="mute">' + esc(doc.no) + '</span>' : '') + '</h2><form id="xf">' + head +
     '<div id="ur"' + (Number(doc.urgent) ? '' : ' style="display:none"') + '>' + F('urgent_reason', '急件原因（由單位主管說明）') + '</div>' +
     '<h3>' + (kind === 'pr' ? '品名明細' : '付款明細') + '</h3><div class="tw"><table class="items"><thead><tr>' + C.cols.map(([k, t]) => '<th>' + t + '</th>').join('') + '<th>金額</th><th></th></tr></thead><tbody id="its">' + (items.length ? items : [{}, {}]).map(itemRow).join('') + '</tbody></table></div>' +
-    '<div class="row"><button type="button" class="btn s" id="addi">＋加一列</button><span style="flex:1"></span><b id="tot"></b></div>' +
+    '<div class="row"><button type="button" class="btn s" id="addi">＋加一列</button><span class="mute" style="font-size:13px">金額＝數量×單價，會自動算；有折扣請另加一列「折扣」，只填負的金額（例如 -500）。</span><span style="flex:1"></span><b id="tot"></b></div>' +
     F('note', '備註') + '<label class="f"><span>附件（' + (kind === 'pr' ? '規格、報價' : '發票、收據照片') + '，可多選）</span><input type="file" id="xfiles" multiple accept="image/*,application/pdf"></label>' +
     (files.length ? '<div class="mute">已附：' + files.map(f => '<a href="/hr/file/' + f.id + '" target="_blank">' + esc(f.name) + '</a>').join('、') + '</div>' : '') +
     '<div class="row" style="margin-top:12px"><button class="btn p">送出簽核</button><button type="button" class="btn" id="draft">先存草稿</button><a class="btn" href="#exp">返回</a></div></form>' +
     (kind === 'pay' ? '<p class="note">請提供完整的廠商資訊並填付款方式。有發票請填發票號碼並附照片；資料不完整經會計退件，補齊後依補交日期重新計算匯款時間。</p>' : '<p class="note">各單位常用耗材（手套、口罩、紙張等）請先確認庫存，提早申請。</p>') + '</div>';
   const f = $('#xf'), tb = $('#its');
-  const calc = () => { let t = 0; tb.querySelectorAll('tr').forEach(r => { const q = Number(r.querySelector('[data-k=qty]').value), p = Number(r.querySelector('[data-k=price]').value), a = r.querySelector('[data-k=amount]');
-    if (q && p && (a.dataset.auto === '1' || !a.value)) { a.value = Math.round(q * p * 100) / 100; a.dataset.auto = '1'; } t += Number(a.value) || 0; }); $('#tot').textContent = '合計 $' + money(t); };
-  tb.oninput = e => { if (e.target.dataset.k === 'amount') e.target.dataset.auto = ''; calc(); }; calc();
+  // 數量或單價一改，金額就重算（數量 × 單價）；兩個都有填時以乘出來的為準，沒填單價的才可以直接打金額
+  const rowAmt = r => { const qv = r.querySelector('[data-k=qty]').value, pv = r.querySelector('[data-k=price]').value, a = r.querySelector('[data-k=amount]');
+    if (qv !== '' && pv !== '' && !isNaN(qv) && !isNaN(pv)) a.value = Math.round(Number(qv) * Number(pv) * 100) / 100; };
+  const calc = () => { let t = 0; tb.querySelectorAll('tr').forEach(r => { t += Number(r.querySelector('[data-k=amount]').value) || 0; }); $('#tot').textContent = '合計 $' + money(t); };
+  tb.oninput = e => { const k = e.target.dataset.k; if (k === 'qty' || k === 'price') rowAmt(e.target.closest('tr')); calc(); }; calc();
   $('#addi').onclick = () => tb.insertAdjacentHTML('beforeend', itemRow({}));
   tb.onclick = e => { if (e.target.dataset.del !== undefined) { e.target.closest('tr').remove(); calc(); } };
   f.urgent.onchange = () => { $('#ur').style.display = f.urgent.checked ? '' : 'none'; };
