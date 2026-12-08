@@ -75,6 +75,10 @@ input.q{margin-bottom:10px}
 /* 規章與表單：每列同樣的欄寬，不同分類也對齊 */
 .dl{display:grid;grid-template-columns:minmax(0,1fr) 120px 140px 190px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .dl.dh{font-size:12px;color:var(--sub);padding:4px 0}.dl .dt{font-weight:600;word-break:break-word}.dl .da{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+/* 請假頁：左邊申請表、右邊特休資訊，依螢幕寬度分配 */
+.lvg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px;align-items:start;margin-bottom:12px}.lvg>.card{margin:0}
+.lt{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;margin-top:6px;font-size:13px}.lt>div{display:flex;flex-direction:column}.lt .mute{font-size:12px}
+@media (max-width:900px){.lvg{grid-template-columns:1fr}}
 /* 大螢幕：內容放寬 */
 @media (min-width:1280px){.wrap{max-width:1200px}header{padding-left:calc((100% - 1200px)/2 + 14px);padding-right:calc((100% - 1200px)/2 + 14px)}}
 @media (min-width:1680px){.wrap{max-width:1400px}header{padding-left:calc((100% - 1400px)/2 + 14px);padding-right:calc((100% - 1400px)/2 + 14px)}}
@@ -595,17 +599,17 @@ VIEWS.leave = async m => {
   const mine = p.leaves.map(l => '<tr><td>' + esc(l.no) + '</td><td>' + esc(l.type_name) + '</td><td>' + esc(d16(l.start_at)) + ' ～ ' + esc(d16(l.end_at).slice(5)) + '</td><td>' + esc(l.hours) + '</td><td>' + statusTag(l.status) + '</td><td class="row">' +
     '<a class="btn s" href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a>' + (['退回', '預計'].includes(l.status) ? '<button class="btn s" data-re="' + esc(l.no) + '">' + (l.status === '預計' ? '送出' : '修改重送') + '</button>' : '') +
     (['簽核中', '預計', '退回'].includes(l.status) || (l.status === '已核准' && l.start_at > ME.today) ? '<button class="btn s bad" data-cx="' + esc(l.no) + '">取消</button>' : '') + '</td></tr>').join('');
-  m.innerHTML = '<div class="grid"><div class="card"><h2>請假申請</h2><form id="lf">' +
+  m.innerHTML = '<div class="lvg"><div class="card"><h2>請假申請</h2><form id="lf">' +
     (isHr ? '<label class="f"><span>幫同仁補登（人資）</span><select name="emp_id">' + opt(p.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '（我自己）') + '</select></label><label id="apw" style="display:none"><input type="checkbox" name="approved"> 紙本假單已簽核完成（直接記為已核准）</label>' : '') +
     '<div class="fg"><label class="f"><span>假別</span><select name="type_code">' + opt(types.map(t => ({ v: t.code, t: t.name + '（' + t.paid + '）' }))) + '</select></label>' +
-    '<label class="f"><span>職務代理人</span><select name="agent_id">' + opt(p.staff.filter(s => s.emp_id !== ME.id).map(s => ({ v: s.emp_id, t: s.name })), '', '（不指定）') + '</select></label>' +
+    '<label class="f"><span>職務代理人</span><select name="agent_id">' + opt(p.staff.filter(s => s.emp_id !== ME.id).map(s => ({ v: s.emp_id, t: s.name })), '', '（不指定）') + '</select></label></div><div class="fg">' +
     '<label class="f"><span>開始</span>' + dtInput('start_at', '', '08:00', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', '', '17:00', true) + '</label></div>' +
     '<div id="hrs" class="mute" style="margin-bottom:8px"></div><label class="f"><span>事由</span><textarea name="reason" rows="2"></textarea></label>' +
     '<label class="f" id="proofw"><span>證明文件</span><input type="file" name="_file" accept="image/*,application/pdf"></label>' +
     '<div class="row"><button class="btn p" name="go">送出簽核</button><button type="button" class="btn" id="planb">只登記預計休假（不送簽）</button><label><input type="checkbox" name="paper"> 我會另外交紙本</label></div>' +
     '<p class="mute">請假 3 天（含）以上，直屬主管核准後會再送部門主管。送出後可以按「列印」印出有簽名的紙本。</p></form></div>' +
     '<div class="card"><h2>我的特休</h2>' + (a ? '<div class="big">' + (a.left / 8).toFixed(1).replace(/\.0$/, '') + ' 天</div><div class="mute">' + esc(a.period.label) + '：' + esc(a.period.start) + ' ～ ' + esc(a.period.end) + '（不含），共 ' + a.totalHours / 8 + ' 天</div><div class="mute">已休 ' + a.used + ' 小時 · 簽核中 ' + a.booked + ' 小時 · 預計 ' + a.plan + ' 小時</div>' : '<div class="empty">人資還沒填你的到職日</div>') +
-    (p.compHours != null ? '<div class="mute" style="margin-top:6px">可補休：<b>' + p.compHours + '</b> 小時（加班選「換補休」並確認實際時數後累積）</div>' : '') + '<div class="side mute">假別說明：' + types.map(t => esc(t.name) + '（' + esc(t.paid) + (t.yearly_cap_hours ? '，一年 ' + t.yearly_cap_hours / 8 + ' 天' : '') + (t.need_proof ? '，要附證明' : '') + '）').join('、') + '</div></div></div>' +
+    (p.compHours != null ? '<div class="mute" style="margin-top:6px">可補休：<b>' + p.compHours + '</b> 小時（加班選「換補休」並確認實際時數後累積）</div>' : '') + '<div class="side"><b style="font-size:13px">假別說明</b><div class="lt">' + types.map(t => '<div><b>' + esc(t.name) + '</b><span class="mute">' + esc(t.paid) + (t.yearly_cap_hours ? '・一年 ' + t.yearly_cap_hours / 8 + ' 天' : '') + (t.need_proof ? '・要附證明' : '') + '</span></div>').join('') + '</div></div></div></div>' +
     '<div class="card"><h2>我的假單</h2>' + (mine ? '<div class="tw"><table><tr><th>單號</th><th>假別</th><th>時間</th><th>時數</th><th>狀態</th><th></th></tr>' + mine + '</table></div>' : '<div class="empty">還沒有請過假</div>') + '</div>' +
     (isHr || ME.roles.includes('總經理') ? '<div class="card"><h2>每月請假統計（給薪資用）</h2><div class="row"><input type="month" id="exm" value="' + ME.today.slice(0, 7) + '" style="width:auto"><button class="btn" id="exb">下載 CSV</button></div></div>' : '');
   const f = $('#lf');
