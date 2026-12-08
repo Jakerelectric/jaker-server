@@ -977,6 +977,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (type === 'ot') extra.month = await otMonth(doc.emp_id, String(doc.day).slice(0, 7), '');
       if (type === 'pr') extra.items = await sql('SELECT * FROM hr_purchase_items WHERE pr_no=? ORDER BY sort', [no]);
       if (type === 'pay') extra.items = await sql('SELECT * FROM hr_payment_items WHERE pay_no=? ORDER BY sort', [no]);
+      // 總務、採購、財務收件人的簽名與姓名
+      for (const [k, n] of [['ga_id', 'gaName'], ['buyer_id', 'buyerName'], ['acc_id', 'accName']]) if (doc[k]) { extra[n] = (c.org.emp(doc[k]) || {}).name; if (!sigs[doc[k]]) sigs[doc[k]] = await sigDataUrl(doc[k]); }
       audit(me.id, '列印', type + ' ' + no);
       res.set('Cache-Control', 'no-store').set('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
         .type('html').send(renderPrint(type, doc, { emp, unit: unit ? unit.name : (emp.admin_dept || ''), approvals, sigs, ...extra }));
