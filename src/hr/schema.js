@@ -110,7 +110,7 @@ const TABLES = {
     ['method', V(10), '付款方式（現金／匯款／支票）'], ['bank_info', V(500), '廠商名稱、匯款銀行、帳號'], ['pr_no', V(20), '對應請購單號'],
     ['basis', V(10), '請款依據（請購／代墊／固定）'], ['over_amount', D, '超出請購／需求單核准金額'], ['advance', B, '申請人先行代付'], ['advance_reason', T, '代付原因'], ['urgent', B, '急件'], ['urgent_reason', T, '急件原因'], ['note', T, '備註'], ['total', D, '合計'],
     ['status', V(10), '草稿／簽核中／已核准／已收件／已付款／退回／已取消'], ['acc_received_at', TS, '會計收件時間'], ['acc_id', ID, '會計收件人'],
-    ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明'],
+    ['expected_pay_on', DT, '預計匯款日'], ['paid_on', DT, '付款日'], ['pay_note', V(500), '財務說明'], ['paid_by', ID, '登記付款人'], ['paid_at', TS, '登記付款時間'],
     ['self_check', V(10), '代墊人購買權限：額度內／超出／無權限']],
     idx: ['unique:no', 'emp_id', 'status', 'pr_no'] },
   hr_payment_items: { name: '請款明細', cols: [

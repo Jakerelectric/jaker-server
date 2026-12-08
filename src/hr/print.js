@@ -159,7 +159,7 @@ function pay(doc, o) {
     '<div class="rmk"><b>備註事項:</b>' + rmk.map((t, i) => (i + 1) + '. ' + esc(t)).join('<br>') + '</div>' +
     '<div class="why">說明原因：' + esc(why) + '</div>' +
     '<table class="sg"><tr><td>申請人:' + personSig(doc.emp_id, e.name, doc.created_at, o) + '</td><td>財務:' + personSig(doc.acc_id, o.accName, null, o) + '</td><td>會計收件日期:' + esc(ymd(doc.acc_received_at)) +
-      (doc.expected_pay_on ? '<span class="sub"><br>預計匯款日 ' + esc(ymd(doc.expected_pay_on)) + '</span>' : '') + '</td></tr>' +
+      (doc.expected_pay_on ? '<span class="sub"><br>預計匯款日 ' + esc(ymd(doc.expected_pay_on)) + '</span>' : '') + (doc.paid_by ? '<span class="sub"><br>付款登記：' + esc(o.paidName || '') + ' ' + esc(ymd(doc.paid_at)) + '</span>' : '') + '</td></tr>' +
     '<tr><td>主管:' + slotSig('主管', o) + '</td><td>' + (urgent ? '廠長/部長:' : '部長:') + slotSig('廠長/部長', o) + '</td><td>總經理:' + slotSig('總經理', o) + '</td></tr></table>' +
     '<div class="foot"><span class="co">傑克電機股份有限公司　JAKER ELECTRIC CO., LTD.</span><span>單號 ' + esc(doc.no) + '　狀態：' + esc(doc.status) + '</span></div></div>';
   return wrap('請款單 ' + doc.no, body).replace('</style>', XCSS + '</style>');

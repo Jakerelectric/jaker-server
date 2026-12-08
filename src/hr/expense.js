@@ -36,6 +36,7 @@ module.exports = function expenseApi(h) {
     if (o.qty != null && o.price != null) o.amount = Math.round(o.qty * o.price * 100) / 100;
     o.sort = i + 1; return o;
   }).filter(x => S(x.name || x.detail) && x.amount != null).slice(0, 30);
+  const nm = (c, id) => id ? ((c.org.emp(id) || {}).name || id) : null;
   const unitName = (c, empId) => { const e = c.org.emp(empId) || {}, u = c.org.units.get(e.unit_code); return u ? u.name : (e.admin_dept || ''); };
   /** 某張請購／需求單還剩多少可請款（核准金額 − 其他已送出的請款單） */
   async function prRemain(prNo, exceptNo) {
@@ -86,7 +87,7 @@ module.exports = function expenseApi(h) {
     async prGet(c, a) {
       const p = await one('SELECT * FROM hr_purchases WHERE no=?', [S(a.no)]); if (!p) fail('找不到這張請購單。');
       if (!(p.emp_id === c.me.id || isDesk(c) || c.rel(p.emp_id) === 'boss' || (await one("SELECT 1 AS x FROM hr_approvals WHERE doc_type='pr' AND doc_no=? AND approver_id=?", [p.no, c.me.id])))) fail('你沒有權限查看這張請購單。');
-      return { doc: Object.assign(p, { emp_name: (c.org.emp(p.emp_id) || {}).name, unit: unitName(c, p.emp_id) }), items: await sql('SELECT * FROM hr_purchase_items WHERE pr_no=? ORDER BY sort', [p.no]),
+      return { doc: Object.assign(p, { emp_name: (c.org.emp(p.emp_id) || {}).name, unit: unitName(c, p.emp_id), ga_name: nm(c, p.ga_id), buyer_name: nm(c, p.buyer_id) }), items: await sql('SELECT * FROM hr_purchase_items WHERE pr_no=? ORDER BY sort', [p.no]),
         files: await files('pr', p.no), approvals: await approvalsOf('pr', p.no), pays: await sql('SELECT no, total, status FROM hr_payments WHERE pr_no=?', [p.no]) };
     },
     async prSave(c, a) {
@@ -150,7 +151,7 @@ module.exports = function expenseApi(h) {
     async payGet(c, a) {
       const p = await one('SELECT * FROM hr_payments WHERE no=?', [S(a.no)]); if (!p) fail('找不到這張請款單。');
       if (!(p.emp_id === c.me.id || c.fin || c.ga || c.admin || c.gm || c.rel(p.emp_id) === 'boss' || (await one("SELECT 1 AS x FROM hr_approvals WHERE doc_type='pay' AND doc_no=? AND approver_id=?", [p.no, c.me.id])))) fail('你沒有權限查看這張請款單。');
-      return { doc: Object.assign(p, { emp_name: (c.org.emp(p.emp_id) || {}).name, unit: unitName(c, p.emp_id) }), items: await sql('SELECT * FROM hr_payment_items WHERE pay_no=? ORDER BY sort', [p.no]),
+      return { doc: Object.assign(p, { emp_name: (c.org.emp(p.emp_id) || {}).name, unit: unitName(c, p.emp_id), acc_name: nm(c, p.acc_id), paid_by_name: nm(c, p.paid_by) }), items: await sql('SELECT * FROM hr_payment_items WHERE pay_no=? ORDER BY sort', [p.no]),
         files: await files('pay', p.no), approvals: await approvalsOf('pay', p.no) };
     },
     async paySave(c, a) {
@@ -212,7 +213,7 @@ module.exports = function expenseApi(h) {
         await sql("UPDATE hr_payments SET status='已收件', acc_received_at=?, acc_id=?, expected_pay_on=?, updated_at=? WHERE no=?", [now, c.me.id, exp, now, p.no]);
       } else if (a.action === 'paid') {
         if (!['已核准', '已收件'].includes(p.status)) fail('這張請款單目前不能登記付款。');
-        await sql("UPDATE hr_payments SET status='已付款', paid_on=?, pay_note=?, updated_at=? WHERE no=?", [dateOrNull(a.paid_on) || todayStr(), S(a.note).slice(0, 500) || null, nowStr(), p.no]);
+        await sql("UPDATE hr_payments SET status='已付款', paid_on=?, pay_note=?, paid_by=?, paid_at=?, updated_at=? WHERE no=?", [dateOrNull(a.paid_on) || todayStr(), S(a.note).slice(0, 500) || null, c.me.id, nowStr(), nowStr(), p.no]);
       } else if (a.action === 'reject') {
         if (!S(a.note)) fail('退件請寫要補什麼。');
         await sql("UPDATE hr_payments SET status='退回', pay_note=?, acc_received_at=NULL, expected_pay_on=NULL, updated_at=? WHERE no=?", ['會計退件：' + S(a.note).slice(0, 480), nowStr(), p.no]);
