@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;line-height:1.6}
 a{color:var(--brand)}button,input,select,textarea{font:inherit}
-header{background:var(--brand);color:#fff;padding:14px 18px}
+header{background:var(--brand);color:#fff;padding:14px max(18px,calc((100% - 980px)/2 + 14px))}
 header h1{margin:0;font-size:18px}header p{margin:2px 0 0;font-size:13px;opacity:.85}
 .wrap{max-width:980px;margin:0 auto;padding:14px}
 .bar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -72,7 +72,28 @@ input.q{margin-bottom:10px}
 .login{max-width:360px;margin:12vh auto}
 .side{border:1px dashed #c5ccd3;border-radius:8px;padding:10px;background:#fafbfc;margin:8px 0}
 .items td input,.items td select{padding:5px 6px}
-@media (max-width:600px){.wrap{padding:10px}.card{padding:12px}.nav a{padding:8px 10px}.head{align-items:flex-start}.photo{width:64px;height:80px}}
+/* 規章與表單：每列同樣的欄寬，不同分類也對齊 */
+.dl{display:grid;grid-template-columns:minmax(0,1fr) 120px 140px 190px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.dl.dh{font-size:12px;color:var(--sub);padding:4px 0}.dl .dt{font-weight:600;word-break:break-word}.dl .da{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+/* 大螢幕：內容放寬 */
+@media (min-width:1280px){.wrap{max-width:1200px}header{padding-left:calc((100% - 1200px)/2 + 14px);padding-right:calc((100% - 1200px)/2 + 14px)}}
+@media (min-width:1680px){.wrap{max-width:1400px}header{padding-left:calc((100% - 1400px)/2 + 14px);padding-right:calc((100% - 1400px)/2 + 14px)}}
+/* 平板：選單換行，不用左右滑 */
+@media (max-width:900px){.nav{flex-wrap:wrap;overflow:visible}.nav a{padding:8px 12px}}
+/* 手機 */
+@media (max-width:600px){.wrap{padding:10px}.card{padding:12px}.head{align-items:flex-start}.photo{width:64px;height:80px}
+  .nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;border-bottom:0}
+  .nav a{padding:8px 2px;font-size:13px;text-align:center;border:1px solid var(--line);border-radius:8px;margin:0;background:var(--card)}
+  .nav a.on{border-color:var(--brand);background:var(--soft)}
+  .dl{grid-template-columns:1fr auto;gap:2px 10px}.dl.dh{display:none}.dl .dt{grid-column:1/-1}.dl .dv,.dl .de{font-size:12px}.dl .dv{grid-column:1}.dl .de{grid-column:1}.dl .da{grid-column:2;grid-row:2/4}
+  /* 明細表：每一列變成一張小卡，欄位名稱寫在格子上方 */
+  .items thead{display:none}.items,.items tbody{display:block}
+  .items tr{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+  .items td{display:block;border:0;padding:0;width:auto!important}
+  .items td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--sub);margin-bottom:2px}
+  .items td:has([data-k=name]),.items td:has([data-k=detail]),.items td:has([data-k=purpose]){grid-column:1/-1}
+  .items td:last-child{grid-column:1/-1;text-align:right}
+  .tw:has(.items){overflow:visible}}
 </style>
 </head>
 <body>
@@ -221,7 +242,8 @@ VIEWS.home = async m => {
     ext: () => '<div class="card"><h2>分機表<span class="sp"></span>' + (P ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div>',
     doc: () => { const docs = groupBy(b.docs, 'category');
       return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
-        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3><table>' + docs[k].map(d => '<tr><td><a href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a></td><td class="mute">' + esc(d.version || '') + '</td><td class="mute">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '') + '</td><td>' + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button> ' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</td></tr>').join('') + '</table>').join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
+        (Object.keys(docs).length ? '<div class="dl dh"><span>名稱</span><span>版本</span><span>生效日</span><span></span></div>' : '') +
+        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3>' + docs[k].map(d => '<div class="dl"><a class="dt" href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute dv">' + esc(d.version || '—') + '</span><span class="mute de">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '—') + '</span><span class="da">' + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button>' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</span></div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
   };
   const draw = () => {
     m.innerHTML = '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
@@ -1026,6 +1048,15 @@ VIEWS.admin = async m => {
 };
 
 boot();
+
+/* 手機版明細表：把表頭的欄位名稱寫到每一格（CSS 顯示在格子上方） */
+function labelItems() {
+  document.querySelectorAll('table.items').forEach(t => {
+    const hs = Array.from(t.querySelectorAll('thead th')).map(h => h.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach(r => Array.from(r.children).forEach((td, i) => { if (hs[i] && td.dataset.l !== hs[i]) td.dataset.l = hs[i]; }));
+  });
+}
+new MutationObserver(() => labelItems()).observe(document.body, { childList: true, subtree: true });
 </script>
 </body>
 </html>
