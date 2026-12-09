@@ -21,6 +21,7 @@ const OT = require('./overtime');
 const expenseApi = require('./expense');
 const payrollApi = require('./payroll');
 const KB = require('./textract');
+const gaApi = require('./ga');
 
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
@@ -923,9 +924,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
   };
 
   // 請購、請款、薪資（各自的檔案）
-  const H = { notify, pool, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf };
+  const H = { settingsGet: settings, notify, pool, sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, addDays, nextNo, startApproval, setDocStatus, saveFile, audit, approvalsOf };
   const PAY = payrollApi(H);
-  Object.assign(API, expenseApi(H), PAY.api);
+  Object.assign(API, expenseApi(H), PAY.api, gaApi(H));
 
   async function calcHours(s, e) {
     const st = await settings();

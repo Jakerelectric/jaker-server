@@ -35,6 +35,10 @@ const PAY_ITEMS = [
 async function seed(pool, log) {
   const now = nowStr();
   const empty = async t => { const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM `' + t + '`'); return !r.n; };
+  if (await empty('hr_meal_types')) {   // 行政：便當種類（總務可在「行政 → 設定」修改）
+    for (const [n, g, i] of [['一般便當', 0, 1], ['素食便當', 0, 2], ['高級便當', 1, 9]])
+      await pool.query('INSERT INTO hr_meal_types (name,guest,sort,enabled,created_at) VALUES (?,?,?,1,?)', [n, g, i, now]);
+  }
   if (await empty('hr_leave_types')) {
     for (const [i, x] of LEAVE_TYPES.entries())
       await pool.query('INSERT INTO hr_leave_types (code,name,paid,min_hours,need_proof,yearly_cap_hours,is_annual,sort,enabled,created_at) VALUES (?,?,?,?,?,?,?,?,1,?)',

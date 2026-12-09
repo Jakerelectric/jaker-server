@@ -81,6 +81,16 @@ input.q{margin-bottom:10px}
 .lvg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px;align-items:start;margin-bottom:12px}.lvg>.card{margin:0}
 .lt{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;margin-top:6px;font-size:13px}.lt>div{display:flex;flex-direction:column}.lt .mute{font-size:12px}
 @media (max-width:900px){.lvg{grid-template-columns:1fr}}
+/* 行政：場地時間軸 */
+.rg{overflow-x:auto}.rh,.rr{display:grid;grid-template-columns:120px minmax(560px,1fr);align-items:center}.rh{height:20px}
+.rax{position:relative;height:20px;font-size:11px;color:var(--sub)}.rax i{position:absolute;font-style:normal;transform:translateX(-50%)}.rax i:first-child{transform:none}.rax i:last-child{transform:translateX(-100%)}
+a.tab{text-decoration:none}
+.rr{border-top:1px solid var(--line);min-height:40px}.rn{font-weight:600;font-size:14px;padding-right:8px}.rn small{display:block;font-weight:400;color:var(--sub);font-size:12px}
+.rt{position:relative;height:34px;cursor:pointer;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/15 - 1px),var(--line) calc(100%/15 - 1px),var(--line) calc(100%/15))}
+.rb{position:absolute;top:4px;bottom:4px;background:var(--soft);border:1px solid var(--brand);border-radius:6px;font-size:12px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:4px 6px;color:var(--ink)}
+.rb.mine{background:var(--brand);color:#fff}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.mt select{min-width:110px}
 /* 知識查詢 */
 .kbq{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;margin-bottom:12px}
 .kbq input{flex:1;border:0;outline:0;background:none;font-size:15px;padding:6px 0;min-width:0}.kbq .ki{font-size:16px}
@@ -173,7 +183,7 @@ function showLogin(mode, pre) {
       '<label class="f"><span>設定密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
       '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">送出申請</button>'
   };
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
     '<div class="tabs" style="margin-top:0">' + tabs.map(([k, t]) => '<button type="button" class="tab' + (k === mode ? ' on' : '') + '" data-m="' + k + '">' + t + '</button>').join('') + '</div>' +
     '<form id="lf">' + body[mode] + '</form></div></div>';
   document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => showLogin(x.dataset.m, { empId: ($('#lf [name=empId]') || {}).value }));
@@ -198,13 +208,13 @@ function showLogin(mode, pre) {
 
 /* ---------------- 版面 ---------------- */
 const PAGES = [
-  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['exp', '💰 請購請款'], ['pay', '🧾 薪資'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
+  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['exp', '💰 請購請款'], ['ga', '🍱 行政'], ['pay', '🧾 薪資'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
 ];
 async function boot() {
   if (!TOKEN) return showLogin();
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
     (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<button type="button" class="bell" id="bell" title="通知">🔔<span id="bn"></span></button><a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
   $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
   $('#bell').onclick = showNotices; bellCount();
@@ -252,6 +262,102 @@ VIEWS.kb = async m => {
     '<p class="note">搜尋範圍：規章與表單（最新版，含 SOP）、目前公告與附件。Word（.docx）、PDF、Excel 的內文都搜得到；掃描成圖片的 PDF 和舊版 .doc 只能用名稱找到。</p></div>';
   kbBind();
 };
+
+/* ---------------- 行政：便當、場地（從行政服務搬過來） ---------------- */
+VIEWS.ga = async (m, arg) => {
+  const tab = (arg || 'meal').split('/')[0];
+  const head = mgr => '<div class="tabs">' + [['meal', '🍱 便當'], ['room', '🏢 場地借用']].concat(mgr ? [['set', '⚙️ 行政設定']] : []).map(([k, t]) => '<a href="#ga/' + k + '" class="tab' + (k === tab ? ' on' : '') + '">' + t + '</a>').join('') + '</div>';
+  const MGR = ME.roles.some(r => ['系統管理員', '總務', '人資主管', '人資'].includes(r));
+  if (tab === 'room') return gaRoom(m, head(MGR));
+  if (tab === 'set' && MGR) return gaSet(m, head(MGR));
+  return gaMeal(m, head(MGR));
+};
+async function gaMeal(m, head, day, keepQ) {
+  const d = await api('mealDay', { day: day || new URLSearchParams(location.hash.split('?')[1] || '').get('day') || '' });
+  const q = keepQ || '';
+  const tOpts = (cur, guestOk) => '<option value="">不訂</option>' + d.types.filter(t => !Number(t.guest) || guestOk || Number(cur) === t.id).map(t => '<option value="' + t.id + '"' + (Number(cur) === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
+  const ord = (id, meal) => d.orders.find(o => o.emp_id === id && o.meal === meal);
+  const tom = new Date(Date.parse(d.today) + 864e5).toISOString().slice(0, 10);
+  const sumHtml = ['午餐', '晚餐'].map(ml => { const s = d.sum[ml]; return '<div class="side"><b>' + ml + '　共 ' + s.total + ' 份</b>' + (s.total ? '<div>' + Object.entries(s.byType).map(([k, v]) => esc(k) + ' ' + v).join('、') + '</div><div class="mute" style="font-size:13px">' + Object.entries(s.byUnit).map(([k, v]) => esc(k) + ' ' + v).join('、') + '</div>' : '') + '</div>'; }).join('');
+  const st = ml => d.open[ml] ? '<span class="tag ok">' + ml + ' ' + d.cutoff[ml] + ' 截止</span>' : '<span class="tag warn">' + ml + '已截止</span>';
+  m.innerHTML = head + '<div class="card"><h2>便當登記<span class="sp"></span><span class="who">' + st('午餐') + ' ' + st('晚餐') + '</span></h2>' +
+    '<div class="row"><input type="date" id="md" value="' + d.day + '" style="width:auto"><button class="btn s" data-day="' + d.today + '">今天</button><button class="btn s" data-day="' + tom + '">明天</button>' +
+    (d.mgr || d.people.length > 8 ? '<input type="search" id="mq" placeholder="找姓名、單位" value="' + esc(q) + '" style="flex:1;min-width:140px">' : '') + '</div>' +
+    '<div class="tw"><table class="mt"><thead><tr><th>同仁</th><th>單位</th><th>午餐</th><th>晚餐</th></tr></thead><tbody>' +
+    d.people.map(p => { const a = ord(p.emp_id, '午餐'), b = ord(p.emp_id, '晚餐');
+      return '<tr data-emp="' + esc(p.emp_id) + '" data-k="' + esc((p.name + ' ' + p.unit + ' ' + p.emp_id).toLowerCase()) + '"><td>' + esc(p.name) + (p.emp_id === ME.id ? ' <span class="tag">我</span>' : '') + '</td><td class="mute">' + esc(p.unit) + '</td>' +
+        ['午餐', '晚餐'].map((ml, i) => { const o = i ? b : a; return '<td><select data-meal="' + ml + '"' + (!d.mgr && !d.open[ml] ? ' disabled' : '') + ' style="width:auto">' + tOpts(o && o.type_id, d.mgr) + '</select></td>'; }).join('') + '</tr>'; }).join('') +
+    '</tbody></table></div><p class="note">勾選就會存。過了截止時間要改，請找總務。' + (d.isLead ? '你是主管，可以幫單位同仁登記。' : '') + '「高級便當」只有總務等管理人員能登記。</p></div>' +
+    '<div class="card"><h2>' + esc(d.day.replace(/-/g, '/')) + ' 統計</h2><div class="grid2">' + sumHtml + '</div>' +
+    (d.mgr ? '<h3 style="margin-top:12px">客人便當</h3>' + (d.orders.filter(o => !o.emp_id).map(o => '<div class="row">' + esc(o.meal) + '｜' + esc((d.types.find(t => t.id === o.type_id) || {}).name || '') + ' × ' + o.qty + '｜' + esc(o.guest_name || '') + (o.note ? '（' + esc(o.note) + '）' : '') + ' <button class="btn s bad" data-rmg="' + o.id + '">刪除</button></div>').join('') || '<div class="mute">沒有</div>') +
+      '<form id="gf" class="row" style="margin-top:8px"><select name="meal" style="width:auto"><option>午餐</option><option>晚餐</option></select><select name="type_id" style="width:auto">' + d.types.map(t => '<option value="' + t.id + '"' + (Number(t.guest) ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select><input type="number" name="qty" value="1" min="1" max="200" style="width:80px"><input type="text" name="guest_name" placeholder="客人（例如：台電來訪）" style="flex:1;min-width:140px"><button class="btn">新增</button></form>' : '') + '</div>';
+  const go = dd => gaMeal(m, head, dd, ($('#mq') || {}).value);
+  $('#md').onchange = e => go(e.target.value);
+  m.querySelectorAll('[data-day]').forEach(b => b.onclick = () => go(b.dataset.day));
+  const flt = () => { const v = (($('#mq') || {}).value || '').trim().toLowerCase(); m.querySelectorAll('tr[data-k]').forEach(tr => { tr.style.display = !v || tr.dataset.k.includes(v) ? '' : 'none'; }); };
+  if ($('#mq')) { $('#mq').oninput = flt; flt(); }
+  m.querySelectorAll('select[data-meal]').forEach(sel => sel.onchange = async () => {
+    const tr = sel.closest('tr'), meals = {}; meals[sel.dataset.meal] = sel.value || null;
+    try { await run('mealSet', { day: d.day, emp_id: tr.dataset.emp, meals }, '已存'); } catch (e) { }
+    go(d.day);
+  });
+  m.querySelectorAll('[data-rmg]').forEach(b => b.onclick = async () => { await run('mealGuest', { day: d.day, remove: b.dataset.rmg }, '已刪除'); go(d.day); });
+  if ($('#gf')) $('#gf').onsubmit = async e => { e.preventDefault(); await run('mealGuest', Object.assign({ day: d.day }, formData(e.target)), '已新增'); go(d.day); };
+}
+async function gaRoom(m, head, day, days) {
+  const d = await api('roomData', { day: day || '', days: days || 1 });
+  const H0 = 7, H1 = 22, span = (H1 - H0) * 60;
+  const pos = t => { const [h, mi] = t.slice(11, 16).split(':').map(Number); return Math.min(Math.max((h * 60 + mi - H0 * 60) / span * 100, 0), 100); };
+  const daysList = Array.from({ length: d.days }, (_, i) => new Date(Date.parse(d.day) + i * 864e5).toISOString().slice(0, 10));
+  const wk = ['日', '一', '二', '三', '四', '五', '六'];
+  const grid = dd => '<div class="rg"><div class="rh"><span></span><div class="rax">' + Array.from({ length: H1 - H0 + 1 }, (_, i) => '<i style="left:' + (i / (H1 - H0) * 100) + '%">' + (H0 + i) + '</i>').join('') + '</div></div>' +
+    d.rooms.filter(r => Number(r.enabled)).map(r => '<div class="rr"><span class="rn">' + esc(r.name) + (r.capacity ? '<small>' + r.capacity + ' 人</small>' : '') + '</span><div class="rt" data-room="' + r.id + '" data-day="' + dd + '">' +
+      d.bookings.filter(b => b.room_id === r.id && b.s.slice(0, 10) <= dd && b.e.slice(0, 10) >= dd).map(b => { const st = b.s.slice(0, 10) < dd ? 0 : pos(b.s), en = b.e.slice(0, 10) > dd ? 100 : pos(b.e);
+        return '<b class="rb' + (b.mine ? ' mine' : '') + '" data-bk="' + b.id + '" style="left:' + st + '%;width:' + Math.max(en - st, 1.5) + '%" title="' + esc(b.s.slice(11) + '–' + b.e.slice(11) + ' ' + b.who + '：' + (b.purpose || '')) + '">' + esc(b.s.slice(11) + ' ' + b.who) + '</b>'; }).join('') + '</div></div>').join('') + '</div>';
+  m.innerHTML = head + '<div class="card"><h2>場地借用<span class="sp"></span><button class="btn p" id="rbk">＋ 預約場地</button></h2>' +
+    '<div class="row"><input type="date" id="rd" value="' + d.day + '" style="width:auto"><select id="rdays" style="width:auto">' + opt([{ v: 1, t: '看 1 天' }, { v: 7, t: '看 7 天' }], d.days) + '</select></div>' +
+    (d.rooms.some(r => Number(r.enabled)) ? daysList.map(dd => (d.days > 1 ? '<h3 style="margin:12px 0 4px">' + dd.slice(5).replace('-', '/') + '（' + wk[new Date(dd + 'T00:00:00').getDay()] + '）</h3>' : '') + grid(dd)).join('') : '<div class="empty">還沒有設定場地' + (d.mgr ? '，請到「行政設定」新增。' : '，請找總務。') + '</div>') +
+    '<p class="note">點色塊看預約內容；空白處點一下可以直接預約那個時段。深色是你的預約。</p></div>' +
+    '<div class="card"><h2>我的預約</h2>' + (d.mine.length ? d.mine.map(b => '<div class="row">' + esc(b.s.replace(/-/g, '/')) + '–' + esc(b.e.slice(11)) + '｜' + esc(b.room) + '｜' + esc(b.purpose || '') + ' <button class="btn s bad" data-cx="' + b.id + '">取消</button></div>').join('') : '<div class="mute">沒有</div>') + '</div>';
+  const again = () => gaRoom(m, head, $('#rd').value, $('#rdays').value);
+  $('#rd').onchange = again; $('#rdays').onchange = again;
+  const book = (roomId, s, e) => formModal('預約場地',
+    '<label class="f"><span>場地</span><select name="room_id">' + d.rooms.filter(r => Number(r.enabled)).map(r => '<option value="' + r.id + '"' + (String(r.id) === String(roomId) ? ' selected' : '') + '>' + esc(r.name) + (r.capacity ? '（' + r.capacity + ' 人）' : '') + '</option>').join('') + '</select></label>' +
+    '<div class="fg"><label class="f"><span>開始</span>' + dtInput('start_at', s || '', '09:00', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', e || '', '10:00', true) + '</label></div>' +
+    '<label class="f"><span>用途</span><input type="text" name="purpose" required placeholder="例如：部門會議、客戶來訪"></label><div class="fg"><label class="f"><span>人數</span><input type="number" name="people" min="1"></label><label class="f"><span>備註</span><input type="text" name="note"></label></div>',
+    async f => { const r = await api('roomBook', Object.assign(f, { days: d.days })); }, again);
+  $('#rbk').onclick = () => book();
+  m.querySelectorAll('.rt').forEach(t => t.onclick = e => {
+    const bk = e.target.closest('[data-bk]');
+    if (bk) { const b = d.bookings.find(x => String(x.id) === bk.dataset.bk), r = d.rooms.find(x => x.id === b.room_id);
+      return modal('<h3>' + esc(r ? r.name : '') + '</h3><p>' + esc(b.s.replace(/-/g, '/')) + ' – ' + esc(b.e.slice(0, 10) === b.s.slice(0, 10) ? b.e.slice(11) : b.e.replace(/-/g, '/')) + '</p><p>預約人：' + esc(b.who) + (b.unit ? '（' + esc(b.unit) + '）' : '') + '</p><p>用途：' + esc(b.purpose || '') + (b.people ? '，' + b.people + ' 人' : '') + '</p>' +
+        '<div class="row">' + (b.mine || d.mgr ? '<button class="btn bad" id="cx1">取消這筆預約</button>' : '') + '<button class="btn" data-close>關閉</button></div>', (box, close) => { const x = box.querySelector('#cx1'); if (x) x.onclick = async () => {
+          const why = b.mine ? '' : prompt('取消別人的預約，請寫原因（會通知預約人）：'); if (!b.mine && !why) return;
+          await run('roomCancel', { id: b.id, reason: why, day: d.day, days: d.days }, '已取消'); close(); again(); }; }); }
+    const rc = t.getBoundingClientRect(), mins = Math.round(((e.clientX - rc.left) / rc.width * span) / 30) * 30 + H0 * 60;
+    const hh = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+    book(t.dataset.room, t.dataset.day + ' ' + hh(mins), t.dataset.day + ' ' + hh(Math.min(mins + 60, H1 * 60)));
+  });
+  m.querySelectorAll('[data-cx]').forEach(b => b.onclick = async () => { if (!confirm('確定取消這筆預約？')) return; await run('roomCancel', { id: b.dataset.cx, day: d.day, days: d.days }, '已取消'); again(); });
+}
+async function gaSet(m, head) {
+  const [mt, rd] = await Promise.all([api('mealTypes'), api('roomData', {})]);
+  m.innerHTML = head + '<div class="card"><h2>便當</h2><form id="cut" class="row"><span>午餐截止</span>' + timeSelect('lunch', mt.cutoff['午餐']) + '<span>晚餐截止</span>' + timeSelect('dinner', mt.cutoff['晚餐']) + '<button class="btn">儲存截止時間</button></form>' +
+    '<div class="tw"><table><thead><tr><th>便當種類</th><th>高級（只有管理人員能選）</th><th>排序</th><th>啟用</th><th></th></tr></thead><tbody>' +
+    mt.types.map(t => '<tr data-id="' + t.id + '"><td><input type="text" name="name" value="' + esc(t.name) + '"></td><td><input type="checkbox" name="guest"' + (Number(t.guest) ? ' checked' : '') + '></td><td><input type="number" name="sort" value="' + (t.sort || 0) + '" style="width:70px"></td><td><input type="checkbox" name="enabled"' + (Number(t.enabled) ? ' checked' : '') + '></td><td><button class="btn s" data-savet>儲存</button></td></tr>').join('') +
+    '<tr data-id=""><td><input type="text" name="name" placeholder="新增種類"></td><td><input type="checkbox" name="guest"></td><td><input type="number" name="sort" value="5" style="width:70px"></td><td><input type="checkbox" name="enabled" checked></td><td><button class="btn s p" data-savet>新增</button></td></tr></tbody></table></div></div>' +
+    '<div class="card"><h2>場地</h2><div class="tw"><table><thead><tr><th>名稱</th><th>位置</th><th>人數</th><th>說明（設備）</th><th>排序</th><th>啟用</th><th></th></tr></thead><tbody>' +
+    rd.rooms.map(r => '<tr data-id="' + r.id + '"><td><input type="text" name="name" value="' + esc(r.name) + '"></td><td><input type="text" name="location" value="' + esc(r.location || '') + '"></td><td><input type="number" name="capacity" value="' + (r.capacity || '') + '" style="width:70px"></td><td><input type="text" name="note" value="' + esc(r.note || '') + '"></td><td><input type="number" name="sort" value="' + (r.sort || 0) + '" style="width:70px"></td><td><input type="checkbox" name="enabled"' + (Number(r.enabled) ? ' checked' : '') + '></td><td><button class="btn s" data-saver>儲存</button></td></tr>').join('') +
+    '<tr data-id=""><td><input type="text" name="name" placeholder="新增場地，例如：3F 大會議室"></td><td><input type="text" name="location"></td><td><input type="number" name="capacity" style="width:70px"></td><td><input type="text" name="note"></td><td><input type="number" name="sort" value="5" style="width:70px"></td><td><input type="checkbox" name="enabled" checked></td><td><button class="btn s p" data-saver>新增</button></td></tr></tbody></table></div></div>' +
+    '<div class="card"><h2>便當統計</h2><form id="rep" class="row"><input type="date" name="from" value="' + ME.today.slice(0, 8) + '01" style="width:auto">～<input type="date" name="to" value="' + ME.today + '" style="width:auto"><button class="btn">查詢</button></form><div id="repo"></div></div>';
+  const rowData = tr => Object.assign(formData(tr), { id: tr.dataset.id || undefined });
+  $('#cut').onsubmit = async e => { e.preventDefault(); const f = formData(e.target); await run('mealCutoffSave', f, '已儲存'); };
+  m.querySelectorAll('[data-savet]').forEach(b => b.onclick = async () => { await run('mealTypeSave', rowData(b.closest('tr')), '已儲存'); gaSet(m, head); });
+  m.querySelectorAll('[data-saver]').forEach(b => b.onclick = async () => { await run('roomSave', rowData(b.closest('tr')), '已儲存'); gaSet(m, head); });
+  $('#rep').onsubmit = async e => { e.preventDefault(); const r = await api('mealReport', formData(e.target)); const by = {};
+    r.rows.forEach(x => { const k = x.day + ' ' + x.meal; (by[k] = by[k] || []).push(x); });
+    $('#repo').innerHTML = Object.keys(by).length ? '<div class="tw"><table><thead><tr><th>日期</th><th>餐別</th><th>份數</th></tr></thead><tbody>' + Object.entries(by).map(([k, v]) => '<tr><td>' + esc(k.slice(0, 10).replace(/-/g, '/')) + '</td><td>' + esc(k.slice(11)) + '</td><td>' + v.map(x => esc(x.type || '') + ' ' + x.qty).join('、') + '（共 ' + v.reduce((n, x) => n + Number(x.qty), 0) + '）</td></tr>').join('') + '</tbody></table></div>' : '<div class="mute">這段期間沒有登記</div>'; };
+}
 
 /* ---------------- 公佈欄 ---------------- */
 let HOME_TAB = 'ann'; try { HOME_TAB = localStorage.getItem('hr.homeTab') || 'ann'; } catch (e) {}

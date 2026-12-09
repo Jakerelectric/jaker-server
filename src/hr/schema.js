@@ -84,6 +84,17 @@ const TABLES = {
     ['category', V(40), '分類'], ['title', V(120), '名稱'], ['version', V(40), '版本'], ['effective_on', DT, '生效日'], ['file_id', I, '檔案'], ['latest', 'TINYINT NOT NULL DEFAULT 1', '最新版']],
     idx: ['category'] },
   hr_extensions: { name: '共用分機', cols: [['dept', V(60), '部門'], ['name', V(60), '名稱'], ['title', V(60), '說明'], ['ext', V(20), '分機'], ['sort', I, '排序']], idx: [] },
+  /* ===== 行政服務：便當、場地（從 Apps Script 行政服務搬過來） ===== */
+  hr_meal_types: { name: '便當種類', cols: [['name', 'VARCHAR(40) NOT NULL', '名稱'], ['guest', B, '高級便當（只有管理人員能登記）'], ['sort', 'INT', '排序'], ['enabled', B, '啟用']], idx: [] },
+  hr_meal_orders: { name: '便當登記', cols: [
+    ['day', 'DATE NOT NULL', '日期'], ['meal', 'VARCHAR(4) NOT NULL', '午餐／晚餐'], ['emp_id', 'VARCHAR(40)', '同仁（客人為空）'], ['guest_name', V(60), '客人說明'],
+    ['type_id', 'INT', '便當種類'], ['qty', 'INT NOT NULL', '份數'], ['unit_code', V(40), '登記時的單位'], ['note', V(200), '備註']],
+    idx: ['day,meal', 'emp_id'] },
+  hr_rooms: { name: '場地', cols: [['name', 'VARCHAR(60) NOT NULL', '名稱'], ['location', V(100), '位置'], ['capacity', 'INT', '可容納人數'], ['note', V(300), '說明（設備等）'], ['sort', 'INT', '排序'], ['enabled', B, '啟用']], idx: [] },
+  hr_room_bookings: { name: '場地預約', cols: [
+    ['room_id', 'INT NOT NULL', '場地'], ['emp_id', 'VARCHAR(40) NOT NULL', '預約人'], ['start_at', 'DATETIME NOT NULL', '開始'], ['end_at', 'DATETIME NOT NULL', '結束'],
+    ['purpose', V(200), '用途'], ['people', 'INT', '人數'], ['note', V(300), '備註'], ['status', 'VARCHAR(10) NOT NULL', '狀態（已預約／已取消）'], ['cancel_by', V(40), '取消人']],
+    idx: ['room_id,start_at', 'emp_id', 'start_at'] },
   hr_settings: { name: '系統設定', cols: [['k', 'VARCHAR(60) NOT NULL', '設定'], ['v', T, '值']], idx: ['unique:k'] },
   hr_files: { name: '上傳檔案', cols: [['name', V(200), '檔名'], ['mime', V(100), '類型'], ['size', I, '大小'], ['path', V(300), '存放位置'], ['purpose', V(20), '用途'], ['text_content', 'MEDIUMTEXT', '抽出的文字（知識查詢用）'], ['text_at', TS, '抽文字的時間']], idx: [] },
   hr_overtime: { name: '加班單', cols: [
