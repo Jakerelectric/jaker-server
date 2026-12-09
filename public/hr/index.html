@@ -75,8 +75,8 @@ input.q{margin-bottom:10px}
 .side{border:1px dashed #c5ccd3;border-radius:8px;padding:10px;background:#fafbfc;margin:8px 0}
 .items td input,.items td select{padding:5px 6px}
 /* 規章與表單：每列同樣的欄寬，不同分類也對齊 */
-.dl{display:grid;grid-template-columns:minmax(0,1fr) 120px 140px 190px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
-.dl.dh{font-size:12px;color:var(--sub);padding:4px 0}.dl .dt{font-weight:600;word-break:break-word}.dl .da{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.dl{display:grid;grid-template-columns:minmax(0,1fr) 110px 130px 270px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.dl.dh{font-size:12px;color:var(--sub);padding:4px 0}.dl .dt{font-weight:600;word-break:break-word}.dl .da{display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
 /* 請假頁：左邊申請表、右邊特休資訊，依螢幕寬度分配 */
 .lvg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px;align-items:start;margin-bottom:12px}.lvg>.card{margin:0}
 .lt{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;margin-top:6px;font-size:13px}.lt>div{display:flex;flex-direction:column}.lt .mute{font-size:12px}
@@ -245,10 +245,10 @@ VIEWS.kb = async m => {
   const r = await api('kbSearch', { q });
   m.innerHTML = kbBox(q) + '<div class="card"><h2>「' + esc(q) + '」的查詢結果<span class="sp"></span><span class="who">' + r.results.length + ' 筆・<a href="#home">回公佈欄</a></span></h2>' +
     (r.results.length ? r.results.map(x => '<div class="kr"><div class="kt"><span class="tag">' + esc(x.category) + '</span> ' +
-      (x.file_id ? '<a href="/hr/file/' + x.file_id + '" target="_blank">' + kbMark(x.title, r.terms) + '</a>' : '<a href="#home">' + kbMark(x.title, r.terms) + '</a>') +
+      (x.file_id ? '<a href="/hr/file/' + x.file_id + '" target="_blank">' + kbMark(x.title, r.marks || r.terms) + '</a>' : '<a href="#home">' + kbMark(x.title, r.marks || r.terms) + '</a>') +
       '<span class="mute">' + (x.version ? '　' + esc(x.version) : '') + (x.effective_on ? '　' + esc(d10(x.effective_on).replace(/-/g, '/')) + ' 生效' : '') + (x.publish_on ? '　' + esc(d10(x.publish_on).replace(/-/g, '/')) + ' 發布' : '') + '</span></div>' +
-      (x.snippets.length ? x.snippets.map(sn => '<div class="ks">' + (sn.section ? '<b>' + esc(sn.section) + '</b>　' : '') + kbMark(sn.text, r.terms) + '</div>').join('') : '<div class="ks mute">' + (x.noText ? '名稱符合；這個檔案抽不到文字（可能是掃描檔或舊版 .doc），內文無法搜尋。' : '名稱符合') + '</div>') +
-      '</div>').join('') : '<div class="empty">找不到。可以換個說法，或減少關鍵字（例如只打「外出」）。</div>') +
+      (x.snippets.length ? x.snippets.map(sn => '<div class="ks">' + (sn.section ? '<b>' + esc(sn.section) + '</b>　' : '') + kbMark(sn.text, r.marks || r.terms) + '</div>').join('') : '<div class="ks mute">' + (x.noText ? '名稱符合；這個檔案抽不到文字（可能是掃描檔或舊版 .doc），內文無法搜尋。' : '名稱符合') + '</div>') +
+      '</div>').join('') : '<div class="empty">找不到「' + esc(q) + '」。' + (r.marks && r.marks.length > r.terms.length ? '（已一併查了：' + esc(r.marks.join('、')) + '）' : '') + '<br>可能是還沒有上傳相關的規章，或換個說法、減少關鍵字再查。<br>目前規章與表單共 ' + r.stats.docs + ' 份，其中 ' + r.stats.searchable + ' 份可以搜尋內文' + (r.stats.pending ? '、' + r.stats.pending + ' 份還在處理' : '') + '。</div>') +
     '<p class="note">搜尋範圍：規章與表單（最新版，含 SOP）、目前公告與附件。Word（.docx）、PDF、Excel 的內文都搜得到；掃描成圖片的 PDF 和舊版 .doc 只能用名稱找到。</p></div>';
   kbBind();
 };
@@ -282,7 +282,7 @@ VIEWS.home = async m => {
     doc: () => { const docs = groupBy(b.docs, 'category');
       return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
         (Object.keys(docs).length ? '<div class="dl dh"><span>名稱</span><span>版本</span><span>生效日</span><span></span></div>' : '') +
-        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3>' + docs[k].map(d => '<div class="dl"><a class="dt" href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute dv">' + esc(d.version || '—') + '</span><span class="mute de">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '—') + '</span><span class="da">' + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button>' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</span></div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
+        (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3>' + docs[k].map(d => '<div class="dl"><a class="dt" href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute dv">' + esc(d.version || '—') + '</span><span class="mute de">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '—') + '</span><span class="da">' + (P ? (d.text_at == null ? '<span class="tag">處理中</span>' : Number(d.text_len) > 0 ? '<span class="tag ok" title="內文可以被搜尋">可搜尋</span>' : '<span class="tag warn" title="抽不到文字：可能是掃描檔或舊版 .doc，只能用名稱搜尋">只能搜名稱</span>') : '') + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button>' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</span></div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
   };
   const draw = () => {
     m.innerHTML = kbBox('') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();

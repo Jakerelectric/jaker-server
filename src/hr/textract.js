@@ -60,9 +60,28 @@ function snippets(text, terms, n = 3) {
   return out.map((o, i) => Object.assign(o, { i })).sort((a, b) => b.hit - a.hit || a.i - b.i).slice(0, n).map(({ section, text }) => ({ section, text }));   // 同時含越多關鍵字的段落越前面
 }
 
+/** 同義詞：查其中一個字，其他說法也算符合（公司文件用詞不一定跟查的人一樣） */
+const SYN = [
+  ['休假', '請假', '特休', '特別休假', '年假', '假別', '補休'],
+  ['加班', '延長工時', '延長工作時間'],
+  ['薪水', '薪資', '工資', '月薪', '日薪'],
+  ['請款', '付款', '報帳', '匯款'],
+  ['請購', '採購', '需求單'],
+  ['獎金', '年終', '分紅'],
+  ['打卡', '出勤', '遲到', '早退', '曠職'],
+  ['訪客', '來賓', '外賓'],
+  ['外出', '離開廠區'],
+  ['出差', '差旅'],
+  ['規章', '辦法', '規則', '守則', '規定'],
+];
+function expand(term) {
+  const g = SYN.find(x => x.includes(term));
+  return g ? g : [term];
+}
+
 /** 把查詢字串切成關鍵字：空白分開；中文長句不再細切（之後接問答時由 AI 處理） */
 function terms(q) {
   return Array.from(new Set(String(q || '').toLowerCase().split(/[\s,，、;；]+/).map(s => s.trim()).filter(s => s.length >= 1))).slice(0, 8);
 }
 
-module.exports = { extractText, snippets, terms };
+module.exports = { extractText, snippets, terms, expand };

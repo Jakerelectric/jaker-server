@@ -98,24 +98,29 @@ async function setupHr(app, { cfg, ROOT, log }) {
   async function kbSearch(q) {
     const terms = KB.terms(q); if (!terms.length) return { q, terms, results: [] };
     const t = todayStr(), res = [];
-    const has = (s, w) => String(s || '').toLowerCase().includes(w);
-    const count = (s, w) => { s = String(s || '').toLowerCase(); let n = 0, i = 0; while ((i = s.indexOf(w, i)) >= 0 && n < 50) { n++; i += w.length; } return n; };
+    const groups = terms.map(w => KB.expand(w));   // 每個關鍵字連同同義詞一組，組內任一個出現就算
+    const allWords = Array.from(new Set([].concat(...groups)));
+    const has1 = (s, w) => String(s || '').toLowerCase().includes(w);
+    const has = (s, w) => (KB.expand(w)).some(x => has1(s, x));
+    const count1 = (s, w) => { s = String(s || '').toLowerCase(); let n = 0, i = 0; while ((i = s.indexOf(w, i)) >= 0 && n < 50) { n++; i += w.length; } return n; };
+    const count = (s, w) => KB.expand(w).reduce((n, x) => n + count1(s, x) * (x === w ? 2 : 1), 0);   // 原本查的字權重高一點
     const docs = await sql('SELECT d.id, d.category, d.title, d.version, d.effective_on, d.file_id, f.name AS file_name, f.text_content AS txt FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1');
     for (const d of docs) {
       const head = d.title + ' ' + d.category;
       if (!terms.every(w => has(head, w) || has(d.txt, w))) continue;
       res.push({ kind: 'doc', id: d.id, category: d.category, title: d.title, version: d.version, effective_on: d.effective_on, file_id: d.file_id, file_name: d.file_name,
-        noText: d.txt == null || d.txt === '', score: terms.reduce((n, w) => n + (has(d.title, w) ? 20 : 0) + Math.min(count(d.txt, w), 10), 0), snippets: KB.snippets(d.txt, terms, 3) });
+        noText: d.txt == null || d.txt === '', score: terms.reduce((n, w) => n + (has(d.title, w) ? 20 : 0) + Math.min(count(d.txt, w), 10), 0), snippets: KB.snippets(d.txt, allWords, 3) });
     }
     const anns = await sql('SELECT a.id, a.title, a.body, a.publish_on, a.file_id, f.name AS file_name, f.text_content AS txt FROM hr_announcements a LEFT JOIN hr_files f ON f.id=a.file_id WHERE (a.publish_on IS NULL OR a.publish_on<=?) AND (a.expire_on IS NULL OR a.expire_on>=?)', [t, t]);
     for (const a of anns) {
       const all = (a.body || '') + '\n' + (a.txt || '');
       if (!terms.every(w => has(a.title, w) || has(all, w))) continue;
       res.push({ kind: 'ann', id: a.id, category: '公告', title: a.title, publish_on: a.publish_on, file_id: a.file_id, file_name: a.file_name,
-        score: terms.reduce((n, w) => n + (has(a.title, w) ? 20 : 0) + Math.min(count(all, w), 10), 0), snippets: KB.snippets(all, terms, 3) });
+        score: terms.reduce((n, w) => n + (has(a.title, w) ? 20 : 0) + Math.min(count(all, w), 10), 0), snippets: KB.snippets(all, allWords, 3) });
     }
     res.sort((x, y) => y.score - x.score);
-    return { q, terms, results: res.slice(0, 40) };
+    const st = (await one("SELECT COUNT(*) AS n, SUM(f.text_content IS NOT NULL AND f.text_content<>'') AS ok, SUM(f.text_at IS NULL) AS wait FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1")) || {};
+    return { q, terms, marks: allWords, results: res.slice(0, 40), stats: { docs: Number(st.n) || 0, searchable: Number(st.ok) || 0, pending: Number(st.wait) || 0 } };
   }
   const fileAbs = row => path.join(driveDir, row.path);
 
@@ -251,7 +256,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const anns = await sql('SELECT a.*, (SELECT COUNT(*) FROM hr_announcement_reads r WHERE r.ann_id=a.id AND r.emp_id=?) AS acked FROM hr_announcements a WHERE (publish_on IS NULL OR publish_on<=?) AND (expire_on IS NULL OR expire_on>=?) ORDER BY pinned DESC, publish_on DESC, id DESC', [c.me.id, t, t]);
       const year = t.slice(0, 4);
       const cal = await sql('SELECT * FROM hr_calendar WHERE day >= ? AND day < ? ORDER BY day', [year + '-01-01', (Number(year) + 2) + '-01-01']);
-      const docs = await sql('SELECT d.*, f.name AS file_name, (SELECT COUNT(*) FROM hr_documents o WHERE o.category=d.category AND o.title=d.title) AS versions FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1 ORDER BY d.category, d.title');
+      const docs = await sql('SELECT d.*, f.name AS file_name, f.text_at, CHAR_LENGTH(f.text_content) AS text_len, (SELECT COUNT(*) FROM hr_documents o WHERE o.category=d.category AND o.title=d.title) AS versions FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1 ORDER BY d.category, d.title');
       const exts = await sql('SELECT * FROM hr_extensions ORDER BY sort, id');
       const people = Array.from(c.org.emps.values()).filter(e => e.status !== '離職' && e.ext).map(e => empPublic(c.org, e));
       // 本週休假人員（不顯示假別）
