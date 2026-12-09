@@ -174,7 +174,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
 
   // 鼎新工具（只讀）：管理員在網頁上執行試算／抽樣，不用到主機按 bat。結果文字直接回傳
   const DX_TOOLS = { mo: ['dingxin-mo-sample.js', 'dingxin-mo-sample.txt'], all: ['dingxin-all-dryrun.js', 'dingxin-all-dryrun.txt'],
-    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'] };
+    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'], costprobe: ['dingxin-cost-probe.js', 'dingxin-cost-probe.txt'] };
   let dxBusy = false;
   app.post('/erp/dingxin/run', express.json({ limit: '10kb' }), async (req, res) => {
     const b = req.body || {}; const tool = DX_TOOLS[b.tool];
