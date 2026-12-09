@@ -89,7 +89,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   // 啟動後補抽以前上傳、還沒抽過文字的檔案（背景執行，不影響啟動）
   setTimeout(async () => {
     try {
-      const rows = await sql("SELECT * FROM hr_files WHERE purpose IN ('doc','ann') AND text_at IS NULL LIMIT 500");
+      const rows = await sql("SELECT * FROM hr_files WHERE purpose IN ('doc','ann') AND (text_at IS NULL OR (mime='application/pdf' AND text_at < '2026-12-09 15:10:00')) LIMIT 500");   // 舊的 PDF 用新規則重抽一次（判斷是不是掃描檔）
       for (const r of rows) { let buf; try { buf = fs.readFileSync(fileAbs(r)); } catch (e) { await sql('UPDATE hr_files SET text_at=? WHERE id=?', [nowStr(), r.id]); continue; } await indexFile(r.id, buf, r.mime, r.name); }
       if (rows.length) log('人資系統：知識查詢已補抽 ' + rows.length + ' 個檔案的文字');
     } catch (e) { log('人資系統：補抽文字失敗：' + e.message); }

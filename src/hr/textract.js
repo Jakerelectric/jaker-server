@@ -17,7 +17,10 @@ async function extractText(buf, mime, name) {
     t = (await mammoth.extractRawText({ buffer: buf })).value;
   } else if (ext === '.pdf' || mime === 'application/pdf') {
     const pdf = require('pdf-parse/lib/pdf-parse.js');   // 直接用 lib，避免套件入口的除錯模式
-    t = (await pdf(buf)).text;
+    const r = await pdf(buf); t = r.text;
+    // 掃描檔或整頁是圖片的 PDF：每頁只有頁首、浮水印、下載戳記這類零星文字 → 當成抽不到字（清單會標「只能搜名稱」）
+    const body = t.split('\n').filter(l => !/^\s*\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}(:\d{2})?/.test(l)).join('').replace(/\s/g, '');
+    if (body.length < Math.max(1, r.numpages || 1) * 40) return '';
     // PDF 每行會被版面切斷：句子沒結束、下一行也不是新條文或項目，就接回同一行，關鍵字才不會被切開
     const head = l => /^(第\s*[一二三四五六七八九十百零〇\d]+\s*[條章節]|[一二三四五六七八九十]+、|\d+[.、]|[（(]|[•\-#])/.test(l);
     const lines = t.split('\n'), out = [];
