@@ -49,7 +49,7 @@ function snippets(text, terms, n = 3) {
   if (!text) return [];
   const paras = text.split(/\n+/).map(s => s.trim()).filter(Boolean);
   const out = []; let section = '';
-  const isHead = s => /^(第\s*[一二三四五六七八九十百零〇\d]+\s*[條章節])/.test(s) || /^#{1,3}\s/.test(s) || /^[一二三四五六七八九十]+、/.test(s);
+  const isHead = s => /^(第\s*[一二三四五六七八九十百零〇\d]+\s*[條章節])/.test(s) || /^#{1,3}\s/.test(s) || (/^[一二三四五六七八九十]+、/.test(s) && s.length <= 16 && !/[。；：，]/.test(s));   // 「一、總則」這種短標題才算，長的是條文內容
   for (let i = 0; i < paras.length && out.length < 60; i++) {
     const p = paras[i];
     if (isHead(p)) { section = p.replace(/^#+\s*/, '').slice(0, 40); if (p.length < 30) continue; }   // 標題本身不當摘錄
