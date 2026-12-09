@@ -81,6 +81,11 @@ input.q{margin-bottom:10px}
 .lvg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:12px;align-items:start;margin-bottom:12px}.lvg>.card{margin:0}
 .lt{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;margin-top:6px;font-size:13px}.lt>div{display:flex;flex-direction:column}.lt .mute{font-size:12px}
 @media (max-width:900px){.lvg{grid-template-columns:1fr}}
+/* 知識查詢 */
+.kbq{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;margin-bottom:12px}
+.kbq input{flex:1;border:0;outline:0;background:none;font-size:15px;padding:6px 0;min-width:0}.kbq .ki{font-size:16px}
+.kr{padding:10px 0;border-bottom:1px solid var(--line)}.kr .kt{font-weight:600;margin-bottom:4px}.kr .ks{font-size:14px;line-height:1.7;margin:4px 0 0 2px;padding-left:10px;border-left:3px solid var(--line)}
+mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
 /* 大螢幕：內容放寬 */
 @media (min-width:1280px){.wrap{max-width:1200px}header{padding-left:calc((100% - 1200px)/2 + 14px);padding-right:calc((100% - 1200px)/2 + 14px)}}
 @media (min-width:1680px){.wrap{max-width:1400px}header{padding-left:calc((100% - 1400px)/2 + 14px);padding-right:calc((100% - 1400px)/2 + 14px)}}
@@ -228,8 +233,27 @@ async function render() {
 }
 async function refreshMe() { try { ME = await api('me'); $('#nav').innerHTML = navHtml((location.hash.slice(1) || 'home').split('/')[0]); bellCount(); } catch (e) {} }
 
-/* ---------------- 公佈欄 ---------------- */
 const VIEWS = {};
+/* ---------------- 知識查詢：搜尋規章、SOP、公告（之後可接 AI 問答） ---------------- */
+function kbBox(q) { return '<form class="kbq" id="kbf"><span class="ki">🔎</span><input type="search" id="kbi" value="' + esc(q) + '" placeholder="查規章、SOP、公告，例如：外出 守衛室、請款 期限" autocomplete="off"><button class="btn p">查詢</button></form>'; }
+function kbBind() { const f = $('#kbf'); if (f) f.onsubmit = e => { e.preventDefault(); const q = $('#kbi').value.trim(); if (q) location.hash = 'kb?q=' + encodeURIComponent(q); }; }
+function kbMark(t, terms) { let h = esc(t); terms.slice().sort((a, b) => b.length - a.length).forEach(w => { const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); if (e) h = h.replace(new RegExp(e, 'gi'), x => '<mark>' + x + '</mark>'); }); return h; }
+VIEWS.kb = async m => {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+  m.innerHTML = kbBox(q) + '<div class="empty">搜尋中…</div>'; kbBind();
+  if (!q) { m.innerHTML = kbBox('') + '<div class="card empty">輸入要查的字，例如「外出」「訪客」「請款」。多個關鍵字用空白分開，全部都出現的文件才會列出。</div>'; kbBind(); return; }
+  const r = await api('kbSearch', { q });
+  m.innerHTML = kbBox(q) + '<div class="card"><h2>「' + esc(q) + '」的查詢結果<span class="sp"></span><span class="who">' + r.results.length + ' 筆・<a href="#home">回公佈欄</a></span></h2>' +
+    (r.results.length ? r.results.map(x => '<div class="kr"><div class="kt"><span class="tag">' + esc(x.category) + '</span> ' +
+      (x.file_id ? '<a href="/hr/file/' + x.file_id + '" target="_blank">' + kbMark(x.title, r.terms) + '</a>' : '<a href="#home">' + kbMark(x.title, r.terms) + '</a>') +
+      '<span class="mute">' + (x.version ? '　' + esc(x.version) : '') + (x.effective_on ? '　' + esc(d10(x.effective_on).replace(/-/g, '/')) + ' 生效' : '') + (x.publish_on ? '　' + esc(d10(x.publish_on).replace(/-/g, '/')) + ' 發布' : '') + '</span></div>' +
+      (x.snippets.length ? x.snippets.map(sn => '<div class="ks">' + (sn.section ? '<b>' + esc(sn.section) + '</b>　' : '') + kbMark(sn.text, r.terms) + '</div>').join('') : '<div class="ks mute">' + (x.noText ? '名稱符合；這個檔案抽不到文字（可能是掃描檔或舊版 .doc），內文無法搜尋。' : '名稱符合') + '</div>') +
+      '</div>').join('') : '<div class="empty">找不到。可以換個說法，或減少關鍵字（例如只打「外出」）。</div>') +
+    '<p class="note">搜尋範圍：規章與表單（最新版，含 SOP）、目前公告與附件。Word（.docx）、PDF、Excel 的內文都搜得到；掃描成圖片的 PDF 和舊版 .doc 只能用名稱找到。</p></div>';
+  kbBind();
+};
+
+/* ---------------- 公佈欄 ---------------- */
 let HOME_TAB = 'ann'; try { HOME_TAB = localStorage.getItem('hr.homeTab') || 'ann'; } catch (e) {}
 VIEWS.home = async m => {
   const b = await api('board'), P = b.canPublish, today = ME.today;
@@ -261,7 +285,7 @@ VIEWS.home = async m => {
         (Object.keys(docs).map(k => '<h3>' + esc(k) + '</h3>' + docs[k].map(d => '<div class="dl"><a class="dt" href="/hr/file/' + d.file_id + '" target="_blank">' + esc(d.title) + '</a><span class="mute dv">' + esc(d.version || '—') + '</span><span class="mute de">' + (d.effective_on ? esc(d10(d.effective_on).replace(/-/g, '/')) + ' 生效' : '—') + '</span><span class="da">' + (d.versions > 1 ? '<button class="btn s" data-ver="' + d.id + '">舊版（' + (d.versions - 1) + '）</button>' : '') + (P ? '<button class="btn s bad" data-rmdoc="' + d.id + '">下架</button>' : '') + '</span></div>').join('')).join('') || '<div class="empty">還沒有上傳</div>') + '</div>'; }
   };
   const draw = () => {
-    m.innerHTML = '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
+    m.innerHTML = kbBox('') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
     if (HOME_TAB === 'ext') {
       const extRows = b.people.map(p => ({ dept: p.unit, name: p.name, title: p.title, ext: p.ext })).concat(b.exts.map(x => Object.assign({ shared: true }, x)));
       const drawExt = q => { $('#extt').innerHTML = '<tr><th>部門</th><th>姓名</th><th>職稱</th><th>分機</th></tr>' + extRows.filter(x => !q || [x.dept, x.name, x.title, x.ext].join(' ').includes(q))
@@ -269,7 +293,7 @@ VIEWS.home = async m => {
       drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
     }
   };
-  draw();
+  draw(); kbBind();
   const re = () => VIEWS.home(m);
   m.onclick = async e => {
     const t = e.target.closest('button,a') || e.target, d = t.dataset;

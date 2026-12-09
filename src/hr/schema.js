@@ -85,7 +85,7 @@ const TABLES = {
     idx: ['category'] },
   hr_extensions: { name: '共用分機', cols: [['dept', V(60), '部門'], ['name', V(60), '名稱'], ['title', V(60), '說明'], ['ext', V(20), '分機'], ['sort', I, '排序']], idx: [] },
   hr_settings: { name: '系統設定', cols: [['k', 'VARCHAR(60) NOT NULL', '設定'], ['v', T, '值']], idx: ['unique:k'] },
-  hr_files: { name: '上傳檔案', cols: [['name', V(200), '檔名'], ['mime', V(100), '類型'], ['size', I, '大小'], ['path', V(300), '存放位置'], ['purpose', V(20), '用途']], idx: [] },
+  hr_files: { name: '上傳檔案', cols: [['name', V(200), '檔名'], ['mime', V(100), '類型'], ['size', I, '大小'], ['path', V(300), '存放位置'], ['purpose', V(20), '用途'], ['text_content', 'MEDIUMTEXT', '抽出的文字（知識查詢用）'], ['text_at', TS, '抽文字的時間']], idx: [] },
   hr_overtime: { name: '加班單', cols: [
     ['no', 'VARCHAR(20) NOT NULL', '單號'], ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['day', DT, '加班日期'], ['kind', V(10), '平日／休息日／國定假日'],
     ['plan_start', TS, '預計開始'], ['plan_end', TS, '預計結束'], ['plan_hours', D, '預計時數'],

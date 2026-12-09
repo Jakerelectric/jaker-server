@@ -20,6 +20,7 @@ const { createAuth } = require('./auth');
 const OT = require('./overtime');
 const expenseApi = require('./expense');
 const payrollApi = require('./payroll');
+const KB = require('./textract');
 
 const { nowStr, todayStr, addDays, annualPeriod, seniority, leaveHours, nextNo } = core;
 
@@ -74,7 +75,47 @@ async function setupHr(app, { cfg, ROOT, log }) {
     fs.writeFileSync(path.join(driveDir, rel), buf);
     const r = await sql('INSERT INTO hr_files (name,mime,size,path,purpose,created_at,updated_by) VALUES (?,?,?,?,?,?,?)',
       [clip(f.name, 200) || '檔案', mime, buf.length, rel, purpose, nowStr(), me.id]);
+    if (KB_PURPOSE.includes(purpose)) await indexFile(r.insertId, buf, mime, f.name);
     return r.insertId;
+  }
+  /* ---------- 知識查詢：規章、SOP、公告附件上傳時抽出文字，供搜尋（之後接問答也用這份文字） ---------- */
+  const KB_PURPOSE = ['doc', 'ann'];
+  async function indexFile(id, buf, mime, name) {
+    try {
+      const t = await KB.extractText(buf, mime, name);
+      await sql('UPDATE hr_files SET text_content=?, text_at=? WHERE id=?', [t, nowStr(), id]);
+    } catch (e) { log('人資系統：抽取文字失敗 ' + name + '：' + e.message); await sql('UPDATE hr_files SET text_at=? WHERE id=?', [nowStr(), id]).catch(() => {}); }
+  }
+  // 啟動後補抽以前上傳、還沒抽過文字的檔案（背景執行，不影響啟動）
+  setTimeout(async () => {
+    try {
+      const rows = await sql("SELECT * FROM hr_files WHERE purpose IN ('doc','ann') AND text_at IS NULL LIMIT 500");
+      for (const r of rows) { let buf; try { buf = fs.readFileSync(fileAbs(r)); } catch (e) { await sql('UPDATE hr_files SET text_at=? WHERE id=?', [nowStr(), r.id]); continue; } await indexFile(r.id, buf, r.mime, r.name); }
+      if (rows.length) log('人資系統：知識查詢已補抽 ' + rows.length + ' 個檔案的文字');
+    } catch (e) { log('人資系統：補抽文字失敗：' + e.message); }
+  }, 5000);
+  /** 搜尋規章與表單（最新版）、公告（含附件）；每個關鍵字都要出現（標題或內文） */
+  async function kbSearch(q) {
+    const terms = KB.terms(q); if (!terms.length) return { q, terms, results: [] };
+    const t = todayStr(), res = [];
+    const has = (s, w) => String(s || '').toLowerCase().includes(w);
+    const count = (s, w) => { s = String(s || '').toLowerCase(); let n = 0, i = 0; while ((i = s.indexOf(w, i)) >= 0 && n < 50) { n++; i += w.length; } return n; };
+    const docs = await sql('SELECT d.id, d.category, d.title, d.version, d.effective_on, d.file_id, f.name AS file_name, f.text_content AS txt FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1');
+    for (const d of docs) {
+      const head = d.title + ' ' + d.category;
+      if (!terms.every(w => has(head, w) || has(d.txt, w))) continue;
+      res.push({ kind: 'doc', id: d.id, category: d.category, title: d.title, version: d.version, effective_on: d.effective_on, file_id: d.file_id, file_name: d.file_name,
+        noText: d.txt == null || d.txt === '', score: terms.reduce((n, w) => n + (has(d.title, w) ? 20 : 0) + Math.min(count(d.txt, w), 10), 0), snippets: KB.snippets(d.txt, terms, 3) });
+    }
+    const anns = await sql('SELECT a.id, a.title, a.body, a.publish_on, a.file_id, f.name AS file_name, f.text_content AS txt FROM hr_announcements a LEFT JOIN hr_files f ON f.id=a.file_id WHERE (a.publish_on IS NULL OR a.publish_on<=?) AND (a.expire_on IS NULL OR a.expire_on>=?)', [t, t]);
+    for (const a of anns) {
+      const all = (a.body || '') + '\n' + (a.txt || '');
+      if (!terms.every(w => has(a.title, w) || has(all, w))) continue;
+      res.push({ kind: 'ann', id: a.id, category: '公告', title: a.title, publish_on: a.publish_on, file_id: a.file_id, file_name: a.file_name,
+        score: terms.reduce((n, w) => n + (has(a.title, w) ? 20 : 0) + Math.min(count(all, w), 10), 0), snippets: KB.snippets(all, terms, 3) });
+    }
+    res.sort((x, y) => y.score - x.score);
+    return { q, terms, results: res.slice(0, 40) };
   }
   const fileAbs = row => path.join(driveDir, row.path);
 
@@ -193,6 +234,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (d.emp_id !== c.me.id && !a.silent) await notify(d.emp_id, DOC[docType].label + ' ' + no + ' 已由系統管理員作廢', '作廢人：' + ((c.org.emp(c.me.id) || {}).name || c.me.id) + '；原因：' + why, DOC_LINK[docType] + (DOC_LINK[docType].endsWith('/') ? no : ''));
       return { ok: true, voided: done };
     },
+
+    /* ===== 知識查詢（搜尋規章、SOP、公告；之後接 AI 問答時，先用這個找出條文再交給 AI 整理） ===== */
+    async kbSearch(c, a) { const q = S(a.q).slice(0, 100); if (!q) fail('請輸入要查的字。'); return kbSearch(q); },
 
     /* ===== 個人通知 ===== */
     async notices(c) {
