@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>傑克電機｜員工入口</title>
+<title>傑克電機｜人資系統</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2933;--sub:#616e7c;--mute:#616e7c;--line:#e4e7eb;--brand:#1f4e79;--pri:#1f4e79;--soft:#e8f0f8;--pri2:#e8f0f8;--lock:#f3f4f6;--warn:#b45309;--ok:#2f7d4f;--red:#b42318;--bad:#b42318;--r:10px}
 *{box-sizing:border-box}
@@ -183,7 +183,7 @@ function showLogin(mode, pre) {
       '<label class="f"><span>設定密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
       '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">送出申請</button>'
   };
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜人資系統</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
     '<div class="tabs" style="margin-top:0">' + tabs.map(([k, t]) => '<button type="button" class="tab' + (k === mode ? ' on' : '') + '" data-m="' + k + '">' + t + '</button>').join('') + '</div>' +
     '<form id="lf">' + body[mode] + '</form></div></div>';
   document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => showLogin(x.dataset.m, { empId: ($('#lf [name=empId]') || {}).value }));
@@ -214,7 +214,7 @@ async function boot() {
   if (!TOKEN) return showLogin();
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
-  $('#app').innerHTML = '<header><h1>傑克電機｜員工入口</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
+  $('#app').innerHTML = '<header><h1>傑克電機｜人資系統</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
     (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<button type="button" class="bell" id="bell" title="通知">🔔<span id="bn"></span></button><a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
   $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
   $('#bell').onclick = showNotices; bellCount();
@@ -779,6 +779,13 @@ function downloadCsv(name, rows) {
 }
 
 /* ---------------- 簽核 ---------------- */
+/* 我的簽名檔：簽核的人都要用（核准後印在紙本上），放在「簽核」和「系統設定」 */
+const sigCard = warn => '<div class="card"><h2>我的簽名檔</h2>' + (warn ? '<p class="warnline">⚠ 你還沒上傳簽名檔，核准的單據印出紙本時不會有你的簽名。</p>' : '') + '<div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>';
+function sigBind() {
+  if (!$('#sigp')) return;
+  api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });
+  $('#sigf').onchange = async e => { const f = await fileToB64(e.target.files[0]); const r = await run('signatureSave', { file: f }, '簽名檔已更新'); $('#sigp').innerHTML = '<img src="' + r.preview + '" style="max-height:70px">'; refreshMe(); };
+}
 VIEWS.approve = async m => {
   const ib = await api('inbox');
   const sameTime = x => !x.sameTime ? '' : '<div class="side"><b>同一時段部門其他人請假</b>' + (x.sameTime.length ? '<table>' + x.sameTime.map(s => '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.unit) + '</td><td>' + esc(d16(s.start_at).slice(5)) + ' ～ ' + esc(d16(s.end_at).slice(5)) + '</td><td>' + statusTag(s.status) + '</td></tr>').join('') + '</table>' : '<div class="mute">沒有，部門這段時間只有他請假。</div>') + '</div>';
@@ -788,8 +795,9 @@ VIEWS.approve = async m => {
     '<div class="row" style="margin-top:10px"><button class="btn ok" data-ok="' + esc(x.doc_type + '|' + x.doc_no) + '">核准</button><button class="btn bad" data-no="' + esc(x.doc_type + '|' + x.doc_no) + '">退回</button>' +
     '<a class="btn" href="' + (x.doc_type === 'trip' ? '#tripview/' : '/hr/print/' + x.doc_type + '/') + esc(x.doc_no) + '"' + (x.doc_type !== 'trip' ? ' target="_blank"' : '') + '>看單據</a></div></div>';
   const recent = ib.recent.map(x => '<tr><td>' + esc(d16(x.actedAt)) + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.who) + '</td><td>' + esc(x.title) + '</td><td>' + statusTag(x.myResult) + '</td></tr>').join('');
-  m.innerHTML = '<div id="tl"></div>' + (ib.pending.length ? ib.pending.map(card).join('') : '<div class="card empty">目前沒有要你簽的單 👍</div>') +
-    (recent ? '<div class="card"><h2>最近簽過</h2><div class="tw"><table>' + recent + '</table></div></div>' : '');
+  m.innerHTML = (ME.hasSignature ? '' : sigCard(true)) + '<div id="tl"></div>' + (ib.pending.length ? ib.pending.map(card).join('') : '<div class="card empty">目前沒有要你簽的單 👍</div>') +
+    (recent ? '<div class="card"><h2>最近簽過</h2><div class="tw"><table>' + recent + '</table></div></div>' : '') + (ME.hasSignature ? sigCard() : '');
+  sigBind();
   if (ME.isManager || ME.roles.some(r => ['人資主管', '人資', '總經理', '系統管理員'].includes(r))) teamLeaves($('#tl'));
   m.onclick = async e => {
     const d = e.target.dataset, k = d.ok || d.no; if (!k) return;
@@ -1155,7 +1163,7 @@ VIEWS.admin = async m => {
     '<p class="note">只能刪除「已取消」（作廢過）的單：先用上面的「單據作廢」作廢，再到這裡勾選永久刪除。會一併刪掉簽核紀錄、明細、附件紀錄和相關通知，<b>刪除後畫面上找不回來</b>。刪除前系統會把整筆資料另存一份備份檔（主機 data\\purged 資料夾），附件檔案也留在主機上。</p>' +
     '<div class="row"><button class="btn" id="pload">列出已取消的單據</button></div><div id="plist"></div></div>' : '';
   m.innerHTML = reqCard + voidCard + purgeCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。拆分服務後這裡只更新人資系統；還沒拆分時，專案、進銷存、人資會一起更新。</p></div>' : '') +
-    '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
+    sigCard() +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
     '<div class="card"><h2>組織單位<span class="sp"></span><button class="btn s p" id="nu">新增單位</button></h2><div class="tw"><table><tr><th>代碼</th><th>名稱</th><th>上層</th><th>層級</th><th>主管</th><th></th></tr>' +
@@ -1169,8 +1177,7 @@ VIEWS.admin = async m => {
     '<label class="f"><span>每月加班上限（小時）</span><input type="number" name="ot_month_cap" value="' + esc(d.settings.ot_month_cap || '46') + '"></label><label class="f"><span>加班最小單位（小時）</span><select name="ot_unit">' + opt(['0.5', '1'], d.settings.ot_unit || '0.5') + '</select></label>' +
     '<label class="f"><span>公告發布單位（用、分隔）</span><input type="text" name="ann_publishers" value="' + esc(d.settings.ann_publishers || '') + '"></label><div><button class="btn p">儲存</button></div></form></div>';
   const re = () => VIEWS.admin(m);
-  api('signaturePreview').then(r => { $('#sigp').innerHTML = r.preview ? '<img src="' + r.preview + '" style="max-height:70px">' : '<span class="mute">還沒上傳</span>'; });
-  $('#sigf').onchange = async e => { const f = await fileToB64(e.target.files[0]); const r = await run('signatureSave', { file: f }, '簽名檔已更新'); $('#sigp').innerHTML = '<img src="' + r.preview + '" style="max-height:70px">'; refreshMe(); };
+  sigBind();
   m.querySelectorAll('[data-ra]').forEach(s => s.onchange = async () => { if (!s.value) return; await run('roleSet', { emp_id: s.value, role: s.dataset.ra, on: true }, '已加入'); re(); });
     if (d.isAdmin) {
     const vt = $('#vt'), vno = $('#vno'), vres = $('#vres');
