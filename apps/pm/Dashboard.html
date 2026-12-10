@@ -374,7 +374,7 @@ table.ut{border-collapse:collapse;width:100%;font-size:14px}
     <div class="head">
       <div>
         <h1>專案儀表板</h1>
-        <p class="lede">網頁和 LINE「專案回報」共用同一份資料，也可以直接編輯<a id="sheet-link" href="#">試算表</a>。別人在 LINE 上的更新，重新整理頁面就會看到。</p>
+        <p class="lede">網頁和 LINE「專案回報」共用同一份資料，存在公司主機的資料庫裡。別人在 LINE 上的更新，重新整理頁面就會看到。</p>
       </div>
       <div class="head-actions">
         <button class="btn" id="btn-members" type="button" hidden>成員管理</button>
@@ -804,7 +804,6 @@ function fillNames(){
 function render(){
   document.querySelectorAll("button[type=submit]").forEach(function(b){ b.disabled = false; });
   $("today").textContent = D.today;
-  $("sheet-link").href = D.sheetUrl;
   renderWho();
   fillNames();
   renderList();
