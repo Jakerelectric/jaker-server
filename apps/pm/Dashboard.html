@@ -366,7 +366,7 @@ table.ut{border-collapse:collapse;width:100%;font-size:14px}
 <div class="wrap">
   <header class="top">
     <div class="brand"><span class="brand-zh">傑克電機</span><span class="brand-en">JAKER ELECTRIC</span></div>
-    <div class="me" id="me-box"><span id="who"></span><span class="today num" id="today"></span></div>
+    <div class="me" id="me-box"><span id="who"></span><button class="btn small" id="btn-update" type="button" hidden title="查看目前版本、更新主機上的程式">系統更新</button><span class="today num" id="today"></span></div>
   </header>
   <datalist id="names"></datalist>
 
@@ -379,7 +379,6 @@ table.ut{border-collapse:collapse;width:100%;font-size:14px}
       <div class="head-actions">
         <button class="btn" id="btn-members" type="button" hidden>成員管理</button>
         <button class="btn" id="btn-units" type="button" hidden>單位管理</button>
-        <button class="btn" id="btn-update" type="button" hidden title="查看目前版本、更新主機上的程式">系統更新</button>
         <button class="btn primary" id="btn-new" type="button">新增專案</button>
       </div>
     </div>
@@ -785,7 +784,7 @@ function renderWho(){
       if (!j || !j.ok) return;
       var cur = j.current || "未知", L = j.latest || {}, nw = L.sha && L.sha !== j.current;
       $("btn-update").textContent = "系統更新 · " + cur + (nw ? "（有新版）" : "");
-      $("btn-update").className = "btn" + (nw ? " primary" : "");
+      $("btn-update").className = "btn small" + (nw ? " primary" : "");
       $("btn-update").title = "目前版本 " + cur + (L.sha ? "，最新版本 " + L.sha + (L.msg ? "：" + L.msg : "") : "");
     }).catch(function(){});
   }
