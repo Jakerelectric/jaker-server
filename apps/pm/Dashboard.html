@@ -379,6 +379,7 @@ table.ut{border-collapse:collapse;width:100%;font-size:14px}
       <div class="head-actions">
         <button class="btn" id="btn-members" type="button" hidden>成員管理</button>
         <button class="btn" id="btn-units" type="button" hidden>單位管理</button>
+        <button class="btn" id="btn-update" type="button" hidden title="查看目前版本、更新主機上的程式">系統更新</button>
         <button class="btn primary" id="btn-new" type="button">新增專案</button>
       </div>
     </div>
@@ -777,6 +778,17 @@ function renderWho(){
   $("btn-new").hidden = !me();   // 成員也可以開專案（要由提案單位主管核准）
   $("btn-units").hidden = !ME().owner;
   $("btn-members").hidden = !ME().owner;
+  $("btn-update").hidden = !ME().owner;
+  if (ME().owner && !$("btn-update").dataset.ok){
+    $("btn-update").dataset.ok = "1";
+    fetch("/pm/admin/update/status", {cache:"no-store", credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(j){
+      if (!j || !j.ok) return;
+      var cur = j.current || "未知", L = j.latest || {}, nw = L.sha && L.sha !== j.current;
+      $("btn-update").textContent = "系統更新 · " + cur + (nw ? "（有新版）" : "");
+      $("btn-update").className = "btn" + (nw ? " primary" : "");
+      $("btn-update").title = "目前版本 " + cur + (L.sha ? "，最新版本 " + L.sha + (L.msg ? "：" + L.msg : "") : "");
+    }).catch(function(){});
+  }
   var la = D.lineAlert; $("line-alert").hidden = !la;
   if (la) $("line-alert-at").textContent = "從 " + (la.at || "") + " 起，LINE 回覆失敗（錯誤代碼 " + (la.code || "") + "）。";
 }
@@ -1564,6 +1576,7 @@ function openDialog(p){
   $("dlg").showModal(); $("f-name").focus();
 }
 $("btn-new").addEventListener("click", function(){ openDialog(null); });
+$("btn-update").addEventListener("click", function(){ window.open("/pm/admin/update", "_blank"); });
 function normCode(s){ return String(s||"").trim().toUpperCase().replace(/\s+/g, ""); }
 function autoCode(){
   var dept = $("f-dept").value, max = 0;
