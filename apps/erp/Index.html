@@ -1477,7 +1477,9 @@ nav.tabs [data-tab].g-off{display:none}
           <button class="btn sm" data-dx="all">其他資料試算</button>
           <button class="btn sm" data-dx="rename">料號對照清單</button>
           <button class="btn sm" data-dx="costprobe">成本健檢：欄位探查</button>
+          <button class="btn sm primary" data-dx="costcheck">成本健檢（Excel）</button>
           <button class="btn sm" id="dxDl" hidden>下載結果</button>
+          <button class="btn sm primary" id="dxDlX" hidden>下載 Excel</button>
         </div>
         <div id="dxMsg"></div>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
@@ -2338,12 +2340,13 @@ document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", 
   try {
     const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/run"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: S.token, tool }) });
     const j = await r.json(); if (!j.ok && !j.text) throw new Error(j.error || ("HTTP " + r.status));
-    DX_LAST = { name: "dingxin-" + tool + "-" + today() + ".txt", text: j.text || "" };
-    $("dxOut").hidden = false; $("dxOut").textContent = DX_LAST.text; $("dxDl").hidden = !DX_LAST.text;
+    DX_LAST = { name: "dingxin-" + tool + "-" + today() + ".txt", text: j.text || "", xlsx: j.xlsx || "", xname: "鼎新成本健檢-" + today() + ".xlsx" };
+    $("dxOut").hidden = false; $("dxOut").textContent = DX_LAST.text; $("dxDl").hidden = !DX_LAST.text; $("dxDlX").hidden = !DX_LAST.xlsx;
     msg("dxMsg", j.error ? "執行有錯誤：" + j.error : "完成（" + b.textContent + "）。", j.error ? "err" : "ok");
   } catch (e) { msg("dxMsg", e.message, "err"); }
   finally { document.querySelectorAll("[data-dx]").forEach(x => x.disabled = false); }
 }));
+$("dxDlX").addEventListener("click", () => { const b = Uint8Array.from(atob(DX_LAST.xlsx), c => c.charCodeAt(0)); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = DX_LAST.xname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 $("dxDl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + DX_LAST.text], { type: "text/plain;charset=utf-8" })); a.download = DX_LAST.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 function renderRcpts(){
   const all = S.rcpts || [], mine = all.filter(rcptMine), sent = all.filter(t => !rcptMine(t) && t.fillerId === S.user?.id);

@@ -174,7 +174,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
 
   // 鼎新工具（只讀）：管理員在網頁上執行試算／抽樣，不用到主機按 bat。結果文字直接回傳
   const DX_TOOLS = { mo: ['dingxin-mo-sample.js', 'dingxin-mo-sample.txt'], all: ['dingxin-all-dryrun.js', 'dingxin-all-dryrun.txt'],
-    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'], costprobe: ['dingxin-cost-probe.js', 'dingxin-cost-probe.txt'] };
+    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'], costprobe: ['dingxin-cost-probe.js', 'dingxin-cost-probe.txt'], costcheck: ['dingxin-cost-check.js', 'dingxin-cost-check.txt', 'dingxin-cost-check.xlsx'] };
   let dxBusy = false;
   app.post('/erp/dingxin/run', express.json({ limit: '10kb' }), async (req, res) => {
     const b = req.body || {}; const tool = DX_TOOLS[b.tool];
@@ -185,13 +185,16 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     if (dxBusy) return res.json({ ok: false, error: '另一個鼎新工具正在執行，請稍後再試。' });
     dxBusy = true;
     const root = path.resolve(__dirname, '..'); const outFile = path.join(root, 'data', tool[1]);
+    const xlsxFile = tool[2] ? path.join(root, 'data', tool[2]) : '';
     try { fs.unlinkSync(outFile); } catch (e) {}   // 不要把上一次的結果當成這次的
+    if (xlsxFile) try { fs.unlinkSync(xlsxFile); } catch (e) {}
     const args = [path.join(root, 'tools', tool[0])].concat(b.arg && /^\d{8}$/.test(String(b.arg)) ? [String(b.arg)] : []);
     require('child_process').execFile(process.execPath, args, { cwd: root, timeout: 5 * 60e3, maxBuffer: 20 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
       dxBusy = false;
       let text = ''; try { text = fs.readFileSync(outFile, 'utf8'); } catch (e) { text = String(stdout || ''); }
       log('進銷存 鼎新工具 ' + b.tool + '（' + u.name + '）' + (err ? '失敗：' + err.message : '完成'));
-      res.set('Cache-Control', 'no-store').json({ ok: !err || !!text, text, error: err ? String(err.message).slice(0, 300) : '' });
+      let xlsx = ''; if (xlsxFile) try { xlsx = fs.readFileSync(xlsxFile).toString('base64'); } catch (e) {}
+      res.set('Cache-Control', 'no-store').json({ ok: !err || !!text, text, xlsx, error: err ? String(err.message).slice(0, 300) : '' });
     });
   });
 
