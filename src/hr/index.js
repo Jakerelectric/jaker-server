@@ -244,6 +244,56 @@ async function setupHr(app, { cfg, ROOT, log }) {
     /* ===== 知識查詢（搜尋規章、SOP、公告；之後接 AI 問答時，先用這個找出條文再交給 AI 整理） ===== */
     async kbSearch(c, a) { const q = S(a.q).slice(0, 100); if (!q) fail('請輸入要查的字。'); return kbSearch(q); },
 
+    /* ===== 永久刪除測試單（系統管理員）：只能刪「已取消」（作廢過）的單；刪之前整筆資料另存一份 JSON 備查 ===== */
+    async docPurgeList(c) {
+      if (!c.admin) fail('只有系統管理員可以永久刪除單據。');
+      const out = [];
+      for (const [t, d] of Object.entries(DOC)) {
+        const rows = await sql("SELECT no, emp_id, updated_at FROM `" + d.table + "` WHERE status='已取消' ORDER BY updated_at DESC LIMIT 500");
+        for (const r of rows) { const sum = await docSummary(c, t, r.no) || {};
+          out.push({ doc_type: t, doc_no: r.no, label: d.label, who: (c.org.emp(r.emp_id) || {}).name || r.emp_id, title: sum.title || '', detail: sum.detail || '', at: r.updated_at }); }
+      }
+      return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    },
+    async docPurge(c, a) {
+      if (!c.admin) fail('只有系統管理員可以永久刪除單據。');
+      if (S(a.confirm) !== '刪除') fail('請輸入「刪除」確認。');
+      const list = (Array.isArray(a.items) ? a.items : []).map(x => ({ t: S(x.doc_type), no: S(x.doc_no) })).filter(x => DOC[x.t] && x.no).slice(0, 300);
+      if (!list.length) fail('請勾選要刪除的單據。');
+      const ITEMS = { pr: ['hr_purchase_items', 'pr_no'], pay: ['hr_payment_items', 'pay_no'], trip: ['hr_trip_items', 'trip_no'] };
+      const dump = { purged_at: nowStr(), by: c.me.id, docs: [] };
+      for (const x of list) {
+        const d = await one('SELECT * FROM `' + DOC[x.t].table + '` WHERE no=?', [x.no]);
+        if (!d) fail('找不到 ' + x.no + '。');
+        if (d.status !== '已取消') fail(DOC[x.t].label + ' ' + x.no + ' 不是「已取消」，要先作廢才能永久刪除。');
+        if (x.t === 'pr') {
+          const pays = await sql("SELECT no FROM hr_payments WHERE pr_no=?", [x.no]);
+          const left = pays.filter(p => !list.some(y => y.t === 'pay' && y.no === p.no));
+          if (left.length) fail('請購／需求單 ' + x.no + ' 還有請款單 ' + left.map(p => p.no).join('、') + '，要一起勾選刪除。');
+        }
+        const files = await sql('SELECT f.* FROM hr_doc_files df JOIN hr_files f ON f.id=df.file_id WHERE df.doc_type=? AND df.doc_no=?', [x.t, x.no]);
+        if (d.file_id) { const f = await one('SELECT * FROM hr_files WHERE id=?', [d.file_id]); if (f) files.push(f); }
+        dump.docs.push({ doc_type: x.t, doc: d, items: ITEMS[x.t] ? await sql('SELECT * FROM `' + ITEMS[x.t][0] + '` WHERE `' + ITEMS[x.t][1] + '`=?', [x.no]) : [],
+          approvals: await sql('SELECT * FROM hr_approvals WHERE doc_type=? AND doc_no=?', [x.t, x.no]),
+          doc_files: await sql('SELECT * FROM hr_doc_files WHERE doc_type=? AND doc_no=?', [x.t, x.no]), files: files.map(f => { const o = Object.assign({}, f); delete o.text_content; return o; }) });
+      }
+      // 先存備份，存不了就不刪
+      const dir = path.join(cfg.dataDir, 'purged'); fs.mkdirSync(dir, { recursive: true });
+      const fn = path.join(dir, 'purge-' + nowStr().replace(/[-: ]/g, '').slice(0, 14) + '.json');
+      fs.writeFileSync(fn, JSON.stringify(dump, null, 1));
+      for (const x of dump.docs) {
+        const no = x.doc.no;
+        if (ITEMS[x.doc_type]) await sql('DELETE FROM `' + ITEMS[x.doc_type][0] + '` WHERE `' + ITEMS[x.doc_type][1] + '`=?', [no]);
+        await sql('DELETE FROM hr_approvals WHERE doc_type=? AND doc_no=?', [x.doc_type, no]);
+        await sql('DELETE FROM hr_doc_files WHERE doc_type=? AND doc_no=?', [x.doc_type, no]);
+        for (const f of x.files) await sql('DELETE FROM hr_files WHERE id=?', [f.id]);   // 實體檔案留在主機上，不刪
+        await sql("DELETE FROM hr_notices WHERE link=? OR link=? OR (title LIKE ? AND link LIKE ?)", [DOC_LINK[x.doc_type] + no, 'admin?void=' + no, '%' + no + '%', DOC_LINK[x.doc_type] + '%']);
+        await sql('DELETE FROM `' + DOC[x.doc_type].table + '` WHERE no=?', [no]);
+      }
+      audit(c.me.id, '永久刪除單據', dump.docs.length + ' 張', dump.docs.map(x => x.doc.no).join('、').slice(0, 900) + '｜備份：' + path.basename(fn));
+      return { deleted: dump.docs.map(x => x.doc.no), backup: path.basename(fn) };
+    },
+
     /* ===== 個人通知 ===== */
     async notices(c) {
       const list = await sql('SELECT id, title, body, link, created_at, read_at FROM hr_notices WHERE emp_id=? ORDER BY id DESC LIMIT 50', [c.me.id]);

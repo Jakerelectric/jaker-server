@@ -1151,7 +1151,10 @@ VIEWS.admin = async m => {
     '<div class="row"><select id="vt" style="width:auto">' + opt([{ v: 'pr', t: '請購／需求單 PR' }, { v: 'pay', t: '請款單 PY' }, { v: 'leave', t: '請假單' }, { v: 'ot', t: '加班單' }, { v: 'trip', t: '出差單' }]) + '</select>' +
     '<input type="text" id="vno" placeholder="單號，例如 PR20261208001" style="flex:1;min-width:180px"><button class="btn" id="vfind">查詢</button></div><div id="vres"></div>' +
     '<p class="note">作廢後單據變成「已取消」：待簽的關卡會略過，不算入特休、加班、請款金額與額度；單據和簽核紀錄都會留著，系統紀錄寫明誰、何時、原因。不會真的刪除。</p></div>' : '';
-  m.innerHTML = reqCard + voidCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。專案、進銷存、人資是同一套程式，更新一次會一起更新。</p></div>' : '') +
+  const purgeCard = d.isAdmin ? '<div class="card"><h2>永久刪除測試單<span class="sp"></span><span class="who">只有系統管理員看得到</span></h2>' +
+    '<p class="note">只能刪除「已取消」（作廢過）的單：先用上面的「單據作廢」作廢，再到這裡勾選永久刪除。會一併刪掉簽核紀錄、明細、附件紀錄和相關通知，<b>刪除後畫面上找不回來</b>。刪除前系統會把整筆資料另存一份備份檔（主機 data\\purged 資料夾），附件檔案也留在主機上。</p>' +
+    '<div class="row"><button class="btn" id="pload">列出已取消的單據</button></div><div id="plist"></div></div>' : '';
+  m.innerHTML = reqCard + voidCard + purgeCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。拆分服務後這裡只更新人資系統；還沒拆分時，專案、進銷存、人資會一起更新。</p></div>' : '') +
     '<div class="card"><h2>我的簽名檔</h2><div class="row"><div id="sigp" class="side" style="min-width:220px;min-height:70px"></div><div><input type="file" id="sigf" accept="image/png,image/jpeg"><p class="mute">用白紙黑筆簽名拍照或掃描，最好是透明背景的 PNG。核准後會印在紙本上。</p></div></div></div>' +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
@@ -1182,6 +1185,21 @@ VIEWS.admin = async m => {
           toast('已作廢：' + x.voided.join('、')); vfind(); };
       } catch (e) { vres.innerHTML = '<div class="warnline" style="margin-top:8px">' + esc(e.message) + '</div>'; } };
     $('#vfind').onclick = vfind; vno.onkeydown = e => { if (e.key === 'Enter') vfind(); };
+    const pload = async () => { const list = await api('docPurgeList'), pl = $('#plist');
+      if (!list.length) { pl.innerHTML = '<div class="mute" style="margin-top:8px">沒有已取消的單據。</div>'; return; }
+      pl.innerHTML = '<div class="tw" style="margin-top:8px"><table><thead><tr><th><input type="checkbox" id="pall"></th><th>單據</th><th>申請人</th><th>內容</th><th>取消時間</th></tr></thead><tbody>' +
+        list.map((x, i) => '<tr><td><input type="checkbox" data-pi="' + i + '"></td><td>' + esc(x.label) + '<br><b>' + esc(x.doc_no) + '</b></td><td>' + esc(x.who) + '</td><td>' + esc(x.title) + '<div class="mute" style="font-size:12px">' + esc(x.detail) + '</div></td><td class="mute">' + esc(d16(x.at)) + '</td></tr>').join('') +
+        '</tbody></table></div><div class="row" style="margin-top:8px"><span id="pcnt" class="mute">已勾選 0 張</span><span class="sp"></span><button class="btn bad" id="pgo">永久刪除勾選的單據</button></div>';
+      const cnt = () => { $('#pcnt').textContent = '已勾選 ' + pl.querySelectorAll('[data-pi]:checked').length + ' 張'; };
+      $('#pall').onchange = e => { pl.querySelectorAll('[data-pi]').forEach(c => { c.checked = e.target.checked; }); cnt(); };
+      pl.querySelectorAll('[data-pi]').forEach(c => c.onchange = cnt);
+      $('#pgo').onclick = () => { const items = Array.from(pl.querySelectorAll('[data-pi]:checked')).map(c => list[Number(c.dataset.pi)]);
+        if (!items.length) { toast('請先勾選', true); return; }
+        modal('<h3>永久刪除 ' + items.length + ' 張單據</h3><p>' + items.map(x => esc(x.doc_no)).join('、') + '</p><p class="warnline">刪除後在系統裡找不回來（主機上會留一份備份檔）。確定要刪除，請在下面輸入「刪除」。</p><input type="text" id="pcf" placeholder="刪除"><div class="row" style="margin-top:10px"><button class="btn bad" id="pok">永久刪除</button><button class="btn" data-close>取消</button></div>',
+          (box, close) => { box.querySelector('#pok').onclick = async () => { const r = await run('docPurge', { items: items.map(x => ({ doc_type: x.doc_type, doc_no: x.doc_no })), confirm: box.querySelector('#pcf').value.trim() });
+            close(); toast('已永久刪除 ' + r.deleted.length + ' 張（備份：' + r.backup + '）'); pload(); }; }); };
+    };
+    $('#pload').onclick = pload;
     const pv = new URLSearchParams(location.hash.split('?')[1] || '').get('void'); if (pv) { vno.value = pv; vfind(); vno.scrollIntoView({ block: 'center' }); }
   }
   m.onclick = async e => {
