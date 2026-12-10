@@ -1139,7 +1139,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
     } catch (e) { log('人資系統 列印錯誤', e); res.status(500).send('伺服器發生錯誤'); }
   });
 
-  // 系統更新入口：人資系統的「系統管理員」才能用（同一套程式，更新後專案、進銷存也一起更新）
+  // 系統更新入口：人資系統的「系統管理員」才能用（拆分服務後只更新人資）
   require('../updater').getUpdater({ cfg, ROOT, log }).mount(app, '/hr/admin/update', async (req, res, next) => {
     try {
       const me = await session(tokenOf(req));

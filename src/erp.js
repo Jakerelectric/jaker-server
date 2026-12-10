@@ -236,7 +236,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
   });
   if (cfg.store !== 'file') cron.schedule('0 18 * * *', () => syncDx('每日 18:00').catch(e => log('進銷存 鼎新同步失敗', e)), { timezone: 'Asia/Taipei' });
 
-  // 系統更新入口（進銷存的管理員）：同一套程式，更新後專案、人資也一起更新
+  // 系統更新入口（進銷存的管理員）：拆分服務後只更新進銷存這個資料夾、只重啟進銷存
   require('./updater').getUpdater({ cfg, ROOT, log }).mount(app, '/erp/admin/update', async (req, res, next) => {
     let u = null;
     try { u = await run('updAuth', () => rt.call('session_', String(req.get('x-token') || '').slice(0, 400))); } catch (e) { u = null; }
