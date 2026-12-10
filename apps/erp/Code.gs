@@ -116,10 +116,11 @@ const F = {
           ['wcName','工作中心／廠商','s'],['desc','製程說明','s'],['startDate','預計開工','d'],['dueDate','預計完工','d']],
   // 鼎新採購單（每天同步，只讀；只放還沒進完的料）
   pos:   [['no','採購單號','s'],['date','採購日期','d'],['vendorCode','廠商代號','s'],['vendor','廠商','s'],['currency','幣別','s'],['syncedAt','同步時間','s']],
+  dxStock:[['itemCode','品號','s'],['wh','鼎新庫別','s'],['qty','帳面數量','n'],['amount','帳面金額','n']],   // 鼎新 INVMC（每天同步，整批換新；不會動到系統庫存）
   poLines:[['poNo','採購單號','s'],['seq','序號','s'],['itemCode','品號','s'],['name','品名','s'],['spec','規格','s'],['unit','單位','s'],['wh','入庫庫別','s'],
           ['qty','採購數量','n'],['recvQty','已進貨','n'],['leftQty','未進貨','n'],['dueDate','預交日','d'],['vendor','廠商','s'],['woNo','製令單號','s']]
 };
-const TAB = { userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
+const TAB = { dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
   quotes:'報價單', quoteLines:'報價單身', orders:'訂單', orderLines:'訂單單身', wos:'工單', woMats:'工單用料', sales:'銷貨單', salesLines:'銷貨單身', repacks:'包裝紀錄', pallets:'棧板', invoices:'Invoice', bills:'結帳單', payments:'收款', customers:'客戶', costLog:'單價紀錄', costItems:'成本資料庫', bom:'BOM', bomHeads:'BOM表頭', bomLog:'BOM修改紀錄', metalPrices:'金屬價格', ops:'製程', settings:'設定', mails:'寄信紀錄', woOps:'工單製程', woOut:'委外紀錄', woReports:'報工紀錄', woDefects:'前站不良' };
 const TYPE_LABEL = { in:'入庫', out:'出庫', xfer:'調撥', adj:'調整' };
 const LABEL_TYPE = { '入庫':'in', '出庫':'out', '調撥':'xfer', '調整':'adj' };
@@ -358,6 +359,7 @@ const HANDLERS = {
   rcptConfirm: ['user', whOnly_(rcptConfirm_), true],
   moList:      ['user', moList_],
   poList:      ['user', poList_],
+  dxStockList: ['viewer', dxStockList_],
   moveBatch:   ['user', whOnly_(moveBatch_), true],
   stocktake:   ['user', whOnly_(stocktake_), true],
   saveLoc:     ['user', whOnly_(saveLoc_), true],
@@ -700,6 +702,7 @@ function dxSync_(p) {
     replaceSheet_('mos', mos); replaceSheet_('moOps', p.mo.ops || []); setSetting_('dxMoSyncAt', at); r.mos = mos.length; r.ops = (p.mo.ops || []).length; }
   if (p.po) { const pos = (p.po.pos || []).map(x => Object.assign({}, x, { syncedAt: at }));
     replaceSheet_('pos', pos); replaceSheet_('poLines', p.po.lines || []); setSetting_('dxPoSyncAt', at); r.pos = pos.length; r.poLines = (p.po.lines || []).length; }
+  if (p.stock) { replaceSheet_('dxStock', p.stock); setSetting_('dxStockAt', at); r.stock = p.stock.length; }
   if (p.imp) { r.imp = dxImport_(p.imp, at); setSetting_('dxImpAt', at); setSetting_('dxImpLast', JSON.stringify(r.imp)); }
   if (p.errors && p.errors.length) setSetting_('dxSyncErr', at + '：' + p.errors.join('；')); else setSetting_('dxSyncErr', '');
   setSetting_('dxSyncAt', at);
@@ -786,6 +789,11 @@ function moList_(u, p) {
     .map(t => ({ id: t.id, date: t.date, ts: Number(t.ts) || 0, moNo: t.moNo || woMo[t.woNo], woNo: t.woNo || '', itemCode: t.itemCode, name: items[t.itemCode] || '',
       qty: round_(Number(t.qty || 0) - Number(t.merged || 0)), whCode: t.whCode, pending: t.pending || '', filler: t.filler || '', dept: t.dept || '', lotNo: t.lotNo || '' }));
   return { mos: readAll_('mos').map(noRow_), ops: readAll_('moOps').map(noRow_), inb, syncedAt: setting_('dxMoSyncAt'), err: setting_('dxSyncErr') };
+}
+/** 鼎新帳面庫存（給「位置對照」用）：金額只給管理員、採購、會計相關的人看 */
+function dxStockList_(u) {
+  const pm = perms_(u); const money = u.role === 'admin' || pm.mat;
+  return { rows: readAll_('dxStock').map(r => ({ itemCode: r.itemCode, wh: r.wh, qty: Number(r.qty) || 0, amount: money ? Number(r.amount) || 0 : '' })), syncedAt: setting_('dxStockAt') };
 }
 function poList_(u, p) {
   const pm = perms_(u); if (!(pm.wh || pm.mat || pm.plan || pm.prod)) throw new Error('只有倉庫、採購、生管人員可以看待進料。');

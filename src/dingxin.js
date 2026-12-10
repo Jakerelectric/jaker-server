@@ -116,4 +116,9 @@ async function fetchSalesByNo(root, nos) {
   });
 }
 
-module.exports = { fetchOpenMos, fetchOpenPos, fetchImport, fetchSalesByNo };
+/** 鼎新帳面庫存（INVMC，數量不是 0 的）：品號、庫別、數量、金額 */
+async function fetchStock(root) {
+  return withPool(root, async pool => (await pool.request().query(`SELECT MC001, MC002, MC007, MC008 FROM INVMC WITH (NOLOCK) WHERE MC007 <> 0`)).recordset
+    .map(r => ({ itemCode: String(r.MC001 || '').trim(), wh: String(r.MC002 || '').trim(), qty: Number(r.MC007) || 0, amount: Math.round((Number(r.MC008) || 0) * 100) / 100 })));
+}
+module.exports = { fetchOpenMos, fetchOpenPos, fetchImport, fetchSalesByNo, fetchStock };

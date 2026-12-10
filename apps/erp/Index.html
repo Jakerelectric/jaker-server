@@ -334,6 +334,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button role="tab" data-tab="bill" data-g="biz" data-vis="sales">結帳收款</button>
   <button role="tab" data-tab="matq" data-g="mat" data-vis="mat">報價回覆<span class="count" id="mqCount" hidden>0</span></button>
   <button role="tab" data-tab="po" data-g="mat" data-vis="wh,mat,plan">待進料</button>
+  <button role="tab" data-tab="lm" data-g="mat" data-vis="wh,mat,plan,prod">位置對照</button>
   <button role="tab" data-tab="cost" data-g="mat" data-vis="mat">材料單價</button>
   <button role="tab" data-tab="bomc" data-g="mat" data-vis="mat,sales">BOM 成本</button>
   <button role="tab" data-tab="ops" data-g="set" data-vis="prod,plan">代碼設定<span class="count" id="opsCount" hidden>0</span></button>
@@ -670,6 +671,22 @@ nav.tabs [data-tab].g-off{display:none}
   </section>
 
   <!-- 待進料（鼎新採購單，只讀，每天同步） -->
+  <!-- 位置對照：鼎新帳面（會計庫別）vs 系統裡的實際擺放位置 -->
+  <section id="tab-lm" hidden>
+    <div class="sec-head"><h2>庫存位置對照</h2>
+      <div class="tools"><input id="lmQ" type="search" placeholder="搜尋品號、品名、規格" style="width:220px">
+        <select id="lmLoc" style="width:auto"><option value="">全部實際位置</option></select>
+        <select id="lmDx" style="width:auto"><option value="">全部鼎新庫別</option></select>
+        <select id="lmView" style="width:auto"><option value="diff">只看對不起來的</option><option value="all">全部</option><option value="nopos">鼎新有、系統沒登記位置</option><option value="nodx">系統有、鼎新沒有</option></select>
+        <button class="btn" id="lmCsv">匯出 Excel（CSV）</button></div></div>
+    <p class="muted" id="lmInfo" style="font-size:13px;margin:-4px 0 10px"></p>
+    <div id="lmMsg"></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>品號 / 品名</th><th>鼎新帳面（會計庫別）</th><th class="r">鼎新合計</th><th>系統實際位置</th><th class="r">系統合計</th><th class="r">差異</th></tr></thead>
+      <tbody id="lmRows"></tbody></table></div>
+    <div class="muted" id="lmMore" style="font-size:13px;margin-top:6px"></div>
+  </section>
+
   <section id="tab-po" hidden>
     <div class="sec-head"><h2>待進料</h2>
       <div class="tools"><input id="poQ" type="search" placeholder="搜尋廠商、品號、品名、採購單號" style="width:240px">
@@ -2169,7 +2186,7 @@ function showTab(t){
   S.tab = t; GRP_LAST[tabBtn(t)?.dataset.g || "mat"] = t;
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===t));
   paintGroups();
-  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
+  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","lm","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
   if (t==="cust") renderCust();
   if (t==="inv") invPrep();
   if (t==="repack") renderRepack();
@@ -2179,7 +2196,7 @@ function showTab(t){
   if (t==="sl"){ renderSl(); renderSc(); }
   if (typeof PRES !== "undefined"){ renderPres(); ping(); }
   if (t==="report") loadReport();
-  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP();
+  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP(); if (t==="lm") loadLM();
   if (t==="count") renderCount();
   if (t==="users") loadUsers();
   store.lset("inv.tab", t);
@@ -4697,6 +4714,52 @@ function mpCard(x){
 ["mpQ","mpWc","mpView","mpSort"].forEach(id => $(id).addEventListener(id === "mpQ" ? "input" : "change", renderMP));
 $("mpReload").addEventListener("click", async () => { await refresh(); loadMP(true); });
 $("mpList").addEventListener("click", e => { const a = e.target.closest("[data-mpwo]"); if (a){ e.preventDefault(); openWO(a.dataset.mpwo); } });
+/* 位置對照：鼎新只管會計庫別（品號第一碼決定），實際放哪裡看系統的出入庫紀錄；兩邊總數對不起來的標出來 */
+const DXWH = { "1111":"原料倉","1112":"物料倉","1113":"半成品倉","1114":"成品倉","1115":"商品存貨倉","1121":"不良品倉","1122":"待報廢倉","1211":"寄庫倉","1311":"暫出倉","1312":"暫入倉","2111":"耗材倉","2112":"客供倉","2113":"費用倉","2114":"收入倉","2121":"已報廢倉" };
+let LM = { d: null, rows: [] };
+async function loadLM(force){
+  if (!LM.d || force){ $("lmRows").innerHTML = `<tr><td colspan="6" class="muted">載入中…</td></tr>`;
+    try{ LM.d = await busy(() => call("dxStockList", {})); }catch(e){ return msg("lmMsg", e.message, "err"); } }
+  const by = {}; const get = c => by[c] = by[c] || { code: c, dx: {}, sys: {}, dxQ: 0, sysQ: 0, amt: 0 };
+  (LM.d.rows || []).forEach(r => { const it = itemByAny(r.itemCode); const x = get(it ? it.code : r.itemCode); x.dx[r.wh] = (x.dx[r.wh] || 0) + r.qty; x.dxQ += r.qty; x.amt += Number(r.amount) || 0; });
+  (S.stock || []).forEach(s => { const q = Number(s.qty) || 0; if (!q) return; const x = get(s.itemId); const k = s.whId + (s.loc ? "｜" + s.loc : ""); x.sys[k] = (x.sys[k] || 0) + q; x.sysQ += q; });
+  LM.rows = Object.values(by).map(x => Object.assign(x, { dxQ: round(x.dxQ), sysQ: round(x.sysQ), diff: round(x.dxQ - x.sysQ) })).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const locs = [...new Set(LM.rows.flatMap(x => Object.keys(x.sys).map(k => k.split("｜")[0])))].sort();
+  const keepL = $("lmLoc").value; $("lmLoc").innerHTML = `<option value="">全部實際位置</option>` + locs.map(w => `<option value="${esc(w)}">${esc(whLabel(w))}</option>`).join(""); $("lmLoc").value = keepL;
+  const dws = [...new Set(LM.rows.flatMap(x => Object.keys(x.dx)))].sort();
+  const keepD = $("lmDx").value; $("lmDx").innerHTML = `<option value="">全部鼎新庫別</option>` + dws.map(w => `<option value="${esc(w)}">${esc(w + " " + (DXWH[w] || ""))}</option>`).join(""); $("lmDx").value = keepD;
+  renderLM();
+}
+function lmFiltered(){
+  const q = $("lmQ").value.trim().toLowerCase(), loc = $("lmLoc").value, dw = $("lmDx").value, v = $("lmView").value;
+  return LM.rows.filter(x => {
+    if (loc && !Object.keys(x.sys).some(k => k.split("｜")[0] === loc)) return false;
+    if (dw && !(dw in x.dx)) return false;
+    if (v === "diff" && Math.abs(x.diff) < 1e-9) return false;
+    if (v === "nopos" && !(x.dxQ > 0 && x.sysQ < x.dxQ)) return false;
+    if (v === "nodx" && !(x.sysQ > 0 && !Object.keys(x.dx).length)) return false;
+    if (q){ const it = itemByCode(x.code) || {}; if (![x.code, it.name, it.spec].join(" ").toLowerCase().includes(q)) return false; }
+    return true; });
+}
+function renderLM(){
+  if (!LM.d) return; const L = lmFiltered(); const SHOW = 300;
+  const nDiff = LM.rows.filter(x => Math.abs(x.diff) >= 1e-9).length;
+  $("lmInfo").textContent = `鼎新帳面上次同步：${LM.d.syncedAt || "還沒同步過（每天 18:00，或到「鼎新製令」按立即同步）"}。鼎新照會計分庫別，實際放在哪裡看系統的出入庫紀錄（庫別｜儲位）。共 ${LM.rows.length} 個品號，${nDiff} 個兩邊總數對不起來。`;
+  const chip = (k, q, dx) => `<span class="chip ${dx ? "wh" : q < 0 ? "low" : "in"}" style="margin:1px 4px 1px 0;display:inline-block">${esc(dx ? k + " " + (DXWH[k] || "") : whLabel(k.split("｜")[0]) + (k.includes("｜") ? "｜" + k.split("｜")[1] : ""))} <b>${fmt(q, 2)}</b></span>`;
+  $("lmRows").innerHTML = L.slice(0, SHOW).map(x => { const it = itemByCode(x.code) || {};
+    return `<tr><td><span class="mono">${esc(x.code)}</span><span class="sub">${esc(it.name || "（系統沒有這個品號）")}${it.spec ? " " + esc(it.spec) : ""}</span></td>
+      <td>${Object.entries(x.dx).map(([k, q]) => chip(k, q, true)).join("") || '<span class="muted">—</span>'}</td><td class="r num">${fmt(x.dxQ, 2)}</td>
+      <td>${Object.entries(x.sys).sort((a, b) => b[1] - a[1]).map(([k, q]) => chip(k, q, false)).join("") || '<span class="muted">沒登記</span>'}</td><td class="r num">${fmt(x.sysQ, 2)}</td>
+      <td class="r num" style="${Math.abs(x.diff) >= 1e-9 ? "color:var(--bad);font-weight:600" : ""}">${Math.abs(x.diff) >= 1e-9 ? (x.diff > 0 ? "+" : "") + fmt(x.diff, 2) : "✓"}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">沒有符合條件的品號。</td></tr>`;
+  $("lmMore").textContent = L.length > SHOW ? `共 ${L.length} 筆，只列前 ${SHOW} 筆；要全部請匯出。差異＝鼎新－系統，正數表示系統少登記（或鼎新多），負數表示系統多。` : `共 ${L.length} 筆。差異＝鼎新－系統，正數表示系統少登記（或鼎新多），負數表示系統多。`;
+}
+["lmQ","lmLoc","lmDx","lmView"].forEach(id => $(id).addEventListener(id === "lmQ" ? "input" : "change", renderLM));
+$("lmCsv").addEventListener("click", () => {
+  const L = lmFiltered(); const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["品號","品名","規格","單位","鼎新帳面（庫別:數量）","鼎新合計","系統實際位置（位置:數量）","系統合計","差異（鼎新-系統）"].map(cell).join(",")].concat(L.map(x => { const it = itemByCode(x.code) || {};
+    return [x.code, it.name, it.spec, it.unit, Object.entries(x.dx).map(([k, q]) => k + " " + (DXWH[k] || "") + ":" + q).join("；"), x.dxQ, Object.entries(x.sys).map(([k, q]) => whLabel(k.split("｜")[0]) + (k.includes("｜") ? "｜" + k.split("｜")[1] : "") + ":" + q).join("；"), x.sysQ, x.diff].map(cell).join(","); }));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" })); a.download = "庫存位置對照-" + today() + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
 async function loadPO(force){
   $("poSync").hidden = S.user?.role !== "admin";
   if (!PO.d || force){ $("poRows").innerHTML = `<tr><td colspan="7" class="muted">載入中…</td></tr>`;
