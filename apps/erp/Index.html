@@ -690,7 +690,8 @@ nav.tabs [data-tab].g-off{display:none}
     <div class="sec-head"><h2>功能開關</h2><div class="tools"><button class="btn" id="mdDefault" type="button">恢復建議設定</button><button class="btn primary" id="mdSave" type="button">儲存</button></div></div>
     <p class="muted" style="margin-top:-8px">這套系統用來輔助鼎新 ERP：庫存、訂單、銷貨、生產以鼎新為準，不必在這裡重複輸入。用不到的功能在這裡關掉，所有人的畫面上就不會出現；資料和程式都還在，需要時再打開。</p>
     <div class="panel" style="margin-bottom:12px"><b>系統版本</b>　<span id="verMods" class="mono">讀取中…</span>
-      <div class="muted" style="font-size:12px;margin-top:4px">要更新：用專案系統管理員打開 <a href="/pm/admin/update" target="_blank" rel="noopener">系統更新頁</a>，最新版本跟這裡不一樣時按「更新」。</div></div>
+      <a class="btn sm primary" href="/erp/admin/update" id="modsUpd" style="margin-left:10px" hidden>系統更新</a>
+      <div class="muted" style="font-size:12px;margin-top:4px">這裡只更新進銷存，會重新啟動約 10–30 秒；專案、人資各自在自己的系統更新。</div></div>
     <div id="mdMsg"></div>
     <div id="mdBody" class="md-grid"></div>
   </section>
@@ -1483,11 +1484,6 @@ nav.tabs [data-tab].g-off{display:none}
         </div>
         <div id="dxMsg"></div>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
-      </div>
-      <div class="panel" id="updPanel" hidden>
-        <h3>系統更新</h3>
-        <p class="muted" style="font-size:13px;margin:0 0 8px">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。這裡只更新進銷存系統，會重新啟動約 10–30 秒；專案、人資各自在自己的系統更新。</p>
-        <a class="btn sm primary" href="/erp/admin/update">開啟更新頁</a>
       </div>
     </div>
   </section>
@@ -2333,7 +2329,7 @@ const packCell = t => { const p = [];
 function rcptMine(t){ const U = S.user || {}; if (U.role === "admin") return true; const L = String(U.whAllow || "").split(",").filter(Boolean); return L.length ? L.includes(t.whId) : !!PM().wh; }
 /* ---------- 鼎新工具（管理員）：在主機上執行只讀的試算／抽樣 ---------- */
 let DX_LAST = { name: "", text: "" };
-if (!(window.google && google.script && google.script.run) && location.pathname.startsWith("/erp")) $("updPanel").hidden = false;   // 只有在公司主機上才有更新
+if (!(window.google && google.script && google.script.run) && location.pathname.startsWith("/erp")) $("modsUpd").hidden = false;   // 只有在公司主機上才有更新
 document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", async () => {
   const tool = b.dataset.dx; msg("dxMsg", "執行中，請稍候（最多幾分鐘）…", "ok");
   document.querySelectorAll("[data-dx]").forEach(x => x.disabled = true);
