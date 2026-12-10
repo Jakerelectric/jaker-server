@@ -15,6 +15,7 @@
   h1{font-size:20px;margin:6px 0 18px}
   .row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
   .row span:first-child{color:var(--muted)}
+  .muted{color:var(--muted);font-size:13px}
   .row b{font-family:ui-monospace,Consolas,monospace}
   .msg{font-size:13px;color:var(--muted);margin-top:4px}
   button{margin-top:20px;width:100%;font:inherit;font-weight:700;font-size:15px;padding:12px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
@@ -57,8 +58,17 @@ if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { b
       $("log").textContent = j.log || "（尚無）";
       busy = !!j.running;
       var same = L.sha && j.current === L.sha;
+      var noNeed = !same && L.relevant === false;   // GitHub 有新版，但都是別的系統的修改
+      if (L.changes || L.relevant === false) {
+        $("newmsg").innerHTML = "";
+        var box = document.createElement("div");
+        if (noNeed) box.innerHTML = "<b>這次的新版本都是其他系統的修改（" + (L.otherCount || 0) + " 項），" + (L.system || "這個系統") + "不用更新。</b>";
+        else { box.innerHTML = "<b>跟" + (L.system || "這個系統") + "有關的修改：</b>"; var ul = document.createElement("ul"); ul.style.margin = "4px 0"; (L.changes || []).forEach(function(c){ var li = document.createElement("li"); li.textContent = c.msg + "（" + c.sha + "）"; ul.appendChild(li); }); box.appendChild(ul);
+          if (L.otherCount) { var o = document.createElement("div"); o.className = "muted"; o.textContent = "另有 " + L.otherCount + " 項是其他系統的修改，更新時會一併帶上，不影響使用。"; box.appendChild(o); } }
+        $("newmsg").appendChild(box);
+      }
       $("go").disabled = busy || !L.sha || same || !j.canRun;
-      $("go").textContent = busy ? "更新中…" : same ? "已經是最新版" : "更新到最新版";
+      $("go").textContent = busy ? "更新中…" : same ? "已經是最新版" : noNeed ? "不用更新（仍可更新）" : "更新到最新版";
       if (busy) { $("state").className = "state"; $("state").textContent = "正在更新，請稍候…"; }
       else if (timer && Date.now() - started > 12000) {
         clearInterval(timer); timer = null;

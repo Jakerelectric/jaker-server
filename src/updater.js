@@ -47,12 +47,46 @@ function createUpdater({ cfg, ROOT, log }) {
         return v;
       } catch (e) { log('查詢 GitHub 版本失敗', e); return { error: '連不到 GitHub（' + String((e.cause && e.cause.code) || e.message).slice(0, 80) + '）' }; }
     }
+    /* ---------- 這個資料夾跑哪些系統、哪些檔案跟它有關：GitHub 上有新版本時，只算「有改到自己」的才提醒更新 ---------- */
+    const SHARED = [/^package(-lock)?\.json$/, /^src\/(server|config|updater)\.js$/, /^update\.(ps1|bat)$/, /^public\/update\.html$/];
+    const MINE = {
+      pm: [/^apps\/pm\//, /^src\/(store|schema|runtime|richmenu|file-store|gateway)\.js$/, /^public\/(pm-loader\.html|richmenu\.png)$/],
+      erp: [/^apps\/erp\//, /^src\/(erp|erp-schema|dingxin|store|runtime|file-store)\.js$/],
+      hr: [/^src\/hr\//, /^public\/hr\//]
+    };
+    const apps = (cfg.apps && cfg.apps.length ? cfg.apps : ['pm']);
+    const NAMES = { pm: '專案', erp: '進銷存', hr: '人資' };
+    const touches = f => SHARED.some(r => r.test(f)) || apps.some(a => (MINE[a] || []).some(r => r.test(f)));
+    const commitFiles = new Map();   // sha → 改了哪些檔案（commit 不會變，可以一直快取）
+    let diffCache = { key: '', v: null };
+    async function changesSince(current, latestSha, token, repo) {
+      const key = current + '..' + latestSha; if (diffCache.key === key) return diffCache.v;
+      const H = { Authorization: 'Bearer ' + token, 'User-Agent': 'jaker-server', Accept: 'application/vnd.github+json' };
+      const r = await fetch('https://api.github.com/repos/' + repo + '/compare/' + current + '...' + latestSha, { headers: H });
+      if (!r.ok) return null;
+      const cmp = await r.json(); const list = (cmp.commits || []).slice(-40).reverse(), out = [];
+      for (const c of list) {
+        let files = commitFiles.get(c.sha);
+        if (!files) { const x = await fetch('https://api.github.com/repos/' + repo + '/commits/' + c.sha, { headers: H }); if (!x.ok) return null; files = ((await x.json()).files || []).map(f => f.filename); commitFiles.set(c.sha, files); }
+        out.push({ sha: c.sha.slice(0, 7), msg: String(c.commit.message).split('\n')[0], at: c.commit.committer && c.commit.committer.date, mine: files.some(touches) });
+      }
+      const v = { total: cmp.total_commits || out.length, mine: out.filter(x => x.mine), others: out.filter(x => !x.mine).length };
+      diffCache = { key, v }; return v;
+    }
     const status = async (req, res) => {
       let current = '';
       try { current = fs.readFileSync(path.join(cfg.dataDir, 'version.txt'), 'utf8').trim(); } catch (e) {}
+      const L = await latest();
+      if (L && L.sha && current && L.sha !== current) {
+        try {
+          const env = readEnvFile(path.join(ROOT, '.env'));
+          const ch = await changesSince(current, L.sha, String(env.GITHUB_TOKEN || '').replace(/[^A-Za-z0-9_]/g, ''), env.GITHUB_REPO || 'Jakerelectric/jaker-server');
+          if (ch) Object.assign(L, { relevant: ch.mine.length > 0, changes: ch.mine, otherCount: ch.others, system: apps.map(a => NAMES[a]).join('、') });
+        } catch (e) { log('比對版本差異失敗', e); }
+      }
       let running = false;
       if (isWin) { const r = await ps("(Get-ScheduledTask -TaskName '" + TASK + "' -ErrorAction SilentlyContinue).State"); running = /Running/i.test(r.out); }
-      res.set('Cache-Control', 'no-store').json({ ok: true, current, latest: await latest(), running, log: readLog(), canRun: isWin });
+      res.set('Cache-Control', 'no-store').json({ ok: true, current, latest: L, running, log: readLog(), canRun: isWin });
     };
     const runUpdate = async (req, res) => {
       if (!isWin) return res.json({ ok: false, error: '只有 Windows 主機能執行' });

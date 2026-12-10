@@ -782,7 +782,7 @@ function renderWho(){
     $("btn-update").dataset.ok = "1";
     fetch("/pm/admin/update/status", {cache:"no-store", credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(j){
       if (!j || !j.ok) return;
-      var cur = j.current || "未知", L = j.latest || {}, nw = L.sha && L.sha !== j.current;
+      var cur = j.current || "未知", L = j.latest || {}, nw = L.sha && L.sha !== j.current && L.relevant !== false;   // 只有改到專案系統才提示「有新版」
       $("btn-update").textContent = "系統更新 · " + cur + (nw ? "（有新版）" : "");
       $("btn-update").className = "btn small" + (nw ? " primary" : "");
       $("btn-update").title = "目前版本 " + cur + (L.sha ? "，最新版本 " + L.sha + (L.msg ? "：" + L.msg : "") : "");
