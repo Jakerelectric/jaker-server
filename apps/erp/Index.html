@@ -335,6 +335,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button role="tab" data-tab="matq" data-g="mat" data-vis="mat">報價回覆<span class="count" id="mqCount" hidden>0</span></button>
   <button role="tab" data-tab="po" data-g="mat" data-vis="wh,mat,plan">待進料</button>
   <button role="tab" data-tab="lm" data-g="mat" data-vis="wh,mat,plan,prod">位置對照</button>
+  <button role="tab" data-tab="qr" data-g="mat" data-vis="qc,wh,plan">測試報告</button>
   <button role="tab" data-tab="cost" data-g="mat" data-vis="mat">材料單價</button>
   <button role="tab" data-tab="bomc" data-g="mat" data-vis="mat,sales">BOM 成本</button>
   <button role="tab" data-tab="ops" data-g="set" data-vis="prod,plan">代碼設定<span class="count" id="opsCount" hidden>0</span></button>
@@ -671,6 +672,21 @@ nav.tabs [data-tab].g-off{display:none}
   </section>
 
   <!-- 待進料（鼎新採購單，只讀，每天同步） -->
+  <!-- 測試報告：掛在入庫那一筆（批號）上，品管上傳、更新 -->
+  <section id="tab-qr" hidden>
+    <div class="sec-head"><h2>測試報告</h2>
+      <div class="tools"><input id="qrQ" type="search" placeholder="搜尋品號、品名、批號、製令、單號" style="width:240px">
+        <select id="qrPurpose" style="width:auto"><option value="">全部入庫</option><option>生產入庫</option><option>採購入庫</option><option>託外加工入庫</option><option>客戶退回</option></select>
+        <label class="row" style="gap:4px;font-size:13px">從<input id="qrFrom" type="date" style="width:auto"></label>
+        <select id="qrHas" style="width:auto"><option value="">全部</option><option value="no">還沒有報告</option><option value="yes">已有報告</option></select>
+        <button class="btn" id="qrReload">重新整理</button></div></div>
+    <p class="muted" style="font-size:13px;margin:-4px 0 10px">測試報告跟著入庫的批號：同批號的出庫紀錄也看得到同一份報告。檔案可放 PDF、圖片、Excel，每個 10MB 以內。</p>
+    <div id="qrMsg"></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>入庫日</th><th>品號 / 品名</th><th class="r">數量</th><th>庫別</th><th>批號</th><th>製令 / 工單 / 單號</th><th>測試報告</th><th></th></tr></thead>
+      <tbody id="qrRows"></tbody></table></div>
+  </section>
+
   <!-- 位置對照：鼎新帳面（會計庫別）vs 系統裡的實際擺放位置 -->
   <section id="tab-lm" hidden>
     <div class="sec-head"><h2>庫存位置對照</h2>
@@ -1834,6 +1850,14 @@ nav.tabs [data-tab].g-off{display:none}
 </dialog>
 
 <!-- 修改異動（管理員） -->
+<dialog id="rpDlg" style="width:min(640px,calc(100vw - 32px))">
+  <h3 style="margin:0 0 6px">測試報告</h3>
+  <div id="rpHead" class="muted" style="font-size:13px;margin-bottom:10px"></div>
+  <div class="row" style="gap:8px;align-items:flex-end;margin-bottom:10px"><label class="f" style="flex:1">報告編號（選填）<input id="rpNo" placeholder="例：QC-20261214-01"></label><button class="btn" type="button" id="rpNoSave">儲存編號</button></div>
+  <div id="rpFiles"></div>
+  <div id="rptMsg" style="margin-top:8px"></div>
+  <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn primary" type="button" id="rpAdd">＋ 上傳報告檔案</button><button class="btn" type="button" id="rpClose">關閉</button></div>
+</dialog>
 <dialog id="txnDlg" style="width:min(760px,calc(100vw - 32px))">
   <form id="txnForm" method="dialog" autocomplete="off">
     <h2 style="margin-bottom:4px">修改異動紀錄</h2>
@@ -2186,7 +2210,7 @@ function showTab(t){
   S.tab = t; GRP_LAST[tabBtn(t)?.dataset.g || "mat"] = t;
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===t));
   paintGroups();
-  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","lm","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
+  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","lm","qr","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
   if (t==="cust") renderCust();
   if (t==="inv") invPrep();
   if (t==="repack") renderRepack();
@@ -2196,7 +2220,7 @@ function showTab(t){
   if (t==="sl"){ renderSl(); renderSc(); }
   if (typeof PRES !== "undefined"){ renderPres(); ping(); }
   if (t==="report") loadReport();
-  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP(); if (t==="lm") loadLM();
+  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP(); if (t==="lm") loadLM(); if (t==="qr") loadQR();
   if (t==="count") renderCount();
   if (t==="users") loadUsers();
   store.lset("inv.tab", t);
@@ -2342,6 +2366,62 @@ const packCell = t => { const p = [];
   const pl = packOf(t); if (pl.length) p.push(pl.map(l => `${fmt(l[0])}箱×${fmt(l[1],2)}`).join(" + "));
   if (t.pack) p.push(esc(t.pack)); if (t.palletWt) p.push(`${fmt(t.palletWt,2)} kg`); if (t.lotNo) p.unshift(`批號 ${esc(t.lotNo)}`); if (t.pltNo && t.pltNo !== t.lotNo) p.push(`與 ${esc(t.pltNo)} 同板`); if (t.loc) p.push(`庫位 ${esc(t.loc)}`);
   return (p.length ? `<span class="mono" style="font-size:12px">${p.join(" · ")}</span>` : "") + (t.report ? `<span class="sub">報告：${esc(t.report)}</span>` : ""); };
+/* ---------- 測試報告：跟著入庫批號 ---------- */
+const repFiles = t => { try{ const a = JSON.parse(t.reportFiles || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } };
+const repSrc = t => t.type === "in" ? t : (t.lotNo ? S.txns.find(x => x.type === "in" && x.lotNo === t.lotNo) : null);
+const canRep = () => S.user?.role === "admin" || PM().qc || PM().wh || PM().plan;
+function repBtn(t){ const src = repSrc(t); if (!src && !(t.type === "out" && t.lotNo)) return "";
+  const n = src ? repFiles(src).length : 0; if (!n && !canRep()) return "";
+  return `<button type="button" class="btn sm" data-trep="${esc(t.id)}" style="margin-top:4px">${n ? `📄 測試報告（${n}）` : "＋ 測試報告"}</button>`; }
+let TRP = null;
+async function openTR(id){
+  msg("rptMsg", ""); $("rpFiles").innerHTML = `<p class="muted">載入中…</p>`; $("rpDlg").showModal();
+  try{ TRP = await call("txnReport", { id }); renderTR(); }catch(e){ msg("rptMsg", e.message, "err"); }
+}
+function renderTR(){
+  const t = TRP; const ed = canRep() || t.byMe;
+  $("rpHead").innerHTML = `${esc(t.date)}　${esc(t.purpose||"入庫")}　<span class="mono">${esc(t.itemCode)}</span> ${esc(t.itemName||"")}　${fmt(t.qty,2)} ${esc(t.unit||"")}　${esc(whLabel(t.whCode))}`
+    + (t.lotNo ? `<br>批號 <span class="mono">${esc(t.lotNo)}</span>` : "") + (t.moNo || t.woNo ? `　製令／工單 ${esc([t.moNo, t.woNo].filter(Boolean).join(" / "))}` : "");
+  $("rpNo").value = t.report || ""; $("rpNo").disabled = !ed; $("rpNoSave").hidden = !ed; $("rpAdd").hidden = !ed;
+  $("rpFiles").innerHTML = t.files.length ? t.files.map(f => `<div class="row" style="gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)">
+      <a href="${esc(f.url)}" target="_blank" rel="noopener" style="flex:1">📄 ${esc(f.name)}</a><span class="muted" style="font-size:12px">${esc(f.by||"")} ${esc(f.at||"")}</span>
+      ${ed ? `<button type="button" class="btn sm" data-rpdel="${esc(f.id)}">刪除</button>` : ""}</div>`).join("")
+    : `<p class="muted" style="font-size:13px;margin:0">這批還沒有測試報告。</p>`;
+  $("rpFiles").querySelectorAll("[data-rpdel]").forEach(b => b.addEventListener("click", async () => {
+    if (!(await ask("刪除這份測試報告？"))) return;
+    await trSave({ files: TRP.files.filter(f => f.id !== b.dataset.rpdel) }, "已刪除。"); }));
+}
+async function trSave(p, ok){
+  try{ TRP = await busy(() => call("txnReport", Object.assign({ id: TRP.id }, p))); renderTR(); msg("rptMsg", ok, "ok");
+    const i = S.txns.findIndex(x => x.id === TRP.id); if (i >= 0){ S.txns[i].reportFiles = JSON.stringify(TRP.files); S.txns[i].report = TRP.report; }
+    if (!$("tab-move").hidden) renderMoves(); if (!$("tab-qr").hidden && QR.rows){ const j = QR.rows.findIndex(x => x.id === TRP.id); if (j >= 0) QR.rows[j] = TRP; renderQR(); } }
+  catch(e){ msg("rptMsg", e.message, "err"); }
+}
+$("rpClose").addEventListener("click", () => $("rpDlg").close());
+$("rpNoSave").addEventListener("click", () => trSave({ report: $("rpNo").value.trim() }, "已儲存報告編號。"));
+$("rpAdd").addEventListener("click", () => { const inp = document.createElement("input"); inp.type = "file"; inp.multiple = true; inp.accept = ".pdf,image/*,.xls,.xlsx,.doc,.docx";
+  inp.onchange = async () => { try{ const nf = await readFiles(inp.files); await trSave({ files: [...TRP.files, ...nf] }, `已上傳 ${nf.length} 份。`); }catch(e){ msg("rptMsg", e.message, "err"); } };
+  inp.click(); });
+const QR = { rows: null };
+async function loadQR(){
+  if (!$("qrFrom").value) $("qrFrom").value = new Date(Date.now() - 90 * 864e5 + 8 * 36e5).toISOString().slice(0, 10);
+  $("qrRows").innerHTML = `<tr><td colspan="8" class="muted">載入中…</td></tr>`;
+  try{ QR.rows = await busy(() => call("txnReports", { from: $("qrFrom").value, purpose: $("qrPurpose").value, q: $("qrQ").value.trim() })); renderQR(); }
+  catch(e){ msg("qrMsg", e.message, "err"); }
+}
+function renderQR(){
+  const has = $("qrHas").value; const L = (QR.rows || []).filter(t => !has || (has === "yes") === (t.files.length > 0));
+  $("qrRows").innerHTML = L.map(t => `<tr><td class="mono">${esc(t.date)}${t.pending === "待收" ? '<span class="sub">待收貨</span>' : ""}</td>
+    <td><span class="mono">${esc(t.itemCode)}</span><span class="sub">${esc(t.itemName||"")}${t.spec ? " " + esc(t.spec) : ""}</span></td>
+    <td class="r num">${fmt(t.qty,2)} ${esc(t.unit||"")}</td><td>${esc(whLabel(t.whCode))}</td><td class="mono">${esc(t.lotNo||"—")}</td>
+    <td class="mono" style="font-size:12px">${esc([t.moNo, t.woNo, t.ref].filter(Boolean).join(" / ") || "—")}</td>
+    <td>${t.files.length ? `<span class="chip in">${t.files.length} 份</span>` : '<span class="chip low">還沒有</span>'}${t.report ? `<span class="sub">${esc(t.report)}</span>` : ""}</td>
+    <td><button type="button" class="btn sm${t.files.length ? "" : " primary"}" data-qr="${esc(t.id)}">${t.files.length ? "查看／更新" : "上傳報告"}</button></td></tr>`).join("")
+    || `<tr><td colspan="8" class="empty">沒有符合條件的入庫紀錄。</td></tr>`;
+  $("qrRows").querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", () => openTR(b.dataset.qr)));
+}
+$("qrReload").addEventListener("click", loadQR); ["qrPurpose","qrFrom"].forEach(id => $(id).addEventListener("change", loadQR));
+$("qrHas").addEventListener("change", renderQR); let qrT; $("qrQ").addEventListener("input", () => { clearTimeout(qrT); qrT = setTimeout(loadQR, 400); });
 /* ---------- 待收貨確認：生產單位入到別人負責的庫別，由該庫別的負責人點收 ---------- */
 function rcptMine(t){ const U = S.user || {}; if (U.role === "admin") return true; const L = String(U.whAllow || "").split(",").filter(Boolean); return L.length ? L.includes(t.whId) : !!PM().wh; }
 /* ---------- 鼎新工具（管理員）：在主機上執行只讀的試算／抽樣 ---------- */
@@ -2392,8 +2472,9 @@ function renderMoves(){
   $("moveRows").innerHTML = rows.map(t => `<tr${adm?` class="clickable" data-tid="${esc(t.id)}"`:""}><td class="mono">${esc(t.date)}${t.edited?`<span class="sub" title="${esc(t.edited)}">已修改</span>`:""}</td><td><span class="chip ${t.type}">${TYPE_LABEL[t.type]}</span> ${esc(t.purpose||"")}${t.pending==="待收"?' <span class="chip low">待收貨</span>':t.pending==="拒收"?' <span class="chip low">倉庫拒收</span>':""}</td>
     <td><span class="mono">${esc(t.itemCode)}</span><span class="sub">${esc(t.itemName)}</span></td><td>${whCell(t)}</td>
     <td class="r num">${signed(t)} ${esc(t.unit||"")}</td><td class="r num">${t.balance!=null?fmt(t.balance,2):"—"}${t.type==="xfer"&&t.toBalance!=null?` / ${fmt(t.toBalance,2)}`:""}</td>
-    <td class="mono">${esc(t.ref||"")}</td><td class="wrap-cell">${packCell(t)}</td><td>${esc(t.party||"")}</td><td>${esc(t.filler||"")}${t.dept?`<span class="sub">${esc(t.dept)}</span>`:""}</td><td class="wrap-cell">${esc(t.note||"")}</td></tr>`).join("");
-  if (adm) $("moveRows").querySelectorAll("[data-tid]").forEach(tr => tr.addEventListener("click", () => openTxn(tr.dataset.tid)));
+    <td class="mono">${esc(t.ref||"")}</td><td class="wrap-cell">${packCell(t)}${repBtn(t)}</td><td>${esc(t.party||"")}</td><td>${esc(t.filler||"")}${t.dept?`<span class="sub">${esc(t.dept)}</span>`:""}</td><td class="wrap-cell">${esc(t.note||"")}</td></tr>`).join("");
+  if (adm) $("moveRows").querySelectorAll("[data-tid]").forEach(tr => tr.addEventListener("click", e => { if (e.target.closest("[data-trep]")) return; openTxn(tr.dataset.tid); }));
+  $("moveRows").querySelectorAll("[data-trep]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); openTR(b.dataset.trep); }));
 }
 
 /* ---------- 修改異動（管理員） ---------- */

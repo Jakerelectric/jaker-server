@@ -56,7 +56,7 @@ const F = {
           ['palletWt','棧板重量','n'],['report','測試報告','s'],['fillerId','填寫人ID','s'],['filler','填寫人','s'],['dept','填寫單位','s'],
           ['note','備註','s'],['cost','單位成本','n'],['ts','建立時間','n'],['synced','已同步鼎新','s'],['byId','登記帳號','s'],['edited','修改紀錄','s'],['packLines','包裝明細(箱數×每箱數量)','s'],['orderNo','訂單單號','s'],['woNo','工單單號','s'],['lotNo','入庫批號','s'],['pltNo','同板批號','s'],['loc','庫位','s'],['merged','併入原有庫存','n'],
           // ↓ 新欄位一律加在最後面（插在中間會讓資料庫欄位錯位）
-          ['pending','收貨狀態(待收/已收/拒收)','s'],['backWh','未收退回庫別','s'],['recvBy','收貨人','s'],['recvAt','收貨時間','s'],['moNo','鼎新製令單號','s']],
+          ['pending','收貨狀態(待收/已收/拒收)','s'],['backWh','未收退回庫別','s'],['recvBy','收貨人','s'],['recvAt','收貨時間','s'],['moNo','鼎新製令單號','s'],['reportFiles','測試報告檔案','s']],
   counts:[['date','盤點日','d'],['whCode','庫別','s'],['cat','類別','s'],['total','盤點品號數','n'],['diffCount','差異品號數','n'],
           ['diffAmt','差異金額','n'],['filler','盤點人','s'],['lines','明細JSON','s'],['ts','建立時間','n']],
   packings:[['sc','銷貨單號','s'],['json','內容JSON','s'],['updatedAt','更新時間','s'],['byName','更新人','s']],
@@ -443,6 +443,8 @@ const HANDLERS = {
   matReply:    ['user', matReply_, true],
   quoteToOrder:['user', quoteToOrder_, true],
   quoteFiles:  ['user', quoteFiles_, true],
+  txnReports:  ['viewer', txnReports_],
+  txnReport:   ['viewer', txnReport_, true],
   saveOrder:   ['user', saveOrder_, true],
   orderStatus: ['user', orderStatus_, true],
   deleteDoc:   ['user', deleteDoc_, true],
@@ -2546,6 +2548,45 @@ function saveFiles_(list, folderName) {
     out.push({ id: file.getId(), name: file.getName(), url: file.getUrl(), mime: f.mime || '' });
   });
   return JSON.stringify(out);
+}
+/** 測試報告：掛在「入庫」那一筆（批號）上；出庫那筆有批號的，會找回同批號的入庫紀錄。品管、倉庫、生管、管理員，或登記那筆的人可以上傳 */
+const canReport_ = (u, t) => { const pm = perms_(u); return u.role === 'admin' || pm.qc || pm.wh || pm.plan || (t && t.byId === u.id); };
+function reportTxn_(id) {
+  const all = readAll_('txns'); let t = all.find(x => x.id === id); if (!t) throw new Error('找不到這筆出入庫紀錄。');
+  if (t.typeLabel !== '入庫' && t.lotNo) { const src = all.find(x => x.typeLabel === '入庫' && x.lotNo === t.lotNo); if (src) t = src; }
+  if (t.typeLabel !== '入庫') throw new Error('測試報告要掛在入庫的那一筆（批號）上；這筆出庫沒有批號，找不到入庫紀錄。');
+  return t;
+}
+const reportOut_ = t => ({ id: t.id, date: t.date, purpose: t.purpose, itemCode: t.itemCode, itemName: t.itemName, spec: t.spec, unit: t.unit, qty: Number(t.qty) - Number(t.merged || 0),
+  whCode: t.whCode, lotNo: t.lotNo || '', ref: t.ref || '', woNo: t.woNo || '', moNo: t.moNo || '', report: t.report || '', files: jsonArr_(t.reportFiles), filler: t.filler || '', dept: t.dept || '', pending: t.pending || '' });
+/** 入庫紀錄清單（給品管找要放報告的批）：預設近 90 天，可搜品號／品名／批號／製令／單號 */
+function txnReports_(u, p) {
+  if (!canReport_(u)) throw new Error('只有品管、倉庫、生管可以看測試報告清單。');
+  const from = String(p.from || '') || Utilities.formatDate(new Date(Date.now() - 90 * 864e5), 'Asia/Taipei', 'yyyy-MM-dd');
+  const q = String(p.q || '').trim().toLowerCase();
+  return readAll_('txns').filter(t => t.typeLabel === '入庫' && String(t.date) >= from && (!p.purpose || t.purpose === p.purpose)
+      && (!q || [t.itemCode, t.itemName, t.spec, t.lotNo, t.ref, t.woNo, t.moNo, t.report].join(' ').toLowerCase().indexOf(q) >= 0))
+    .sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, 500).map(reportOut_);
+}
+/** 讀或更新一批的測試報告：p.id（入庫或有批號的出庫）；p.files = 完整清單（舊的照舊、新的帶 b64、拿掉的就是刪除）；p.report = 報告編號（選填） */
+function txnReport_(u, p) {
+  const t = reportTxn_(p.id);
+  if (p.files === undefined && p.report === undefined) return reportOut_(t);
+  if (!canReport_(u, t)) throw new Error('只有品管、倉庫、生管、管理員，或登記這筆入庫的人可以更新測試報告。');
+  const pm = perms_(u); const old = jsonArr_(t.reportFiles); const at = nowStr_(); const log = [];
+  if (p.files !== undefined) {
+    const keep = [], neu = [];
+    (p.files || []).forEach(f => { if (f && f.id) { const o = old.find(x => x.id === f.id); if (o) keep.push(o); } else if (f && f.b64) neu.push(f); });
+    const removed = old.filter(o => !keep.some(k => k.id === o.id));
+    if (removed.length && !(u.role === 'admin' || pm.qc) && removed.some(r => r.by && r.by !== u.name)) throw new Error('別人上傳的測試報告只有品管或管理員可以刪除。');
+    const saved = jsonArr_(saveFiles_(neu, '測試報告')).map(f => Object.assign(f, { by: u.name, at }));
+    t.reportFiles = JSON.stringify(keep.concat(saved));
+    if (saved.length) log.push('上傳測試報告 ' + saved.map(f => f.name).join('、'));
+    if (removed.length) log.push('刪除測試報告 ' + removed.map(f => f.name).join('、'));
+  }
+  if (p.report !== undefined && String(p.report).trim() !== String(t.report || '')) { log.push('報告編號 ' + (t.report || '（空）') + ' → ' + String(p.report).trim()); t.report = String(p.report).trim(); }
+  if (log.length) { t.edited = (t.edited ? t.edited + '\n' : '') + at + ' ' + u.name + '：' + log.join('；'); update_('txns', t); }
+  return reportOut_(t);
 }
 /** 報價單附件：客戶確認回簽、圖面／規格、其他；記下誰在什麼時候上傳。p.files = 完整清單（已存的照舊、新的帶 b64、拿掉的就是刪除） */
 const QUOTE_FILE_KINDS_ = ['客戶確認回簽', '圖面／規格', '其他'];
