@@ -3627,7 +3627,7 @@ $("slMode").querySelectorAll("button").forEach(b => b.addEventListener("click", 
   SC_MODE = b.dataset.m; $("slMode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
   $("scBox").hidden = SC_MODE !== "cust"; $("slGenBox").hidden = SC_MODE !== "gen"; if (SC_MODE === "cust") renderSc(); else renderSl();
 }));
-const SC_ST = { open:["未交","Open","wh"], pdel:["部分交貨","Partially delivered","adj"], done:["已交清","Delivered","in"], ready:["可全數出貨","Ready to ship","in"], part:["部分可出貨","Partially ready","adj"], prod:["生產中","In production","xfer"], wait:["備料中","Pending","wh"] };
+const SC_ST = { open:["未交","Open","wh"], pdel:["部分交貨","Partially delivered","adj"], done:["已交清","Delivered","in"], ready:["可全數出貨","Ready to ship","in"], part:["部分可出貨","Partially ready","adj"], prod:["生產中","In production","xfer"], wait:["備料中","Pending","wh"], closed:["已結案","Closed","in"] };
 function scCustomer(){
   const v = $("scCust").value.trim(); if (!v) return null;
   const c = custByAny(v); if (c) return { code:c.code, name:c.short || c.full, full:c.full, en:c.nameEn || c.full || c.short };
@@ -3642,7 +3642,9 @@ function scData(){
   const rows = [];
   orders.forEach(o => { const sh = shippedByLine(o); oLinesOf(o.no).forEach(l => {
     const qty = Number(l.qty) || 0, done = Math.min(qty, Number(sh[l.lid]) || 0);
-    rows.push({ order:o.no, po:o.custPO || "", odate:o.date, status:o.status, itemCode:l.itemCode, name:l.name, nameEn:l.nameEn, unit:l.unit, due:l.dueDate || "", qty, done, bal:round(Math.max(0, qty - done)) }); }); });
+    // 已結案的訂單：不管系統裡有沒有出貨紀錄（舊系統時期出的貨沒登記），都不算未交、不算逾期
+    const closed = o.status === "已結案";
+    rows.push({ order:o.no, po:o.custPO || "", odate:o.date, status:o.status, closed, itemCode:l.itemCode, name:l.name, nameEn:l.nameEn, unit:l.unit, due:l.dueDate || "", qty, done, bal: closed ? 0 : round(Math.max(0, qty - done)) }); }); });
   // 現有庫存依預交日先後分給這個客戶的未交品項
   const pool = {};
   rows.filter(r => r.bal > 0).sort((a,b) => (a.due || "9999").localeCompare(b.due || "9999") || String(a.odate).localeCompare(String(b.odate))).forEach(r => {
@@ -3654,7 +3656,7 @@ function scData(){
   rows.forEach(r => {
     if (r.stock === undefined){ const it = itemByCode(r.itemCode); r.stock = it ? slQtyAll(it) : 0; r.ready = 0; }
     const inProd = wos.some(w => w.orderNo === r.order && w.itemCode === r.itemCode && ["未開工","生產中"].includes(w.status));
-    r.st = r.bal <= 0 ? "done" : !useStock ? (inProd ? "prod" : r.done > 0 ? "pdel" : "open")
+    r.st = r.closed && r.done < r.qty ? "closed" : r.bal <= 0 ? "done" : !useStock ? (inProd ? "prod" : r.done > 0 ? "pdel" : "open")
       : r.ready >= r.bal ? "ready" : r.ready > 0 ? "part" : inProd ? "prod" : "wait";
     r.late = r.bal > 0 && r.due && r.due < td;
     const it = itemByCode(r.itemCode); r.en = r.nameEn || (it && slName(it)) || ""; r.unitEn = unitEn(r.unit) || r.unit || "";
@@ -4039,6 +4041,7 @@ function orderProgress(o){
   const qty = lines.reduce((s,l) => s + (Number(l.qty)||0), 0); const done = lines.reduce((s,l) => s + Math.min(Number(l.qty)||0, sh[l.lid]||0), 0);
   const open = lines.filter(l => (sh[l.lid]||0) < (Number(l.qty)||0));
   const due = open.map(l => l.dueDate).filter(Boolean).sort()[0] || "";
+  if (o.status === "已結案") return { qty, done, pct: 100, open: [], due: "", sh, closedShort: done < qty };   // 已結案：視為交清，不算逾期
   return { qty, done, pct: qty ? Math.round(done / qty * 100) : 0, open, due, sh };
 }
 function renderSalesAll(){
@@ -4087,7 +4090,7 @@ function renderOrders(){
     return `<tr class="clickable" data-od="${esc(o.no)}"><td class="mono">${esc(o.no)}${o.erpNo && o.erpNo !== o.no ? `<span class="sub mono">鼎新 ${esc(o.erpNo)}</span>` : ""}${o.quoteNo?`<span class="sub mono">報價 ${esc(o.quoteNo)}</span>`:""}</td><td class="mono">${esc(o.date)}</td>
       <td>${esc(o.customer)}<span class="sub">${esc([o.custCode, o.custPO ? "PO " + o.custPO : ""].filter(Boolean).join("　"))}</span></td><td>${esc(o.salesName||"")}</td><td class="r num">${oLinesOf(o.no).length}</td>
       <td><div class="row" style="flex-wrap:nowrap;gap:8px"><span class="bar-meter" style="flex:1;margin:0"><span class="${pg.pct>=100?"":"l"}" style="width:${pg.pct}%;${pg.pct>=100?"background:var(--ok)":""}"></span></span><span class="num" style="font-size:12px;white-space:nowrap">${fmt(pg.done,2)} / ${fmt(pg.qty,2)}</span></div></td>
-      <td class="mono">${pg.due ? `${esc(pg.due)}${late?' <span class="chip low">逾期</span>':""}` : (pg.qty && pg.done>=pg.qty ? '<span class="chip in">已出完</span>' : "—")}</td>
+      <td class="mono">${pg.closedShort ? '<span class="chip wh" title="系統裡的出貨紀錄少於訂單數量，可能是舊系統時期出貨沒登記">已結案</span>' : pg.due ? `${esc(pg.due)}${late?' <span class="chip low">逾期</span>':""}` : (pg.qty && pg.done>=pg.qty ? '<span class="chip in">已出完</span>' : "—")}</td>
       ${pm.price ? `<td class="r num">${esc(o.currency)} ${money(t.total, o.currency)}</td>` : ""}
       <td><span class="chip ${OD_ST_CHIP[o.status]||"wh"}">${esc(o.status)}</span></td></tr>`;
   }).join("") || `<tr><td colspan="9"><div class="empty">${SD().orders.length ? "沒有符合條件的訂單。" : "還沒有訂單。"}</div></td></tr>`;
