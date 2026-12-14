@@ -5316,11 +5316,21 @@ async function invLoad(rebuild){
   const freeOf = {}; r.lines.forEach(l => { const k = l.itemCode; freeOf[k] = freeOf[k] === undefined ? (l.free || "") : (freeOf[k] === (l.free || "") ? freeOf[k] : "mix"); });
   r.lines = r.lines.filter(l => !l.free).concat(r.lines.filter(l => l.free));  // 計價的單價優先
   const price = {}, unit = {}; r.lines.forEach(l => { if (price[l.itemCode] == null && l.price !== "" && l.price != null) price[l.itemCode] = l.price; unit[l.itemCode] = l.unit; });
+  // 同一品號在銷貨單上有不同單價（例如來自兩張訂單）：依銷貨單的順序把數量分給各板，一板可能拆成兩行
+  const pq = {}; r.lines.filter(l => !l.free && l.price !== "" && l.price != null).forEach(l => (pq[l.itemCode] = pq[l.itemCode] || []).push({ qty: Number(l.qty) || 0, price: Number(l.price) }));
+  const multi = Object.keys(pq).filter(k => new Set(pq[k].map(x => x.price)).size > 1);
   IV.fromPacking = !sv && !!(pk.lines && pk.lines.length);
   IV.lines = sv && sv.lines ? sv.lines.map(l => ({ ...l }))
-    : IV.fromPacking ? pk.lines.map(l => { const base = String(l.code||"").replace(/#+$/,""); return { plt:l.plt, itemCode:l.code, desc:l.desc, spec:"", qty:l.qty, unit: pkQtyUnit(l) || unit[l.code] || unit[base] || "PCS", weight:"", ...(() => { const f = freeOf[l.code] ?? freeOf[base];
-        return f && f !== "mix" ? { price:0, desc: `${l.desc} (${FOC[f] || "F.O.C."})` } : { price: price[l.code] ?? price[base] ?? "" }; })() }; })
+    : IV.fromPacking ? pk.lines.flatMap(l => { const base = String(l.code||"").replace(/#+$/,""); const row = { plt:l.plt, itemCode:l.code, desc:l.desc, spec:"", qty:l.qty, unit: pkQtyUnit(l) || unit[l.code] || unit[base] || "PCS", weight:"", ...(() => { const f = freeOf[l.code] ?? freeOf[base];
+        return f && f !== "mix" ? { price:0, desc: `${l.desc} (${FOC[f] || "F.O.C."})` } : { price: price[l.code] ?? price[base] ?? "" }; })() };
+      const k = pq[l.code] ? l.code : pq[base] ? base : ""; if (!k || !multi.includes(k) || (freeOf[k] && freeOf[k] !== "mix")) return [row];
+      const out = []; let left = Number(l.qty) || 0;
+      while (left > 1e-9 && pq[k].length){ const h = pq[k][0]; const take = Math.min(left, h.qty);
+        out.push({ ...row, qty: round(take), price: h.price }); left = round(left - take); h.qty = round(h.qty - take); if (h.qty <= 1e-9) pq[k].shift(); }
+      if (left > 1e-9) out.push({ ...row, qty: round(left), price: out.length ? out[out.length - 1].price : row.price });
+      return out.length ? out : [row]; })
     : r.lines.map((l, i) => ({ ...l, plt:String(i+1), weight:"", ...(l.free ? { price:0, desc: `${l.desc} (${FOC[l.free] || "F.O.C."})` } : {}) }));
+  if (!sv && multi.length && IV.fromPacking) msg("ivMsg", `${multi.join("、")} 在銷貨單上有不同單價，已依銷貨單順序把數量拆到各板（同一板可能分成兩行），請核對單價與數量。`, "err");
   if (!sv && Object.values(freeOf).includes("mix")) msg("ivMsg", "有品號同時有計價和不計價（樣品／補料）兩種，依 Packing List 分板時無法自動分開，請手動調整那幾行的單價。", "err");
   $("ivBody").hidden = false;
   $("ivStatus").textContent = r.saved && !rebuild ? `上次儲存：${r.saved.byName} ${r.saved.updatedAt}` : (rebuild ? "已從銷貨單重新帶出，記得儲存。" : "");
