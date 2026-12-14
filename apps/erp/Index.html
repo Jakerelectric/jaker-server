@@ -322,6 +322,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button role="tab" data-tab="wr" data-g="prod" data-vis="prod,plan">報工<span class="count" id="wrCount" hidden>0</span></button>
   <button role="tab" data-tab="pov" data-g="prod" data-vis="prod,plan">生產一覽</button>
   <button role="tab" data-tab="mp" data-g="prod" data-vis="plan,prod">製令進度<span class="count" id="mpCount" hidden>0</span></button>
+  <button role="tab" data-tab="om" data-g="prod" data-vis="plan,sales">訂單對製令<span class="count" id="omCount" hidden>0</span></button>
   <button role="tab" data-tab="mo" data-g="prod" data-vis="prod,plan,wh,qc">鼎新製令</button>
   <button role="tab" data-tab="quote" data-g="biz" data-vis="sales">報價單<span class="count" id="qtCount" hidden>0</span></button>
   <button role="tab" data-tab="order" data-g="biz" data-vis="sales,wh,prod,mat,plan">訂單</button>
@@ -655,6 +656,21 @@ nav.tabs [data-tab].g-off{display:none}
       <thead><tr><th>製令單號</th><th>產品</th><th class="r">預計產量</th><th>預計開工 / 完工</th><th>狀態</th><th>製程（課別／委外）</th><th>系統工單</th></tr></thead>
       <tbody id="moRows"></tbody></table></div>
     <div class="muted" id="moMore" style="font-size:13px;margin-top:6px"></div>
+  </section>
+
+  <!-- 訂單對製令（業務 ↔ 生管：生管確認交期、雙方通知交期變更與狀況；製令以鼎新為準） -->
+  <section id="tab-om" hidden>
+    <div class="sec-head"><h2>訂單對製令</h2>
+      <div class="tools"><input id="omQ" type="search" placeholder="搜尋訂單、客戶、品號、製令" style="width:220px">
+        <select id="omView" style="width:auto"><option value="all">全部進行中訂單</option><option value="plan">待生管確認</option><option value="unread">有未讀訊息</option><option value="issue">有狀況（未開製令／落後／逾期）</option><option value="d30">30 天內交期</option><option value="new">新訂單</option><option value="msg">有溝通紀錄</option></select>
+        <span id="omAsWrap" hidden><select id="omAs" style="width:auto" title="你同時有業務和生管權限，選擇用哪個身分"><option value="生管">以生管身分</option><option value="業務">以業務身分</option></select></span>
+        <button class="btn" id="omReload">重新整理</button></div></div>
+    <p class="muted" id="omInfo" style="font-size:13px;margin:-4px 0 10px"></p>
+    <div id="omMsg"></div>
+    <div id="omList" class="stack" style="gap:12px"></div>
+    <div class="muted" id="omMore" style="font-size:13px;margin-top:6px"></div>
+    <details id="omUnBox" style="margin-top:16px" hidden><summary style="cursor:pointer">沒有對到訂單的成品製令（<span id="omUnN">0</span>）— 請到鼎新製令補填「來源訂單」，隔天同步後就會掛到訂單底下</summary>
+      <div class="tbl-wrap" style="margin-top:6px"><table style="font-size:13px"><thead><tr><th>製令單號</th><th>開單日</th><th>產品</th><th class="r">預計產量</th><th>預計完工</th><th>狀態</th><th>問題</th></tr></thead><tbody id="omUnRows"></tbody></table></div></details>
   </section>
 
   <!-- 製令進度（給生管看：鼎新製令 → 各課工單報工 → 半成品／成品入庫） -->
@@ -2147,7 +2163,7 @@ async function refresh(quiet){
   await run(async () => {
     const d = await call("load"); PRES.ver = d.ver || ""; $("presUpd").hidden = true;
     S.user = d.user; S.items = d.items.sort((a,b)=>String(a.code).localeCompare(String(b.code))); S.whs = d.whs.sort((a,b)=>String(a.code).localeCompare(String(b.code)));
-    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || []; usersTabBadge(d.userAppsN || 0); S.prodIns = d.prodIns || []; mpBadge();
+    S.stock = d.stock; S.txns = d.txns; S.counts = d.counts; S.people = d.people || []; S.repacks = d.repacks || []; S.rcpts = d.rcpts || []; S.modsOff = d.modsOff || []; usersTabBadge(d.userAppsN || 0); omBadge(d.ordN || 0); S.prodIns = d.prodIns || []; mpBadge();
     try{ if (BC.d) BC.stale = true; }catch(e){}  // BOM 成本資料下次打開時重新載入（品號可能改過）
     try{ S.sd = await call("salesLoad"); }catch(e){ S.sd = S.sd || null; }
     applyRole(); renderAll();
@@ -2201,7 +2217,7 @@ function paintGroups(){
   document.querySelectorAll("#grpBar [data-grp]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.grp === g)));
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.classList.toggle("g-off", b.dataset.g !== g));
   const n = id => { const e = $(id); return e && !e.hidden && !e.closest("[data-tab]")?.hidden ? Number(e.textContent)||0 : 0; };
-  const biz = n("qtCount"), mat = n("mqCount") + n("shipCount") + n("lowCount") + n("rcvCount"), prod = n("woCount") + n("wrCount") + n("mpCount");
+  const biz = n("qtCount"), mat = n("mqCount") + n("shipCount") + n("lowCount") + n("rcvCount"), prod = n("woCount") + n("wrCount") + n("mpCount") + n("omCount");
   $("gcProd").hidden = !prod; $("gcProd").textContent = prod; $("gcBiz").hidden = !biz; $("gcBiz").textContent = biz; $("gcMat").hidden = !mat; $("gcMat").textContent = mat;
 }
 document.querySelectorAll("#grpBar [data-grp]").forEach(b => b.addEventListener("click", () => showGroup(b.dataset.grp)));
@@ -2210,7 +2226,7 @@ function showTab(t){
   S.tab = t; GRP_LAST[tabBtn(t)?.dataset.g || "mat"] = t;
   document.querySelectorAll("nav.tabs [data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===t));
   paintGroups();
-  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","mo","po","lm","qr","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
+  ["dash","items","move","count","report","pack","sl","quote","order","matq","wo","wr","pov","mp","om","mo","po","lm","qr","ops","codes","mods","stmt","bill","cost","bomc","sale","ship","repack","inv","cust","data","users"].forEach(x => $("tab-"+x).hidden = x!==t);
   if (t==="cust") renderCust();
   if (t==="inv") invPrep();
   if (t==="repack") renderRepack();
@@ -2220,7 +2236,7 @@ function showTab(t){
   if (t==="sl"){ renderSl(); renderSc(); }
   if (typeof PRES !== "undefined"){ renderPres(); ping(); }
   if (t==="report") loadReport();
-  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP(); if (t==="lm") loadLM(); if (t==="qr") loadQR();
+  if (t==="mo") loadMO(); if (t==="po") loadPO(); if (t==="mp") loadMP(); if (t==="om") loadOM(); if (t==="lm") loadLM(); if (t==="qr") loadQR();
   if (t==="count") renderCount();
   if (t==="users") loadUsers();
   store.lset("inv.tab", t);
@@ -4715,6 +4731,160 @@ $("moRows").addEventListener("click", e => {
   const a = e.target.closest("[data-mowo]"); if (a){ e.preventDefault(); openWO(a.dataset.mowo); }
 });
 $("moSync").addEventListener("click", () => dxSyncNow("moMsg", () => loadMO(true)));
+/* 訂單對製令：生管確認交期、業務↔生管交期溝通；製令以鼎新為準（來源訂單＋用料往下找半成品製令） */
+const OM = { d: null, open: new Set(), as: "" };
+function omBadge(n){ const e = $("omCount"); if (!e) return; e.hidden = !n; e.textContent = n; if (typeof paintGroups === "function") paintGroups(); }
+function omAs(){ const me = OM.d?.me || {}; if (me.plan && me.sales) return OM.as || (me.admin ? "生管" : "業務"); return me.plan ? "生管" : "業務"; }
+async function loadOM(force){
+  if (!OM.d || force){ $("omList").innerHTML = `<div class="muted">載入中…</div>`;
+    try{ OM.d = await busy(() => call("ordMo", {})); }catch(e){ $("omList").innerHTML = ""; return msg("omMsg", e.message, "err"); } }
+  msg("omMsg", "");
+  const me = OM.d.me; $("omAsWrap").hidden = !(me.plan && me.sales); $("omAs").value = omAs();
+  renderOM();
+}
+function omData(){
+  const D = OM.d; const T = today();
+  const moBy = {}; D.mos.forEach(m => moBy[m.no] = m);
+  const planBy = {}; D.plans.forEach(p => planBy[p.orderNo + "__" + p.lid] = p);
+  const msgsOf = {}; D.msgs.forEach(m => (msgsOf[m.orderNo] = msgsOf[m.orderNo] || []).push(m));
+  const linksOf = {}; D.links.forEach(l => (linksOf[l.orderNo] = linksOf[l.orderNo] || []).push(l));
+  const linesOf = {}; D.lines.forEach(l => (linesOf[l.orderNo] = linesOf[l.orderNo] || []).push(l));
+  const as = omAs(); const me = D.me;
+  return D.orders.map(o => {
+    const L = (linesOf[o.no] || []).sort((a, b) => Number(a.seq) - Number(b.seq)); const K = linksOf[o.no] || [];
+    const rows = L.map(l => {
+      const top = K.filter(k => k.lid === l.lid && !k.level).map(k => moBy[k.moNo]).filter(Boolean);
+      const kids = K.filter(k => k.lid === l.lid && k.level);
+      const moQty = round(top.reduce((s, m) => s + Number(m.qty || 0), 0));
+      const made = round(top.reduce((s, m) => s + Math.max(Number(m.made || 0), Number(m.inDone || 0)), 0));
+      const left = Math.max(0, round(Number(l.qty) - Number(l.shipped || 0)));
+      const plan = planBy[o.no + "__" + l.lid];
+      const target = plan?.planDate || l.dueDate || "";
+      const lastDue = [...top, ...kids.map(k => moBy[k.moNo]).filter(Boolean)].filter(m => !/完工/.test(m.status)).map(m => m.dueDate || "").sort().pop() || "";
+      let st;
+      if (left <= 0) st = ["已交清", "in"];
+      else if (!l.needMo) st = ["不用開製令", "wh"];
+      else if (!top.length) st = ["未開製令", "low"];
+      else if (moQty < left && moQty < Number(l.qty)) st = ["製令數量不足", "adj"];
+      else if (made >= Math.min(moQty, Number(l.qty))) st = ["已完工", "in"];
+      else st = ["已開製令", "xfer"];
+      const lateMo = target && lastDue && lastDue > target;
+      const latePlan = plan?.planDate && l.dueDate && plan.planDate > l.dueDate;
+      return { l, top, kids, moQty, made, left, plan, st, lateMo, latePlan, lastDue };
+    });
+    const M = msgsOf[o.no] || [];
+    const unread = M.filter(m => m.from !== as && !m.readAt && (as === "生管" || me.admin || !o.salesId || o.salesId === me.id)).length;
+    const needPlan = rows.some(r => r.l.needMo && r.left > 0 && !r.plan);
+    const due = rows.map(r => r.plan?.planDate || r.l.dueDate || "").filter(Boolean).sort()[0] || "";
+    const issue = rows.some(r => r.left > 0 && (r.st[0] === "未開製令" || r.st[0] === "製令數量不足" || r.lateMo || r.latePlan || (r.l.dueDate && r.l.dueDate < T)));
+    return { o, rows, M, unread, needPlan, due, issue, isNew: String(o.createdAt || "") >= D.since };
+  });
+}
+function renderOM(){
+  if (!OM.d) return; const D = OM.d; const q = $("omQ").value.trim().toLowerCase(), view = $("omView").value;
+  let A = omData(); const T = today(); const d30 = new Date(Date.now() + 30*864e5 + 8*36e5).toISOString().slice(0,10);
+  const cnt = { plan: A.filter(x => x.needPlan).length, unread: A.filter(x => x.unread).length, issue: A.filter(x => x.issue).length };
+  if (view === "plan") A = A.filter(x => x.needPlan); if (view === "unread") A = A.filter(x => x.unread); if (view === "issue") A = A.filter(x => x.issue);
+  if (view === "d30") A = A.filter(x => x.due && x.due <= d30); if (view === "new") A = A.filter(x => x.isNew);
+  if (view === "msg") A = A.filter(x => x.M.length);
+  if (q) A = A.filter(x => [x.o.no, x.o.customer, x.o.custPO, x.o.salesName, ...x.rows.map(r => r.l.itemCode + " " + r.l.name + " " + r.top.map(m => m.no).join(" "))].join(" ").toLowerCase().includes(q));
+  A.sort((a, b) => (b.unread - a.unread) || (Number(b.needPlan && b.isNew) - Number(a.needPlan && a.isNew)) || String(a.due || "9").localeCompare(String(b.due || "9")));
+  $("omInfo").innerHTML = `進行中訂單 ${D.orders.length} 張：<b>待生管確認 ${cnt.plan}</b>、<b>有未讀訊息 ${cnt.unread}</b>、有狀況 ${cnt.issue}。製令以鼎新為準（每天 18:00 同步，上次 ${esc(D.syncedAt || "還沒同步")}）${D.hasMats ? "" : "；<span style='color:var(--warn,#b07800)'>半成品製令要等下次同步製令用料後才會出現</span>"}。`;
+  const SHOW = 60;
+  $("omList").innerHTML = A.length ? A.slice(0, SHOW).map(omCard).join("") : `<div class="empty">沒有符合條件的訂單。</div>`;
+  $("omMore").textContent = A.length > SHOW ? `共 ${A.length} 張，只列前 ${SHOW} 張；請用搜尋或篩選縮小範圍。` : (A.length ? `共 ${A.length} 張` : "");
+  const U = D.unlinked || []; $("omUnN").textContent = U.length;
+  $("omUnBox").hidden = !U.length;
+  $("omUnRows").innerHTML = U.map(m => `<tr><td class="mono">${esc(m.no)}</td><td class="mono">${esc(m.date||"")}</td><td><span class="mono">${esc(m.itemCode)}</span><span class="sub">${esc(m.name||"")} ${esc(m.spec||"")}</span></td>
+    <td class="r num">${fmt(m.qty,2)} ${esc(m.unit||"")}</td><td class="mono">${esc(m.dueDate||"")}</td><td>${esc(m.status||"")}</td><td>${m.orderNo ? `<span class="chip low">系統找不到訂單 ${esc(m.orderNo)}</span>` : '<span class="chip adj">沒填來源訂單</span>'}</td></tr>`).join("");
+}
+const OM_ST_MSG = { "客戶交期變更":"low", "生管變更交期":"adj", "生管確認交期":"in", "狀況說明":"wh", "回覆":"xfer" };
+function omMoLine(m, lv, shared){
+  const late = m.dueDate && m.dueDate < today() && !/完工/.test(m.status);
+  const prog = Math.max(Number(m.made||0), Number(m.inDone||0));
+  return `<div style="font-size:12px;padding-left:${lv*16}px">${lv ? "└ <span class='chip adj'>半成品</span> " : ""}<span class="mono">${esc(m.no)}</span> <span class="chip ${/完工/.test(m.status) ? "in" : m.status === "生產中" ? "xfer" : "wh"}">${esc(m.status)}</span>
+    <span class="mono">${esc(m.itemCode)}</span> ${esc(m.name||"")}　${fmt(prog,2)} / ${fmt(m.qty,2)}${m.inPend ? `（待收 ${fmt(m.inPend,2)}）` : ""}　完工 <span ${late ? 'style="color:var(--bad)"' : ""}>${esc(m.dueDate||"—")}${late ? " 逾期" : ""}</span>${shared ? ` <span class="chip wh" title="這張半成品製令也用在其他 ${shared - 1} 張訂單">共用</span>` : ""}</div>`;
+}
+function omCard(x){
+  const { o, rows, M, unread, needPlan } = x; const me = OM.d.me; const as = omAs(); const T = today();
+  const moBy = {}; OM.d.mos.forEach(m => moBy[m.no] = m);
+  const isOpen = OM.open.has(o.no);
+  const trs = rows.map(r => {
+    const l = r.l; const lateDue = r.left > 0 && l.dueDate && l.dueDate < T;
+    const shown = new Set();
+    const sub = (parent, lv) => r.kids.filter(k => k.parent === parent && !shown.has(k.moNo) && moBy[k.moNo]).map(k => { shown.add(k.moNo); return omMoLine(moBy[k.moNo], lv, k.shared) + sub(k.moNo, lv + 1); }).join("");
+    const tree = r.top.map(m => omMoLine(m, 0) + sub(m.no, 1)).join("");
+    const planCell = me.plan && as === "生管"
+      ? `<input type="date" data-omplan="${esc(l.lid)}" value="${esc(r.plan?.planDate || "")}" style="width:140px;margin:0"${r.left <= 0 ? " disabled" : ""}><input data-omnote="${esc(l.lid)}" value="${esc(r.plan?.note || "")}" placeholder="備註" style="width:140px;margin:2px 0 0"${r.left <= 0 ? " disabled" : ""}>`
+      : (r.plan ? `<b class="mono">${esc(r.plan.planDate || "—")}</b>${r.plan.note ? `<span class="sub">${esc(r.plan.note)}</span>` : ""}<span class="sub">${esc(r.plan.by)} ${esc(r.plan.at)}</span>` : (l.needMo && r.left > 0 ? '<span class="chip low">生管未回覆</span>' : "—"));
+    return `<tr><td><span class="mono">${esc(l.itemCode)}</span><span class="sub">${esc(l.name||"")} ${esc(l.spec||"")}</span></td>
+      <td class="r num">${fmt(l.qty,2)}<span class="sub">已交 ${fmt(l.shipped||0,2)}</span></td>
+      <td class="mono"><span ${lateDue ? 'style="color:var(--bad)"' : ""}>${esc(l.dueDate || "—")}</span>${r.latePlan ? '<span class="sub" style="color:var(--bad)">生管回覆晚於客戶交期</span>' : ""}</td>
+      <td>${planCell}</td>
+      <td><span class="chip ${r.st[1]}">${esc(r.st[0])}</span>${r.lateMo ? `<span class="sub" style="color:var(--bad)">製令完工 ${esc(r.lastDue)} 晚於交期</span>` : ""}${r.top.length ? `<span class="sub">製令 ${fmt(r.moQty,2)}，完成 ${fmt(r.made,2)}</span>` : ""}</td>
+      <td style="min-width:320px">${tree || (l.needMo && r.left > 0 ? '<span class="muted" style="font-size:12px">鼎新還沒有填這張訂單的製令</span>' : "")}</td></tr>`;
+  }).join("");
+  const lineOpts = rows.map(r => `<option value="${esc(r.l.lid)}">${esc(r.l.itemCode)} ${esc(r.l.name||"")}</option>`).join("");
+  const types = as === "生管" ? ["狀況說明", "生管變更交期", "回覆"] : ["狀況說明", "客戶交期變更", "回覆"];
+  const thread = M.map(m => { const ln = rows.find(r => r.l.lid === m.lid)?.l;
+    return `<div style="border-left:3px solid ${m.from === "生管" ? "var(--ok)" : "var(--accent,#3b82f6)"};padding:4px 8px;margin:4px 0;font-size:13px${m.from !== as && !m.readAt ? ";background:var(--hl,#fff8e1)" : ""}">
+      <div><b>${esc(m.from)}</b>・${esc(m.by)} <span class="sub" style="display:inline">${esc(m.at)}</span> <span class="chip ${OM_ST_MSG[m.type] || "wh"}">${esc(m.type)}</span>${ln ? ` <span class="mono">${esc(ln.itemCode)}</span>` : ""}
+        ${m.newDate ? `　${m.oldDate ? `<s class="mono">${esc(m.oldDate)}</s> → ` : ""}<b class="mono">${esc(m.newDate)}</b>` : ""}${m.readAt ? `<span class="sub" style="display:inline">　${esc(m.readBy)} 已讀</span>` : ""}</div>
+      ${m.text ? `<div style="white-space:pre-wrap">${esc(m.text)}</div>` : ""}</div>`; }).join("");
+  return `<div class="card" style="padding:12px 14px" data-omcard="${esc(o.no)}">
+    <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div><a href="#" data-omorder="${esc(o.no)}" class="mono"><b>${esc(o.no)}</b></a> ${esc(o.customer||"")}${o.custPO ? `<span class="sub" style="display:inline">　客戶單號 ${esc(o.custPO)}</span>` : ""}
+        ${needPlan ? ' <span class="chip low">待生管確認</span>' : ' <span class="chip in">生管已確認</span>'}${unread ? ` <span class="chip out">未讀 ${unread}</span>` : ""}
+        <div class="sub">訂單日期 ${esc(o.date||"")}　業務 ${esc(o.salesName || "—")}</div></div>
+      <div class="row" style="gap:6px">${me.plan && as === "生管" ? `<button type="button" class="btn sm primary" data-omsave="${esc(o.no)}">確認／更新交期</button>` : ""}
+        <button type="button" class="btn sm" data-omthread="${esc(o.no)}">交期溝通${M.length ? `（${M.length}）` : ""}${unread ? " ●" : ""}</button></div></div>
+    <div class="tbl-wrap" style="margin-top:8px"><table style="font-size:13px"><thead><tr><th>品項</th><th class="r">數量</th><th>客戶交期</th><th>生管回覆交期</th><th>狀態</th><th>鼎新製令（含半成品）</th></tr></thead><tbody>${trs}</tbody></table></div>
+    <div id="omMsg_${esc(o.no)}"></div>
+    <div ${isOpen ? "" : "hidden"} data-ombox="${esc(o.no)}" style="margin-top:8px;border-top:1px dashed var(--line);padding-top:8px">
+      ${thread || '<div class="muted" style="font-size:13px">還沒有訊息。</div>'}
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
+        <label class="f">類別<select data-omtype style="width:auto">${types.map(t => `<option>${t}</option>`).join("")}</select></label>
+        <label class="f">品項<select data-omlid style="width:auto"><option value="">整張訂單</option>${lineOpts}</select></label>
+        <label class="f">新交期<input type="date" data-omdate style="width:150px"></label>
+        <label class="f" style="flex:1;min-width:200px">內容<input data-omtext placeholder="${as === "生管" ? "例：材料延遲，改 1/20 交" : "例：客戶希望提前到 1/5"}"></label>
+        <button type="button" class="btn sm primary" data-omsend="${esc(o.no)}">送出給${as === "生管" ? "業務" : "生管"}</button></div>
+      <div class="sub">業務選「客戶交期變更」會一併修改訂單的預交日；生管選「生管變更交期」會更新回覆交期。對方打開這裡就算已讀。</div></div>
+  </div>`;
+}
+["omQ","omView"].forEach(id => $(id).addEventListener(id === "omQ" ? "input" : "change", renderOM));
+$("omAs").addEventListener("change", () => { OM.as = $("omAs").value; renderOM(); });
+$("omReload").addEventListener("click", async () => { await refresh(); loadOM(true); });
+$("omList").addEventListener("click", async e => {
+  const a = e.target.closest("[data-omorder]"); if (a){ e.preventDefault(); if (typeof openDoc === "function" && PM().sales) openDoc("order", a.dataset.omorder); return; }
+  const th = e.target.closest("[data-omthread]");
+  if (th){ const no = th.dataset.omthread; const box = document.querySelector(`[data-ombox="${CSS.escape(no)}"]`);
+    if (OM.open.has(no)) { OM.open.delete(no); box.hidden = true; return; }
+    OM.open.add(no); box.hidden = false;
+    const x = omData().find(y => y.o.no === no);
+    if (x && x.unread){ try{ await call("ordMsgRead", { orderNo: no, as: omAs() }); const now = new Date().toISOString().slice(0,16).replace("T"," ");
+      OM.d.msgs.forEach(m => { if (m.orderNo === no && m.from !== omAs() && !m.readAt){ m.readAt = now; m.readBy = S.user?.name || ""; } }); renderOM(); refreshOmBadge(); }catch(err){} }
+    return; }
+  const sv = e.target.closest("[data-omsave]");
+  if (sv){ const no = sv.dataset.omsave; const card = sv.closest("[data-omcard]");
+    const lines = [...card.querySelectorAll("[data-omplan]")].filter(i => !i.disabled).map(i => ({ lid: i.dataset.omplan, planDate: i.value, note: card.querySelector(`[data-omnote="${CSS.escape(i.dataset.omplan)}"]`)?.value || "" }));
+    try{ const r = await busy(() => call("ordPlanSave", { orderNo: no, lines })); await loadOM(true); refreshOmBadge();
+      msg("omMsg_" + no, r.added || r.changed ? `已儲存：新回覆 ${r.added} 項、變更 ${r.changed} 項，已通知業務。` : "沒有變更。"); }
+    catch(err){ msg("omMsg_" + no, err.message, "err"); }
+    return; }
+  const sd = e.target.closest("[data-omsend]");
+  if (sd){ const no = sd.dataset.omsend; const box = sd.closest("[data-ombox]");
+    const p = { orderNo: no, as: omAs(), type: box.querySelector("[data-omtype]").value, lid: box.querySelector("[data-omlid]").value, newDate: box.querySelector("[data-omdate]").value, text: box.querySelector("[data-omtext]").value };
+    if (/變更/.test(p.type) && !p.lid) return msg("omMsg_" + no, "改交期請選是哪一個品項。", "err");
+    if (/變更/.test(p.type) && !p.newDate) return msg("omMsg_" + no, "請填新的交期。", "err");
+    try{ await busy(() => call("ordMsgSend", p)); OM.open.add(no); await loadOM(true); refreshOmBadge(); msg("omMsg_" + no, "已送出。"); }
+    catch(err){ msg("omMsg_" + no, err.message, "err"); }
+  }
+});
+function refreshOmBadge(){ if (!OM.d) return; const me = OM.d.me; const A = omData(); let n = 0;
+  OM.d.msgs.forEach(m => { if (m.readAt) return; const o = OM.d.orders.find(x => x.no === m.orderNo); if (!o) return;
+    if (me.plan && m.from === "業務") n++; else if (me.sales && m.from === "生管" && (me.admin || !o.salesId || o.salesId === me.id)) n++; });
+  if (me.plan) n += A.filter(x => x.isNew && x.rows.some(r => r.l.needMo && !r.plan)).length;
+  omBadge(n); }
 /* 製令進度：以鼎新製令為主，看各課工單的報工進度、半成品／成品入庫，生產入庫有新的會在分頁上顯示數字 */
 const mpSeenKey = () => "mp.seen." + (S.user?.id || "");
 function mpSeen(){ try{ return Number(localStorage.getItem(mpSeenKey())) || 0; }catch(e){ return 0; } }

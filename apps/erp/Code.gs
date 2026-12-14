@@ -116,11 +116,18 @@ const F = {
           ['wcName','工作中心／廠商','s'],['desc','製程說明','s'],['startDate','預計開工','d'],['dueDate','預計完工','d']],
   // 鼎新採購單（每天同步，只讀；只放還沒進完的料）
   pos:   [['no','採購單號','s'],['date','採購日期','d'],['vendorCode','廠商代號','s'],['vendor','廠商','s'],['currency','幣別','s'],['syncedAt','同步時間','s']],
+  // 鼎新製令用料（只放自製的半成品／成品料，用來找出訂單底下的半成品製令）；已完工製令（近期、有來源訂單，欄位同 mos）
+  moMats:[['moNo','製令單號','s'],['itemCode','材料品號','s'],['qty','需領用量','n'],['issued','已領用量','n']],
+  // 訂單對製令：生管回覆交期（每個訂單品項一列）、業務↔生管交期溝通
+  ordPlan:[['orderNo','訂單單號','s'],['lid','明細ID','s'],['planDate','生管回覆交期','d'],['note','生管備註','s'],['by','回覆人','s'],['byId','回覆人ID','s'],['at','回覆時間','s']],
+  ordMsgs:[['id','編號','s'],['orderNo','訂單單號','s'],['lid','明細ID(空白=整張)','s'],['from','發出單位(業務/生管)','s'],['type','類別','s'],['oldDate','原交期','d'],['newDate','新交期','d'],
+          ['text','內容','s'],['by','發出人','s'],['byId','發出人ID','s'],['ts','建立時間','n'],['at','時間','s'],['readBy','已讀人','s'],['readAt','已讀時間','s']],
   dxStock:[['itemCode','品號','s'],['wh','鼎新庫別','s'],['qty','帳面數量','n'],['amount','帳面金額','n']],   // 鼎新 INVMC（每天同步，整批換新；不會動到系統庫存）
   poLines:[['poNo','採購單號','s'],['seq','序號','s'],['itemCode','品號','s'],['name','品名','s'],['spec','規格','s'],['unit','單位','s'],['wh','入庫庫別','s'],
           ['qty','採購數量','n'],['recvQty','已進貨','n'],['leftQty','未進貨','n'],['dueDate','預交日','d'],['vendor','廠商','s'],['woNo','製令單號','s']]
 };
-const TAB = { dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
+F.mosDone = F.mos.slice();
+const TAB = { mosDone:'已完工製令', moMats:'製令用料', ordPlan:'訂單交期回覆', ordMsgs:'訂單交期溝通', dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
   quotes:'報價單', quoteLines:'報價單身', orders:'訂單', orderLines:'訂單單身', wos:'工單', woMats:'工單用料', sales:'銷貨單', salesLines:'銷貨單身', repacks:'包裝紀錄', pallets:'棧板', invoices:'Invoice', bills:'結帳單', payments:'收款', customers:'客戶', costLog:'單價紀錄', costItems:'成本資料庫', bom:'BOM', bomHeads:'BOM表頭', bomLog:'BOM修改紀錄', metalPrices:'金屬價格', ops:'製程', settings:'設定', mails:'寄信紀錄', woOps:'工單製程', woOut:'委外紀錄', woReports:'報工紀錄', woDefects:'前站不良' };
 const TYPE_LABEL = { in:'入庫', out:'出庫', xfer:'調撥', adj:'調整' };
 const LABEL_TYPE = { '入庫':'in', '出庫':'out', '調撥':'xfer', '調整':'adj' };
@@ -358,6 +365,10 @@ const HANDLERS = {
   move:        ['user', whOnly_(move_), true],
   rcptConfirm: ['user', whOnly_(rcptConfirm_), true],
   moList:      ['user', moList_],
+  ordMo:       ['user', ordMo_],
+  ordPlanSave: ['user', ordPlanSave_, true],
+  ordMsgSend:  ['user', ordMsgSend_, true],
+  ordMsgRead:  ['user', ordMsgRead_, true],
   poList:      ['user', poList_],
   dxStockList: ['viewer', dxStockList_],
   moveBatch:   ['user', whOnly_(moveBatch_), true],
@@ -621,7 +632,8 @@ function load_(u) {
   const pmL = perms_(u);
   const prodIns = (pmL.plan || pmL.prod) ? readAll_('txns').filter(t => t.purpose === '生產入庫' && t.typeLabel === '入庫' && (t.moNo || t.woNo) && Number(t.ts) > Date.now() - 14 * 864e5).map(t => Number(t.ts)) : [];
   const userAppsN = u.role === 'admin' ? readAll_('userApps').filter(a => a.status === '待審核').length : 0;
-  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, userAppsN, prodIns, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
+  let ordN = 0; try { ordN = ordBadge_(u); } catch (e) { ordN = 0; }
+  return { user: me, items, whs, stock, txns, counts, people, repacks, rcpts, userAppsN, ordN, prodIns, modsOff: modsOff_(), ver: CacheService.getScriptCache().get('dataVer') || '' };
 }
 /** 線上狀態：每個人約 30 秒回報一次所在分頁；75 秒內有回報的算在線上 */
 function ping_(u, p) {
@@ -701,7 +713,10 @@ function replaceSheet_(k, objs) {
 function dxSync_(p) {
   const at = nowStr_(); const r = { at };
   if (p.mo) { const mos = (p.mo.mos || []).map(m => Object.assign({}, m, { syncedAt: at }));
-    replaceSheet_('mos', mos); replaceSheet_('moOps', p.mo.ops || []); setSetting_('dxMoSyncAt', at); r.mos = mos.length; r.ops = (p.mo.ops || []).length; }
+    replaceSheet_('mos', mos); replaceSheet_('moOps', p.mo.ops || []);
+    if (p.mo.mats) { replaceSheet_('moMats', p.mo.mats); r.mats = p.mo.mats.length; }
+    if (p.mo.done) { replaceSheet_('mosDone', p.mo.done.map(m => Object.assign({}, m, { syncedAt: at }))); r.done = p.mo.done.length; }
+    setSetting_('dxMoSyncAt', at); r.mos = mos.length; r.ops = (p.mo.ops || []).length; }
   if (p.po) { const pos = (p.po.pos || []).map(x => Object.assign({}, x, { syncedAt: at }));
     replaceSheet_('pos', pos); replaceSheet_('poLines', p.po.lines || []); setSetting_('dxPoSyncAt', at); r.pos = pos.length; r.poLines = (p.po.lines || []).length; }
   if (p.stock) { replaceSheet_('dxStock', p.stock); setSetting_('dxStockAt', at); r.stock = p.stock.length; }
@@ -791,6 +806,138 @@ function moList_(u, p) {
     .map(t => ({ id: t.id, date: t.date, ts: Number(t.ts) || 0, moNo: t.moNo || woMo[t.woNo], woNo: t.woNo || '', itemCode: t.itemCode, name: items[t.itemCode] || '',
       qty: round_(Number(t.qty || 0) - Number(t.merged || 0)), whCode: t.whCode, pending: t.pending || '', filler: t.filler || '', dept: t.dept || '', lotNo: t.lotNo || '' }));
   return { mos: readAll_('mos').map(noRow_), ops: readAll_('moOps').map(noRow_), inb, syncedAt: setting_('dxMoSyncAt'), err: setting_('dxSyncErr') };
+}
+// ======================= 訂單對製令（業務 ↔ 生管：交期確認與溝通） =======================
+const ORD_PLAN_SINCE_ = '2026-12-14';   // 這天之後建立的訂單，生管還沒確認交期的才算進分頁數字（舊訂單一樣看得到）
+function ordRole_(u, as) {
+  const pm = perms_(u); if (!(pm.sales || pm.plan)) throw new Error('只有業務或生管可以使用訂單對製令。');
+  if (as === '生管' || as === '業務') { if ((as === '生管' && !pm.plan) || (as === '業務' && !pm.sales)) throw new Error('你沒有' + as + '的權限。'); return as; }
+  return pm.plan && !pm.sales ? '生管' : pm.sales && !pm.plan ? '業務' : (u.role === 'admin' ? '生管' : '業務');
+}
+const ordNeedMo_ = code => /^[34]/.test(String(code || ''));   // 3 半成品、4 成品要開製令；1 原料、2 物料不用
+/** 訂單未讀與待確認數（給分頁數字用） */
+function ordBadge_(u) {
+  const pm = perms_(u); if (!(pm.sales || pm.plan)) return 0;
+  const orders = readAll_('orders').filter(o => o.status === '進行中'); if (!orders.length) return 0;
+  const by = {}; orders.forEach(o => by[o.no] = o);
+  let n = 0;
+  readAll_('ordMsgs').forEach(m => { const o = by[m.orderNo]; if (!o || m.readAt) return;
+    if (pm.plan && m.from === '業務') n++;
+    else if (pm.sales && m.from === '生管' && (u.role === 'admin' || !o.salesId || o.salesId === u.id)) n++; });
+  if (pm.plan) {
+    const planned = new Set(readAll_('ordPlan').map(p => p.orderNo + '__' + p.lid)); const need = {};
+    readAll_('orderLines').forEach(l => { const o = by[l.orderNo]; if (!o || String(o.createdAt || '') < ORD_PLAN_SINCE_ || !ordNeedMo_(l.itemCode)) return;
+      if (!planned.has(l.orderNo + '__' + l.lid)) need[l.orderNo] = 1; });
+    n += Object.keys(need).length;
+  }
+  return n;
+}
+function ordMo_(u, p) {
+  const pm = perms_(u); ordRole_(u);
+  const allOrders = readAll_('orders'); const open = allOrders.filter(o => o.status === '進行中');
+  const byNo = {}; allOrders.forEach(o => { byNo[o.no] = o; if (o.erpNo) byNo[o.erpNo] = o; });
+  const openSet = new Set(open.map(o => o.no));
+  const lines = readAll_('orderLines').filter(l => openSet.has(l.orderNo));
+  const shipped = orderShipped_();
+  const openMos = readAll_('mos').map(noRow_); const seen = new Set(openMos.map(m => m.no));
+  const mos = openMos.concat(readAll_('mosDone').map(noRow_).filter(m => !seen.has(m.no)).map(m => Object.assign(m, { status: m.status || '已完工' })));
+  const moBy = {}; mos.forEach(m => moBy[m.no] = m);
+  // 生產入庫（系統登記）：依製令加總
+  const woMo = {}; readAll_('wos').forEach(w => { if (w.moNo) woMo[w.no] = w.moNo; });
+  const inb = {};
+  readAll_('txns').forEach(t => { if (t.typeLabel !== '入庫' || t.purpose !== '生產入庫') return; const mo = t.moNo || woMo[t.woNo]; if (!mo || !moBy[mo] || moBy[mo].itemCode !== t.itemCode) return;
+    const q = round_(Number(t.qty || 0) - Number(t.merged || 0)); const x = inb[mo] || (inb[mo] = { done: 0, pend: 0 });
+    if (t.pending === '待收') x.pend = round_(x.pend + q); else if (t.pending !== '拒收') x.done = round_(x.done + q); });
+  // 製令 → 訂單品項
+  const links = []; const linked = new Set(); const lostOrder = [];
+  mos.forEach(m => {
+    if (!m.orderNo) return; const parts = String(m.orderNo).split('-'); const base = parts.slice(0, 2).join('-'); const seq = Number(parts[2]) || 0;
+    const o = byNo[base] || byNo[m.orderNo]; if (!o) { if (seen.has(m.no)) lostOrder.push(m.no); return; }
+    if (!openSet.has(o.no)) return;
+    const ls = lines.filter(l => l.orderNo === o.no);
+    const l = ls.find(x => Number(x.seq) === seq && x.itemCode === m.itemCode) || ls.find(x => x.itemCode === m.itemCode) || ls.find(x => Number(x.seq) === seq);
+    links.push({ orderNo: o.no, lid: l ? l.lid : '', moNo: m.no, parent: '', level: 0 }); linked.add(m.no);
+  });
+  // 半成品製令：沿著製令用料（自製料）往下找「沒填訂單、還沒結案」的製令
+  const matsOf = {}; readAll_('moMats').forEach(x => (matsOf[x.moNo] = matsOf[x.moNo] || []).push(x));
+  const freeByItem = {}; openMos.forEach(m => { if (!m.orderNo) (freeByItem[m.itemCode] = freeByItem[m.itemCode] || []).push(m.no); });
+  const childUse = {};
+  links.slice().forEach(top => {
+    const visited = new Set([top.moNo]); let q = [{ no: top.moNo, level: 0 }];
+    while (q.length) { const cur = q.shift(); if (cur.level >= 5) continue;
+      (matsOf[cur.no] || []).forEach(mt => (freeByItem[mt.itemCode] || []).forEach(cn => { if (visited.has(cn)) return; visited.add(cn);
+        links.push({ orderNo: top.orderNo, lid: top.lid, moNo: cn, parent: cur.no, level: cur.level + 1 }); linked.add(cn);
+        (childUse[cn] = childUse[cn] || new Set()).add(top.orderNo); q.push({ no: cn, level: cur.level + 1 }); })); }
+  });
+  links.forEach(l => { if (l.level && childUse[l.moNo] && childUse[l.moNo].size > 1) l.shared = childUse[l.moNo].size; });
+  // 沒填來源訂單的成品製令（請生管回鼎新補填）＋ 填了但系統找不到訂單的
+  const unlinked = openMos.filter(m => !linked.has(m.no) && ((!m.orderNo && /^4/.test(m.itemCode)) || lostOrder.indexOf(m.no) >= 0))
+    .map(m => ({ no: m.no, itemCode: m.itemCode, name: m.name, spec: m.spec, qty: m.qty, made: m.made, unit: m.unit, dueDate: m.dueDate, status: m.status, orderNo: m.orderNo, date: m.date }));
+  const used = new Set(links.map(l => l.moNo));
+  const outMos = mos.filter(m => used.has(m.no)).map(m => ({ no: m.no, itemCode: m.itemCode, name: m.name, spec: m.spec, unit: m.unit, qty: m.qty, made: m.made,
+    startDate: m.startDate, dueDate: m.dueDate, status: m.status, orderNo: m.orderNo, inDone: (inb[m.no] || {}).done || 0, inPend: (inb[m.no] || {}).pend || 0 }));
+  const strip = o => ({ no: o.no, date: o.date, customer: o.customer, custPO: o.custPO, salesName: o.salesName, salesId: o.salesId, erpNo: o.erpNo, createdAt: o.createdAt, note: o.note });
+  const outLines = lines.map(l => ({ orderNo: l.orderNo, lid: l.lid, seq: l.seq, itemCode: l.itemCode, name: l.name, spec: l.spec, unit: l.unit, qty: l.qty,
+    dueDate: l.dueDate, note: l.note, shipped: shipped[l.orderNo + '__' + l.itemCode] || 0, needMo: ordNeedMo_(l.itemCode) ? 1 : 0 }));
+  return { orders: open.map(strip), lines: outLines, mos: outMos, links, unlinked,
+    plans: readAll_('ordPlan').filter(x => openSet.has(x.orderNo)).map(noRow_),
+    msgs: readAll_('ordMsgs').filter(x => openSet.has(x.orderNo)).map(noRow_).sort((a, b) => Number(a.ts) - Number(b.ts)),
+    since: ORD_PLAN_SINCE_, syncedAt: setting_('dxMoSyncAt'), hasMats: readAll_('moMats').length > 0, me: { plan: !!pm.plan, sales: !!pm.sales, id: u.id, admin: u.role === 'admin' } };
+}
+/** 生管回覆交期：p = { orderNo, lines:[{lid, planDate, note}] }；改了已回覆過的交期會自動通知業務 */
+function ordPlanSave_(u, p) {
+  if (!perms_(u).plan) throw new Error('只有生管可以回覆交期。');
+  const o = readAll_('orders').find(x => x.no === p.orderNo); if (!o) throw new Error('找不到訂單 ' + p.orderNo + '。');
+  const ol = readAll_('orderLines').filter(l => l.orderNo === o.no); const all = readAll_('ordPlan');
+  const add = [], notes = []; const at = nowStr_();
+  (p.lines || []).forEach(x => {
+    const l = ol.find(y => y.lid === x.lid); if (!l) return;
+    const d = String(x.planDate || '').trim(); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error(l.itemCode + ' 的交期格式不正確。');
+    const note = String(x.note || '').trim().slice(0, 300);
+    const ex = all.find(y => y.orderNo === o.no && y.lid === l.lid);
+    if (ex) { if (String(ex.planDate || '') === d && String(ex.note || '') === note) return;
+      if (String(ex.planDate || '') !== d) notes.push({ l, oldDate: ex.planDate || '', newDate: d, note });
+      Object.assign(ex, { planDate: d, note, by: u.name, byId: u.id, at }); update_('ordPlan', ex); }
+    else if (d || note) { add.push({ orderNo: o.no, lid: l.lid, planDate: d, note, by: u.name, byId: u.id, at }); }
+  });
+  if (add.length) append_('ordPlan', add);
+  const ts = Date.now(); const msgs = [];
+  if (add.length) msgs.push({ id: Utilities.getUuid().slice(0, 8), orderNo: o.no, lid: '', from: '生管', type: '生管確認交期', oldDate: '', newDate: '',
+    text: add.map(a => { const l = ol.find(y => y.lid === a.lid); return l.itemCode + '：' + (a.planDate || '（未填日期）') + (a.note ? '（' + a.note + '）' : ''); }).join('\n'), by: u.name, byId: u.id, ts, at, readBy: '', readAt: '' });
+  notes.forEach((n, i) => msgs.push({ id: Utilities.getUuid().slice(0, 8), orderNo: o.no, lid: n.l.lid, from: '生管', type: '生管變更交期', oldDate: n.oldDate, newDate: n.newDate,
+    text: n.l.itemCode + ' 交期變更' + (n.note ? '：' + n.note : ''), by: u.name, byId: u.id, ts: ts + 1 + i, at, readBy: '', readAt: '' }));
+  if (msgs.length) append_('ordMsgs', msgs);
+  return { added: add.length, changed: notes.length };
+}
+/** 交期溝通：p = { orderNo, lid, as, type, newDate, text }；業務填「客戶要求改交期」會一併更新訂單品項的預交日 */
+function ordMsgSend_(u, p) {
+  const from = ordRole_(u, p.as);
+  const o = readAll_('orders').find(x => x.no === p.orderNo); if (!o) throw new Error('找不到訂單 ' + p.orderNo + '。');
+  const TYPES = { '業務': ['客戶交期變更', '狀況說明', '回覆'], '生管': ['生管變更交期', '狀況說明', '回覆'] };
+  const type = TYPES[from].indexOf(p.type) >= 0 ? p.type : '狀況說明';
+  const text = String(p.text || '').trim().slice(0, 1000); const nd = String(p.newDate || '').trim();
+  if (nd && !/^\d{4}-\d{2}-\d{2}$/.test(nd)) throw new Error('日期格式不正確。');
+  if (/變更/.test(type) && !p.lid) throw new Error('改交期請選是哪一個品項。');
+  if (/變更/.test(type) && !nd) throw new Error('請填新的交期。');
+  if (!text && !nd) throw new Error('請填寫內容。');
+  let l = null, oldDate = '';
+  if (p.lid) { l = readAll_('orderLines').find(x => x.orderNo === o.no && x.lid === p.lid); if (!l) throw new Error('找不到這個訂單品項。'); }
+  if (type === '客戶交期變更' && l) { oldDate = l.dueDate || ''; if (oldDate !== nd) { l.dueDate = nd; update_('orderLines', l); o.updatedAt = nowStr_(); update_('orders', o); } }
+  if (type === '生管變更交期' && l) {
+    const ex = readAll_('ordPlan').find(y => y.orderNo === o.no && y.lid === l.lid); oldDate = ex ? ex.planDate || '' : '';
+    if (ex) { Object.assign(ex, { planDate: nd, by: u.name, byId: u.id, at: nowStr_() }); update_('ordPlan', ex); }
+    else append_('ordPlan', [{ orderNo: o.no, lid: l.lid, planDate: nd, note: '', by: u.name, byId: u.id, at: nowStr_() }]);
+  }
+  const m = { id: Utilities.getUuid().slice(0, 8), orderNo: o.no, lid: l ? l.lid : '', from, type, oldDate, newDate: nd, text, by: u.name, byId: u.id, ts: Date.now(), at: nowStr_(), readBy: '', readAt: '' };
+  append_('ordMsgs', [m]);
+  // 自己回覆了，就把對方之前的訊息視為已讀
+  readAll_('ordMsgs').forEach(x => { if (x.orderNo === o.no && x.from !== from && !x.readAt) { x.readBy = u.name; x.readAt = nowStr_(); update_('ordMsgs', x); } });
+  return noRow_(m);
+}
+function ordMsgRead_(u, p) {
+  const from = ordRole_(u, p.as); let n = 0;
+  readAll_('ordMsgs').forEach(x => { if (x.orderNo === p.orderNo && x.from !== from && !x.readAt) { x.readBy = u.name; x.readAt = nowStr_(); update_('ordMsgs', x); n++; } });
+  return { read: n };
 }
 /** 鼎新帳面庫存（給「位置對照」用）：金額只給管理員、採購、會計相關的人看 */
 function dxStockList_(u) {
@@ -1547,13 +1694,8 @@ function importedShipped_(onlyOrder) {
     const k = o + '__' + l.itemCode; out[k] = round_((out[k] || 0) + Number(l.shipQty !== '' && l.shipQty != null ? l.shipQty : l.qty || 0)); });
   return out;
 }
-function salesLoad_(u) {
-  const pm = perms_(u);
-  const quotes = readAll_('quotes').map(q => strip_(q, pm));
-  const qLines = readAll_('quoteLines').map(l => strip_(l, pm));
-  const orders = readAll_('orders').map(o => strip_(o, pm));
-  const oLines = readAll_('orderLines').map(l => strip_(l, pm));
-  // 出貨進度：出庫（且有填訂單單號）加總，客戶退回扣回
+/** 訂單出貨進度（key = 訂單單號__品號）：出庫（且有填訂單單號）加總，客戶退回扣回，加上舊資料匯入的銷貨單 */
+function orderShipped_() {
   const shipped = {}; const ono = orderNoResolver_();
   readAll_('txns').forEach(t => {
     if (!t.orderNo || String(t.purpose || '').indexOf('生產') === 0) return; const k = ono(t.orderNo, t.itemCode) + '__' + t.itemCode;  // 工單領料／耗用不算出貨
@@ -1561,6 +1703,15 @@ function salesLoad_(u) {
     else if (t.typeLabel === '入庫' && t.purpose === '客戶退回') shipped[k] = round_((shipped[k] || 0) - Number(t.qty || 0));
   });
   const imp = importedShipped_(); Object.keys(imp).forEach(k => shipped[k] = round_((shipped[k] || 0) + imp[k]));
+  return shipped;
+}
+function salesLoad_(u) {
+  const pm = perms_(u);
+  const quotes = readAll_('quotes').map(q => strip_(q, pm));
+  const qLines = readAll_('quoteLines').map(l => strip_(l, pm));
+  const orders = readAll_('orders').map(o => strip_(o, pm));
+  const oLines = readAll_('orderLines').map(l => strip_(l, pm));
+  const shipped = orderShipped_();
   // 工單：完工入庫量、各用料已領量（領料扣、退料加回）
   const wos = readAll_('wos').map(w => strip_(w, pm)), woMats = readAll_('woMats').map(m => strip_(m, pm));
   const woDone = {}, woIssued = {}, woUsed = {}, woPend = {}; const woItem = {}; wos.forEach(w => woItem[w.no] = w.itemCode);
@@ -1735,6 +1886,10 @@ function saveOrder_(u, p) {
     o.updatedAt = nowStr_(); append_('orders', [o]);
   } else { Object.assign(o, h, { updatedAt: nowStr_() }); update_('orders', o); }
   replaceLines_('orderLines', 'orderNo', o.no, lines);
+  // 已經有的品項改了預交日：自動留一筆「客戶交期變更」給生管
+  const ch = lines.map(l => { const ol = oldLines.find(x => x.lid === l.lid); return ol && String(ol.dueDate || '') !== String(l.dueDate || '') ? { l, ol } : null; }).filter(Boolean);
+  if (ch.length) append_('ordMsgs', ch.map((c, i) => ({ id: Utilities.getUuid().slice(0, 8), orderNo: o.no, lid: c.l.lid, from: '業務', type: '客戶交期變更',
+    oldDate: c.ol.dueDate || '', newDate: c.l.dueDate || '', text: '修改訂單時變更預交日（' + c.l.itemCode + '）', by: u.name, byId: u.id, ts: Date.now() + i, at: nowStr_(), readBy: '', readAt: '' })));
   return { no: o.no };
 }
 function orderStatus_(u, p) {

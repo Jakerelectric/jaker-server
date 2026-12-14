@@ -206,6 +206,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     dxSyncing = (async () => {
       const t0 = Date.now(); const root = path.resolve(__dirname, '..'); const p = { errors: [] };
       try { p.mo = await dingxin.fetchOpenMos(root); } catch (e) { p.errors.push('製令：' + String(e.message || e).slice(0, 200)); }
+      if (p.mo && p.mo.matsErr) p.errors.push('製令用料：' + p.mo.matsErr); if (p.mo && p.mo.doneErr) p.errors.push('已完工製令：' + p.mo.doneErr);
       try { p.po = await dingxin.fetchOpenPos(root); } catch (e) { p.errors.push('採購單：' + String(e.message || e).slice(0, 200)); }
       try { p.stock = await dingxin.fetchStock(root); } catch (e) { p.errors.push('庫存：' + String(e.message || e).slice(0, 200)); }
       try { const extra = [].concat((p.mo ? p.mo.mos.map(m => m.itemCode) : []), (p.po ? p.po.lines.map(l => l.itemCode) : []));

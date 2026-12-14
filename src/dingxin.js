@@ -39,7 +39,28 @@ async function fetchOpenMos(root) {
       moNo: `${t(o.TA001)}-${t(o.TA002)}`, seq: t(o.TA003), opCode: t(o.TA004), kind: t(o.TA005) === '2' ? '委外' : '廠內',
       wc: t(o.TA006), wcName: t(o.TA007), desc: t(o.TA024), startDate: ymd(o.TA008), dueDate: ymd(o.TA009)
     })).sort((a, b) => a.moNo.localeCompare(b.moNo) || a.seq.localeCompare(b.seq));
-    return { mos, ops: opRows };
+    const toMo = h => ({
+      no: `${t(h.TA001)}-${t(h.TA002)}`, date: ymd(h.TA003), itemCode: t(h.TA006), name: t(h.TA034), spec: t(h.TA035), unit: t(h.TA007),
+      qty: n(h.TA015), made: n(h.TA017), startDate: ymd(h.TA009), dueDate: ymd(h.TA010), status: MO_STATUS[t(h.TA011)] || t(h.TA011),
+      whIn: t(h.TA020), line: t(h.TA021), orderNo: t(h.TA027) ? `${t(h.TA026)}-${t(h.TA027)}${t(h.TA028) ? '-' + t(h.TA028) : ''}` : '', note: t(h.TA029)
+    });
+    const out = { mos, ops: opRows };
+    // 製令用料：只取自製料（品號屬性 M），用來把半成品製令掛到訂單底下
+    try {
+      const mats = (await pool.request().query(`SELECT b.TB001,b.TB002,b.TB003,b.TB004,b.TB005 FROM MOCTB b WITH (NOLOCK)
+          JOIN MOCTA m WITH (NOLOCK) ON m.TA001 = b.TB001 AND m.TA002 = b.TB002 JOIN INVMB i WITH (NOLOCK) ON i.MB001 = b.TB003
+          WHERE ${W} AND i.MB025 = 'M'`)).recordset;
+      out.mats = mats.map(b => ({ moNo: `${t(b.TB001)}-${t(b.TB002)}`, itemCode: t(b.TB003), qty: n(b.TB004), issued: n(b.TB005) }));
+    } catch (e) { out.matsErr = String(e.message || e).slice(0, 200); }
+    // 近 400 天已完工（Y 已完工、y 指定完工）且有來源訂單的製令：讓訂單看得到已經做完的部分
+    try {
+      const d = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+      const done = (await pool.request().input('d', d).query(`SELECT m.TA001,m.TA002,m.TA003,m.TA006,m.TA007,m.TA009,m.TA010,m.TA011,m.TA015,m.TA017,m.TA020,m.TA021,
+          m.TA026,m.TA027,m.TA028,m.TA029,m.TA034,m.TA035 FROM MOCTA m WITH (NOLOCK)
+          WHERE m.TA011 IN ('Y','y') AND m.TA013 = 'Y' AND ISNULL(m.TA027,'') <> '' AND m.TA003 >= @d`)).recordset;
+      out.done = done.map(toMo).map(m => Object.assign(m, { status: m.status === 'y' ? '指定完工' : '已完工' }));
+    } catch (e) { out.doneErr = String(e.message || e).slice(0, 200); }
+    return out;
   });
 }
 
