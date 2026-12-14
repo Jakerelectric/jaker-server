@@ -119,6 +119,9 @@ const F = {
   // 鼎新製令用料（只放自製的半成品／成品料，用來找出訂單底下的半成品製令）；已完工製令（近期、有來源訂單，欄位同 mos）
   moMats:[['moNo','製令單號','s'],['itemCode','材料品號','s'],['qty','需領用量','n'],['issued','已領用量','n']],
   // 訂單對製令：生管回覆交期（每個訂單品項一列）、業務↔生管交期溝通
+  // 待確認盤點：先存下實盤數量、不動庫存，倉庫確認後才調整（lines = [{code,n,note,loc}]）
+  countDrafts:[['id','編號','s'],['date','盤點日','d'],['whCode','庫別','s'],['title','名稱','s'],['source','資料來源','s'],['lines','明細JSON','s'],['status','狀態(待確認/已確認/作廢)','s'],
+          ['byName','建立人','s'],['byId','建立人ID','s'],['ts','建立時間','n'],['doneBy','確認人','s'],['doneAt','確認時間','s'],['note','備註','s']],
   ordPlan:[['orderNo','訂單單號','s'],['lid','明細ID','s'],['planDate','生管回覆交期','d'],['note','生管備註','s'],['by','回覆人','s'],['byId','回覆人ID','s'],['at','回覆時間','s']],
   ordMsgs:[['id','編號','s'],['orderNo','訂單單號','s'],['lid','明細ID(空白=整張)','s'],['from','發出單位(業務/生管)','s'],['type','類別','s'],['oldDate','原交期','d'],['newDate','新交期','d'],
           ['text','內容','s'],['by','發出人','s'],['byId','發出人ID','s'],['ts','建立時間','n'],['at','時間','s'],['readBy','已讀人','s'],['readAt','已讀時間','s']],
@@ -127,7 +130,7 @@ const F = {
           ['qty','採購數量','n'],['recvQty','已進貨','n'],['leftQty','未進貨','n'],['dueDate','預交日','d'],['vendor','廠商','s'],['woNo','製令單號','s']]
 };
 F.mosDone = F.mos.slice();
-const TAB = { mosDone:'已完工製令', moMats:'製令用料', ordPlan:'訂單交期回覆', ordMsgs:'訂單交期溝通', dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
+const TAB = { countDrafts:'待確認盤點', mosDone:'已完工製令', moMats:'製令用料', ordPlan:'訂單交期回覆', ordMsgs:'訂單交期溝通', dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
   quotes:'報價單', quoteLines:'報價單身', orders:'訂單', orderLines:'訂單單身', wos:'工單', woMats:'工單用料', sales:'銷貨單', salesLines:'銷貨單身', repacks:'包裝紀錄', pallets:'棧板', invoices:'Invoice', bills:'結帳單', payments:'收款', customers:'客戶', costLog:'單價紀錄', costItems:'成本資料庫', bom:'BOM', bomHeads:'BOM表頭', bomLog:'BOM修改紀錄', metalPrices:'金屬價格', ops:'製程', settings:'設定', mails:'寄信紀錄', woOps:'工單製程', woOut:'委外紀錄', woReports:'報工紀錄', woDefects:'前站不良' };
 const TYPE_LABEL = { in:'入庫', out:'出庫', xfer:'調撥', adj:'調整' };
 const LABEL_TYPE = { '入庫':'in', '出庫':'out', '調撥':'xfer', '調整':'adj' };
@@ -373,6 +376,10 @@ const HANDLERS = {
   dxStockList: ['viewer', dxStockList_],
   moveBatch:   ['user', whOnly_(moveBatch_), true],
   stocktake:   ['user', whOnly_(stocktake_), true],
+  countDrafts: ['user', whOnly_(countDrafts_)],
+  countDraftSave: ['user', whOnly_(countDraftSave_), true],
+  countDraftConfirm: ['user', whOnly_(countDraftConfirm_), true],
+  countDraftVoid: ['user', whOnly_(countDraftVoid_), true],
   saveLoc:     ['user', whOnly_(saveLoc_), true],
   repack:      ['user', whOnly_(repack_), true],
   palletsLoad: ['viewer', palletsLoad_, false],
@@ -1245,6 +1252,47 @@ function stocktake_(u, p) {
   const dl = lines.filter(l => l.diff !== 0);
   append_('counts', [{ date, whCode: p.whId, cat: p.cat || '全部', total: lines.length, diffCount: dl.length, diffAmt: dl.reduce((s, l) => s + l.diff * l.cost, 0), filler: u.name, lines: JSON.stringify(lines), ts: Date.now() }]);
   return { total: lines.length, diffCount: dl.length };
+}
+// ======================= 待確認盤點（先存草稿、不動庫存；確認後才依實盤調整） =======================
+function cdOut_(d, items, stock) {
+  let lines = []; try { lines = JSON.parse(d.lines || '[]'); } catch (e) { lines = []; }
+  const o = noRow_(Object.assign({}, d)); delete o._row;
+  o.lines = lines.map(l => { const it = items[l.code]; const st = stock[l.code + '__' + d.whCode];
+    return Object.assign({}, l, { name: it ? it.name : '', spec: it ? it.spec || '' : '', unit: it ? it.unit || '' : '', missing: it ? '' : '是', book: st ? Number(st.qty) || 0 : 0, curLoc: st ? st.loc || '' : '' }); });
+  return o;
+}
+function countDrafts_(u, p) {
+  const items = {}; readAll_('items').forEach(i => items[i.code] = i);
+  const stock = {}; readAll_('stock').forEach(s => stock[s.itemId + '__' + s.whId] = s);
+  const all = readAll_('countDrafts');
+  const open = all.filter(d => d.status === '待確認'); const done = all.filter(d => d.status !== '待確認').sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, 10);
+  return { open: open.map(d => cdOut_(d, items, stock)), done: done.map(d => { const o = noRow_(Object.assign({}, d)); delete o._row; let n = 0; try { n = JSON.parse(d.lines || '[]').length; } catch (e) {} o.lines = n; return o; }) };
+}
+function countDraftSave_(u, p) {
+  whOf_(p.whId); const date = String(p.date || today_()); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('盤點日格式不正確。');
+  const lines = (p.lines || []).map(l => ({ code: String(l.code || '').trim(), n: Number(l.n), note: String(l.note || '').trim().slice(0, 200), loc: String(l.loc || '').trim().slice(0, 50) }))
+    .filter(l => l.code);
+  if (!lines.length) throw new Error('沒有盤點明細。');
+  lines.forEach(l => { if (!(l.n >= 0)) throw new Error(l.code + ' 的實盤數量不正確。'); });
+  const seen = {}; lines.forEach(l => { if (seen[l.code]) throw new Error(l.code + ' 重複，請先加總成一列。'); seen[l.code] = 1; });
+  const d = { id: Utilities.getUuid().slice(0, 8), date, whCode: p.whId, title: String(p.title || '').trim().slice(0, 100), source: String(p.source || '').trim().slice(0, 200),
+    lines: JSON.stringify(lines), status: '待確認', byName: u.name, byId: u.id, ts: Date.now(), doneBy: '', doneAt: '', note: '' };
+  append_('countDrafts', [d]); return { id: d.id, lines: lines.length };
+}
+function countDraftConfirm_(u, p) {
+  const d = readAll_('countDrafts').find(x => x.id === p.id); if (!d) throw new Error('找不到這份盤點草稿。');
+  if (d.status !== '待確認') throw new Error('這份盤點已經' + d.status + '。');
+  const lines = JSON.parse(d.lines || '[]'); const items = {}; readAll_('items').forEach(i => items[i.code] = i);
+  const miss = lines.filter(l => !items[l.code]).map(l => l.code); if (miss.length) throw new Error('這些品號系統還沒有，請先建立：' + miss.join('、'));
+  const r = stocktake_(u, { whId: d.whCode, date: d.date, cat: d.title || '盤點草稿', entries: lines.map(l => ({ itemId: l.code, n: l.n, note: l.note })) });
+  const locs = lines.filter(l => l.loc); if (locs.length) { readAll_('stock').forEach(s => { if (s.whId !== d.whCode) return; const l = locs.find(x => x.code === s.itemId); if (l && s.loc !== l.loc) { s.loc = l.loc; update_('stock', s); } }); }
+  const d2 = readAll_('countDrafts').find(x => x.id === p.id); Object.assign(d2, { status: '已確認', doneBy: u.name, doneAt: nowStr_() }); update_('countDrafts', d2);
+  return r;
+}
+function countDraftVoid_(u, p) {
+  const d = readAll_('countDrafts').find(x => x.id === p.id); if (!d) throw new Error('找不到這份盤點草稿。');
+  if (d.status !== '待確認') throw new Error('這份盤點已經' + d.status + '。');
+  Object.assign(d, { status: '作廢', doneBy: u.name, doneAt: nowStr_(), note: String(p.reason || '').slice(0, 200) }); update_('countDrafts', d); return true;
 }
 function saveLoc_(u, p) {
   const r = readAll_('stock').find(s => s.itemId === p.itemId && s.whId === p.whId);
