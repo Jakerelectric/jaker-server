@@ -13,7 +13,7 @@ const F = {
   whs:   [['code','庫別代號','s'],['name','庫別名稱','s'],['type','類型','s'],['kind','性質(正式倉・室內、暫放區…)','s']],  // 類型：倉庫 / 生產（生產地點）/ 委外（委外廠商）
   items: [['code','品號','s'],['name','品名','s'],['nameEn','英文品名','s'],['spec','規格','s'],['unit','庫存單位','s'],
           ['cat','類別','s'],['mainWh','主要庫別','s'],['safety','安全存量','n'],['cost','單位成本','n'],
-          ['netWt','淨重','n'],['grossWt','毛重','n'],['note','備註','s'],['alias','舊料號/別名','s'],['specEn','英文規格','s'],['erpWh','鼎新庫別(指定)','s']],
+          ['netWt','淨重','n'],['grossWt','毛重','n'],['note','備註','s'],['alias','舊料號/別名','s'],['specEn','英文規格','s'],['erpWh','鼎新庫別(指定)','s'],['generic','通用品號(不計庫存、品名可自訂)','s']],
   stock: [['itemId','品號','s'],['whId','庫別代號','s'],['qty','數量','n'],['loc','儲位','s'],['lastInAt','最後入庫','d'],['lastOutAt','最後出庫','d'],
           ['packLines','包裝明細(箱數×每箱數量)','s'],['packAt','包裝登記日','d'],['packSize','包裝/棧板尺寸','s']],
   // ---- 客戶主檔（客戶代號與鼎新 COPMA 一致，例如 A20007）----
@@ -376,6 +376,7 @@ const HANDLERS = {
   dxStockList: ['viewer', dxStockList_],
   moveBatch:   ['user', whOnly_(moveBatch_), true],
   stocktake:   ['user', whOnly_(stocktake_), true],
+  genericClean: ['admin', genericClean_, true],
   countDrafts: ['user', whOnly_(countDrafts_)],
   countDraftSave: ['user', whOnly_(countDraftSave_), true],
   countDraftConfirm: ['user', whOnly_(countDraftConfirm_), true],
@@ -667,8 +668,11 @@ function stockCtx_() {
   rows.forEach(r => map[r.itemId + '__' + r.whId] = r);
   return { map, dirty: [], added: [] };
 }
+/** 通用品號（Z98 樣品、Z99 費用，或品號勾了「通用品號」）：不計庫存，開單時品名／規格可以每張不同 */
+function isGeneric_(it) { return !!it && (it.generic === '是' || /^Z9[89]($|[-_])/i.test(String(it.code || it.itemCode || it.itemId || ''))); }
 function adjust_(ctx, item, whId, delta, opt) {
   opt = opt || {};
+  if (isGeneric_(item)) return { before: 0, after: 0 };   // 通用品號不動庫存
   if (WH_GUARD_ && !opt.dest && !WH_GUARD_.has(whId)) throw new Error('你的帳號只能異動這些庫別的庫存：' + [...WH_GUARD_].join('、') + '。「' + whId + '」不在範圍內，請找管理員或該庫別的負責人登記。');
   const key = item.code + '__' + whId;
   let r = ctx.map[key];
@@ -1057,7 +1061,7 @@ function prodRef_(v, itemCode, purpose, moHint) {
 }
 function moveOne_(u, p, ctx, rec, items, whs) {
   const item = itemByAny_(items, p.itemId); if (!item) throw new Error('找不到品號 ' + p.itemId + '。');
-  if (!whs.some(w => w.code === p.whId)) throw new Error('找不到庫別 ' + p.whId + '。');
+  if (!(isGeneric_(item) && !p.whId) && !whs.some(w => w.code === p.whId)) throw new Error('找不到庫別 ' + p.whId + '。');
   const qty = Number(p.qty); if (!(qty > 0)) throw new Error('數量要大於 0。');
   const type = p.type; if (!['in', 'out', 'xfer'].includes(type)) throw new Error('類型不正確。');
   if (type === 'xfer') { if (!whs.some(w => w.code === p.toWhId)) throw new Error('找不到庫別 ' + p.toWhId + '。'); if (p.toWhId === p.whId) throw new Error('轉出和轉入庫別不能相同。'); }
@@ -1232,7 +1236,7 @@ function stocktake_(u, p) {
   const items = {}; readAll_('items').forEach(i => items[i.code] = i);
   const lines = [], recs = [];
   (p.entries || []).forEach(e => {
-    const item = items[e.itemId]; if (!item) return;
+    const item = items[e.itemId]; if (!item || isGeneric_(item)) return;
     const n = Number(e.n); if (!(n >= 0)) throw new Error(item.code + ' 的實盤數量不正確。');
     const r = adjust_(ctx, item, p.whId, 0, { setTo: n, allowNeg: true, date });
     const diff = round_(r.after - r.before);
@@ -1294,6 +1298,15 @@ function countDraftVoid_(u, p) {
   if (d.status !== '待確認') throw new Error('這份盤點已經' + d.status + '。');
   Object.assign(d, { status: '作廢', doneBy: u.name, doneAt: nowStr_(), note: String(p.reason || '').slice(0, 200) }); update_('countDrafts', d); return true;
 }
+/** 清掉通用品號（Z98、Z99…）留在庫存表的數量：p.dry 只列出；確認後刪除庫存列（異動紀錄保留，不產生盤點調整） */
+function genericClean_(u, p) {
+  const items = {}; readAll_('items').forEach(i => items[i.code] = i);
+  const rows = readAll_('stock').filter(s => isGeneric_(items[s.itemId] || { code: s.itemId }));
+  const list = rows.map(s => ({ itemId: s.itemId, whId: s.whId, qty: s.qty, loc: s.loc || '' }));
+  if (p.dry) return { rows: list };
+  rows.slice().sort((a, b) => (b._row || 0) - (a._row || 0)).forEach(r => deleteRow_('stock', r));
+  return { deleted: list.length, rows: list };
+}
 function saveLoc_(u, p) {
   const r = readAll_('stock').find(s => s.itemId === p.itemId && s.whId === p.whId);
   if (!r) throw new Error('找不到這筆庫存。');
@@ -1326,7 +1339,8 @@ function saveItem_(u, p) {
     mainWh: it.mainWh || '', safety: Number(it.safety) || 0, cost: ex ? (Number(ex.cost) || 0) : (Number(it.cost) || 0),  // 單價只能由採購在「材料單價」修改（留紀錄）
     netWt: it.netWt === '' || it.netWt == null ? '' : Number(it.netWt), grossWt: it.grossWt === '' || it.grossWt == null ? '' : Number(it.grossWt), note: it.note || '',
     alias: aliases.join(', '), specEn: it.specEn !== undefined ? String(it.specEn || '').trim() : (ex ? ex.specEn || '' : ''),
-    erpWh: it.erpWh !== undefined ? String(it.erpWh || '').trim() : (ex ? ex.erpWh || '' : '')
+    erpWh: it.erpWh !== undefined ? String(it.erpWh || '').trim() : (ex ? ex.erpWh || '' : ''),
+    generic: it.generic !== undefined ? (it.generic ? '是' : '') : (ex ? ex.generic || '' : '')
   });
   if (ex) update_('items', rec); else append_('items', [rec]);
   if (before && (before.code !== rec.code || before.name !== rec.name || before.spec !== rec.spec || before.unit !== rec.unit)) syncItemRefs_(before.code, rec);
@@ -2535,7 +2549,8 @@ function saveSale_(u, p) {
     const it = itemByAny_(items, l.itemCode); if (!it) throw new Error('第 ' + (i + 1) + ' 行找不到品號 ' + l.itemCode + '（銷貨單的品號要在品號資料裡，才能扣庫存）。');
     const q = Number(l.qty); if (!(q > 0)) throw new Error('第 ' + (i + 1) + ' 行的數量要大於 0。');
     const o = old.find(y => y.lid === l.lid) || {};
-    return { lid: l.lid || Utilities.getUuid().slice(0, 8), seq: i + 1, itemCode: it.code, name: it.name, nameEn: it.nameEn || '', spec: it.spec || '', unit: it.unit, qty: q,
+    const gn = isGeneric_(it); const tx = (k, dv) => gn && String(l[k] || '').trim() ? String(l[k]).trim().slice(0, 200) : dv;   // 通用品號：品名／規格照這張單填的
+    return { lid: l.lid || Utilities.getUuid().slice(0, 8), seq: i + 1, itemCode: it.code, name: tx('name', it.name), nameEn: tx('nameEn', it.nameEn || ''), spec: tx('spec', it.spec || ''), unit: it.unit, qty: q,
       price: pm.price ? (l.price === '' || l.price == null ? '' : Number(l.price)) : o.price, whId: String(l.whId || '').trim(), note: String(l.note || '').trim(), shipQty: '',
       orderNo: l.noOrd ? '' : String(l.orderNo || o.orderNo || h.orderNo || '').trim(), noOrd: l.noOrd ? '是' : '', free: ['樣品', '補料', '其他'].indexOf(l.free) >= 0 ? l.free : '' };
   });
@@ -2588,6 +2603,7 @@ function saleAdjust_(u, p) {
     if (pm.price) { const np = n.price === '' || n.price == null ? '' : Number(n.price); if (String(l.price) !== String(np)) { ch.push('單價 ' + (l.price === '' ? '（空白）' : l.price) + ' → ' + (np === '' ? '（空白）' : np)); l.price = np; } }
     const nf = ['樣品', '補料', '其他'].indexOf(n.free) >= 0 ? n.free : ''; if ((l.free || '') !== nf) { ch.push((l.free ? '不計價（' + l.free + '）' : '計價') + ' → ' + (nf ? '不計價（' + nf + '）' : '計價')); l.free = nf; }
     const nn = String(n.note || '').trim(); if ((l.note || '') !== nn) { ch.push('備註 → ' + (nn || '（空白）')); l.note = nn; }
+    if (isGeneric_(l)) ['name', 'spec'].forEach(k => { const v = String(n[k] || '').trim().slice(0, 200); if (v && v !== String(l[k] || '')) { ch.push((k === 'name' ? '品名' : '規格') + ' → ' + v); l[k] = v; } });
     if (ch.length) { log.push(l.itemCode + '：' + ch.join('，')); update_('salesLines', l); } });
   if (!log.length) return { changed: 0 };
   x.editLog = (x.editLog ? x.editLog + '\n' : '') + nowStr_() + ' ' + u.name + '｜' + log.join('；'); x.updatedAt = nowStr_(); update_('sales', x);
@@ -2690,7 +2706,7 @@ function shipSale_(u, p) {
   const date = p.date || today_();
   const moves = (p.lines || []).filter(l => Number(l.qty) > 0).map(l => {
     const sl = lines.find(y => y.lid === l.lid); if (!sl) throw new Error('銷貨單明細有變動，請重新整理。');
-    const wh = l.whId || sl.whId || x.whId; if (!wh) throw new Error(sl.itemCode + ' 請選擇出貨庫別。');
+    const wh = l.whId || sl.whId || x.whId || ''; if (!wh && !isGeneric_(sl)) throw new Error(sl.itemCode + ' 請選擇出貨庫別。');
     return { sl, m: { type: 'out', purpose: '銷貨出庫', itemId: sl.itemCode, whId: wh, qty: Number(l.qty), date, ref: x.no, party: x.customer, orderNo: sl.noOrd === '是' ? '' : (sl.orderNo || x.orderNo || ''),
       packLines: l.packLines || '', pack: l.pack || '', palletWt: l.palletWt || '', note: String(p.note || '').trim(), filler: p.filler, dept: p.dept, fillerId: p.fillerId } };
   });

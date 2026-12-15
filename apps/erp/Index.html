@@ -1615,6 +1615,7 @@ nav.tabs [data-tab].g-off{display:none}
       <label class="f">庫存單位<input id="itUnit" required></label>
       <label class="f">主要庫別<select id="itWh"></select></label>
       <label class="f">鼎新庫別<select id="itErpWh"></select><span class="sub" id="itErpHint"></span></label>
+      <label class="row" style="gap:6px;font-size:13px;align-self:end"><input type="checkbox" id="itGeneric" style="width:auto"> 通用品號（不計庫存、開單品名可自訂；例如 Z98 樣品、Z99 費用）</label>
       <label class="f">安全存量<input id="itSafety" type="number" min="0" step="any" value="0"></label>
       <label class="f">淨重 / 毛重（kg）<span class="row" style="flex-wrap:nowrap"><input id="itNet" type="number" min="0" step="any" aria-label="淨重"><input id="itGross" type="number" min="0" step="any" aria-label="毛重"></span></label>
       <label class="f" id="itInitWrap">期初數量（入主要庫別）<input id="itInit" type="number" min="0" step="any" value="0"></label>
@@ -2676,6 +2677,8 @@ $("mvLoc").addEventListener("focus", locOptions);
 const ERP_WH_BY_PREFIX = { "1":"1111", "2":"1112", "3":"1113", "4":"1114", "5":"1115", "6":"1112" };
 const ERP_WH_NAME = { "1111":"原料倉", "1112":"物料倉", "1113":"半成品倉", "1114":"成品倉", "1115":"商品存貨倉", "1121":"不良品倉", "1122":"待報廢倉", "1211":"寄庫倉",
   "1311":"暫出倉", "1312":"暫入倉", "1330":"暫入轉出倉", "2111":"耗材倉", "2112":"客供倉", "2113":"費用倉", "2114":"收入倉", "2121":"已報廢倉" };
+/* 通用品號（Z98 樣品、Z99 費用，或品號勾了「通用品號」）：不計庫存，開單時品名／規格可以每張不同 */
+const isGen = it => !!it && (it.generic === "是" || /^Z9[89]($|[-_])/i.test(String(it.code || it.itemCode || it.id || "")));
 function erpWhOf(it, purpose){ if (purpose === "客戶退回") return "1121"; if (it && it.erpWh) return String(it.erpWh).trim(); return ERP_WH_BY_PREFIX[String(it && (it.code || it.id) || "").charAt(0)] || ""; }
 const erpWhLabel = c => c ? `${c} ${ERP_WH_NAME[c] || ""}`.trim() : "（品號開頭不是 1～6，請指定）";
 
@@ -2933,7 +2936,7 @@ $("scanInput").addEventListener("keydown", e => {
 function renderScan(){
   const wh = $("mvWh").value; const out = S.mvType !== "in";
   $("scanRows").innerHTML = SCAN.rows.map((x,i) => {
-    const it = itemById(x.itemId) || {}; const have = qtyOf(x.itemId, wh); const short = out && x.qty > have;
+    const it = itemById(x.itemId) || {}; const have = qtyOf(x.itemId, wh); const short = out && !isGen(it) && x.qty > have;
     return `<tr><td class="mono sc-n">${SCAN.rows.length - i}</td><td class="sc-item"><span class="mono">${esc(it.code)}</span><span class="sub">${esc(it.name||"")}${it.spec?" · "+esc(it.spec):""}</span></td>
       <td class="r num sc-stock"><span class="sc-lbl">目前庫存 </span>${fmt(have,2)}${short?' <span class="chip low">不足</span>':""}</td>
       <td class="r sc-qty"><div class="qty-step"><button type="button" class="btn" data-sm="${i}" aria-label="減少">−</button><input type="number" inputmode="decimal" min="0.0001" step="any" value="${x.qty}" data-sq="${i}"><button type="button" class="btn" data-sp="${i}" aria-label="增加">＋</button></div></td><td class="sc-unit">${esc(it.unit||"")}</td>
@@ -3116,7 +3119,7 @@ function openItem(id){
   $("itNameEn").value = it?.nameEn || ""; $("itAlias").value = it?.alias || ""; $("itMergeConfirm").hidden = true; $("itUnit").value = it?.unit || ""; $("itSafety").value = it?.safety ?? 0;
   $("itNet").value = it?.netWt ?? ""; $("itGross").value = it?.grossWt ?? ""; $("itWh").value = it?.mainWh || "";
   $("itErpWh").innerHTML = `<option value="">依品號開頭自動</option>` + Object.keys(ERP_WH_NAME).map(c => `<option value="${c}">${c} ${ERP_WH_NAME[c]}</option>`).join("");
-  $("itErpWh").value = it?.erpWh || ""; itErpHint();
+  $("itErpWh").value = it?.erpWh || ""; itErpHint(); $("itGeneric").checked = it ? isGen(it) : false;
   $("itInit").value = 0; $("itInitWrap").hidden = !!it;
   $("itFields").disabled = !admin; $("itSave").hidden = !admin;
   $("itDel").hidden = !it || !admin; $("itDelConfirm").hidden = true;
@@ -3140,7 +3143,7 @@ $("itCancel").addEventListener("click", () => $("itemDlg").close());
 $("itemForm").addEventListener("submit", async e => {
   e.preventDefault(); if (!can("admin")) return;
   const item = { code:$("itCode").value.trim(), name:$("itName").value.trim(), spec:$("itSpec").value.trim(), specEn:$("itSpecEn").value.trim(), nameEn:$("itNameEn").value.trim(), cat:$("itCat").value,
-    unit:$("itUnit").value.trim(), mainWh:$("itWh").value, erpWh:$("itErpWh").value, safety:$("itSafety").value, netWt:$("itNet").value, grossWt:$("itGross").value,
+    unit:$("itUnit").value.trim(), mainWh:$("itWh").value, erpWh:$("itErpWh").value, generic:$("itGeneric").checked, safety:$("itSafety").value, netWt:$("itNet").value, grossWt:$("itGross").value,
     cost: itemById(editingId)?.cost || 0, note: itemById(editingId)?.note || "", alias:$("itAlias").value.trim() };
   const self = editingId ? itemById(editingId) : null;
   // 舊料號如果目前是另一個獨立品號 → 先確認要不要合併
@@ -3181,7 +3184,7 @@ function countList(){
   if (!wh) return [];
   const ids = new Set(S.stock.filter(s=>s.whId===wh).map(s=>s.itemId));
   S.items.forEach(i => { if (i.mainWh===wh) ids.add(i.id); });
-  return [...ids].map(itemById).filter(i => i && (!cat || i.cat===cat)).map(i => ({ it:i, st:S.stock.find(s=>s.id===stockId(i.id,wh)) }))
+  return [...ids].map(itemById).filter(i => i && !isGen(i) && (!cat || i.cat===cat)).map(i => ({ it:i, st:S.stock.find(s=>s.id===stockId(i.id,wh)) }))
     .sort((a,b)=>String(a.st?.loc||"").localeCompare(String(b.st?.loc||""))||a.it.code.localeCompare(b.it.code));
 }
 function renderCount(){
@@ -5251,7 +5254,7 @@ function renderShip(){
   const P = (SD().sales || []).filter(x => x.status === "待出貨" && (!q || [x.no, x.customer, ...custNames(x.custCode, x.customer), ...saLinesOf(x.no).map(l => l.itemCode + " " + l.name)].some(v => String(v||"").toLowerCase().includes(q))))
     .sort((a,b) => String(a.shipDate||"9").localeCompare(String(b.shipDate||"9")) || String(a.no).localeCompare(String(b.no)));
   $("shRows").innerHTML = P.map(x => { const L = saLinesOf(x.no);
-    const short = L.filter(l => { const it = itemByAny(l.itemCode); return it && qtyOf(it.id, lineWh(x, l)) < Number(l.qty); }).length;
+    const short = L.filter(l => { const it = itemByAny(l.itemCode); return it && !isGen(it) && qtyOf(it.id, lineWh(x, l)) < Number(l.qty); }).length;
     return `<tr class="clickable" data-sh="${esc(x.no)}"><td class="mono">${esc(x.shipDate||"—")}${x.shipDate && x.shipDate < td ? ' <span class="chip low">逾期</span>' : x.shipDate === td ? ' <span class="chip adj">今天</span>' : ""}</td>
       <td class="mono">${esc(x.no)}</td><td>${esc(x.customer)}</td><td class="wrap-cell">${L.map(l => `${esc(l.itemCode)}×${fmt(l.qty,2)}`).join("、")}</td>
       <td class="r num">${fmt(L.reduce((s,l)=>s+(Number(l.qty)||0),0),2)}</td><td>${short ? `<span class="chip low">${short} 項不足</span>` : '<span class="chip in">足夠</span>'}</td><td>${esc(x.salesName||"")}</td></tr>`; }).join("")
@@ -5283,12 +5286,12 @@ function shRenderPerson(){
 $("shWho").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); const p = findPerson($("shWho").value.trim().split(/\s+/)[0]); if (p){ SH.person = p; $("shWho").value = ""; shRenderPerson(); beep(true); } else { beep(false); msg("shMsg","找不到這個員工ID。","err"); } } });
 function shRenderLines(){
   const opts = sel => S.whs.map(w => `<option value="${esc(w.code)}" ${w.code===sel?"selected":""}>${esc(whLabel(w.code))}</option>`).join("");
-  $("shLines").innerHTML = SH.lines.map((l, i) => { const it = itemByAny(l.itemCode); const have = it ? qtyOf(it.id, l.whId) : 0; const short = Number(l.ship) > have;
+  $("shLines").innerHTML = SH.lines.map((l, i) => { const it = itemByAny(l.itemCode); const gen = isGen(it || { code:l.itemCode }); const have = it ? qtyOf(it.id, l.whId) : 0; const short = !gen && Number(l.ship) > have;
     return `<tr><td class="muted">${i+1}</td><td><span class="mono">${esc(l.itemCode)}</span><span class="sub">${esc(l.name||"")} ${esc(l.spec||"")}</span></td>
       <td class="r num">${fmt(l.qty,2)} ${esc(l.unit||"")}</td>
       <td class="r"><input data-shl="${i}" data-k="ship" type="number" min="0" step="any" value="${esc(l.ship)}" style="width:90px;text-align:right"></td>
       <td><select data-shl="${i}" data-k="whId" style="min-width:140px">${opts(l.whId)}</select></td>
-      <td class="r num">${fmt(have,2)}${short?' <span class="chip low">不足</span>':""}</td>
+      <td class="r num">${gen ? '<span class="chip wh">不計庫存</span>' : fmt(have,2)}${short?' <span class="chip low">不足</span>':""}</td>
       <td><input data-shl="${i}" data-k="packLines" value="${esc(l.packLines)}" placeholder="3×10 + 1×5" style="min-width:120px"></td>
       <td><input data-shl="${i}" data-k="pack" value="${esc(l.pack)}" list="packOptions" placeholder="110*110*142" style="min-width:110px"></td>
       <td class="r"><input data-shl="${i}" data-k="palletWt" type="number" min="0" step="any" value="${esc(l.palletWt)}" style="width:80px;text-align:right"></td></tr>`; }).join("");
@@ -7929,7 +7932,9 @@ function renderDocLines(){
     switch (k){
       case "seq": return td(`<span class="muted">${i+1}</span>`);
       case "item": return td(lk(l) ? `<span class="mono">${esc(l.itemCode||"")}</span>${l.orderNo ? `<span class="sub mono">${esc(l.orderNo)}</span>` : ""}` : inp(i, "itemCode", l.itemCode, { list:"itemOptions", ph:"品號", st:"min-width:130px", dis:!ed }) + (DOC.kind === "sale" && DOC.orders.length ? `<span class="sub">非訂單品項</span>` : ""));
-      case "name": return td(ed && !lk(l) ? inp(i, "name", l.name, { ph:"品名", st:"min-width:150px" }) + `<span class="sub">${esc(l.spec||"")}</span>` : `${esc(l.name||"")}<span class="sub">${esc(l.spec||"")}</span>`);
+      case "name": { const gn = isGen(itemByAny(l.itemCode) || { code:l.itemCode });
+        if (gn && (ed || (DOC.kind === "sale" && saleBillEdit()))) return td(inp(i, "name", l.name, { ph:"品名（這張單自訂）", st:"min-width:150px" }) + inp(i, "spec", l.spec, { ph:"規格／說明", st:"min-width:150px;margin-top:2px" }) + '<span class="sub">通用品號：品名、規格可自訂</span>');
+        return td(ed && !lk(l) ? inp(i, "name", l.name, { ph:"品名", st:"min-width:150px" }) + `<span class="sub">${esc(l.spec||"")}</span>` : `${esc(l.name||"")}<span class="sub">${esc(l.spec||"")}</span>`); }
       case "qty": return td(inp(i, "qty", l.qty, { type:"number", st:"width:90px;text-align:right", dis:!ed }) + (lk(l) && ed && l._max != null ? `<span class="sub" data-qmax="${i}">未出 ${fmt(l._max,2)}</span>` : ""));
       case "unit": return td(lk(l) ? esc(l.unit||"") : inp(i, "unit", l.unit, { st:"width:60px", dis:!ed }));
       case "want": return td(asapCell(i, "wantDate", l.wantDate, !ed));
@@ -8098,7 +8103,7 @@ function renderDocBtns(){
     if (d.status === "作廢" && can("admin")) B.push(["", "恢復為已出貨（貨已出）", async () => { if (await ask(`${DOC.no} 的貨其實已經出了？\n系統會檢查出庫紀錄還在，恢復成「已出貨」，不會再扣一次庫存。`)) docRun(() => call("saleStatus", { no:DOC.no, status:"已出貨" }), "已恢復為已出貨。", true); }]);
     if (d.status === "作廢") B.push(["", "恢復為待出貨", () => docRun(() => call("saleStatus", { no:DOC.no, status:"待出貨" }), "已恢復為待出貨。", true)]);
     if (saleBillEdit()) B.push(["primary", "儲存修改", () => docRun(() => call("saleAdjust", { no:DOC.no, head:{ terms:$("dTerms").value, note:$("dNote").value, exportNo:$("dExport").value, currency:$("dCur").value, taxType:$("dTax").value },
-      lines: DOC.lines.map(l => ({ lid:l.lid, price:l.price ?? "", free:l.free || "", note:l.note || "" })) }), "已儲存修改。", true)]);
+      lines: DOC.lines.map(l => ({ lid:l.lid, price:l.price ?? "", free:l.free || "", note:l.note || "", name:l.name || "", spec:l.spec || "" })) }), "已儲存修改。", true)]);
     if (d.status === "已出貨" && can("admin") && d.imported !== "是") B.push(["", "取消出貨", async () => {
       const why = await ask(`取消 ${DOC.no} 的出貨？\n系統會刪掉這張單確認出貨時產生的出庫紀錄、把庫存加回去，銷貨單回到「待出貨」。改好銷貨單後，請倉庫重新確認出貨。\n\n請輸入取消原因（例如：數量開錯）：`, "");
       if (why === null || why === false) return;
