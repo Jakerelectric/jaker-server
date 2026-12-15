@@ -146,6 +146,14 @@ async function setupHr(app, { cfg, ROOT, log }) {
       " AND NOT EXISTS (SELECT 1 FROM hr_payments x WHERE a.doc_type='pay' AND x.no=a.doc_no AND x.status='已取消')", [m, y, id]);   // 作廢或取消的單不佔主管額度
     return { month: Number(r.month) || 0, year: Number(r.year) || 0 };
   }
+  /** 主管的組員：自己當主管的單位（含下層單位）的同仁，以及直屬主管是自己的人 */
+  function teamOf(c) {
+    const org = c.org, me = c.me.id, codes = new Set();
+    for (const u of org.units.values()) if (org.unitManager(u.code) === me) codes.add(u.code);
+    let grow = true;
+    while (grow) { grow = false; for (const u of org.units.values()) if (u.parent_code && codes.has(u.parent_code) && !codes.has(u.code)) { codes.add(u.code); grow = true; } }
+    return Array.from(org.emps.values()).filter(e => e.status !== '離職' && e.emp_id !== me && (codes.has(e.unit_code) || org.bossOf(e.emp_id) === me)).map(e => e.emp_id);
+  }
   async function startApproval(c, docType, no, applicant, kind, opt) {
     const [[rd]] = await pool.query('SELECT COALESCE(MAX(round),0) AS r FROM hr_approvals WHERE doc_type=? AND doc_no=?', [docType, no]);
     const round = Number(rd.r) + 1;
@@ -154,12 +162,13 @@ async function setupHr(app, { cfg, ROOT, log }) {
     if (kind === 'amount') for (const id of c.org.chain(applicant)) use[id] = await usage(id);
     const steps = route(c.org, applicant, kind, Object.assign({}, opt, { usage: id => use[id] || { month: 0, year: 0 } }));
     if (!steps.length) fail('找不到簽核主管：請人資先設定你的直屬主管。');
+    if (opt && opt.filedBy) for (const s of steps) if (s.approver === opt.filedBy) s.byFiler = true;   // 主管幫組員申請：自己那一關視為已核准
     const now = nowStr();
     for (const [i, s] of steps.entries()) {
       await sql('INSERT INTO hr_approvals (doc_type,doc_no,seq,round,approver_id,slot,amount,result,acted_at,comment,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        [docType, no, i + 1, round, s.approver, s.slot, s.final && kind === 'amount' ? Number(opt.amount) || 0 : null, s.self ? '核准' : '待簽', s.self ? now : null, s.self ? '本人為總經理' : null, now]);
+        [docType, no, i + 1, round, s.approver, s.slot, s.final && kind === 'amount' ? Number(opt.amount) || 0 : null, s.self || s.byFiler ? '核准' : '待簽', s.self || s.byFiler ? now : null, s.self ? '本人為總經理' : s.byFiler ? '主管代為申請' : null, now]);
     }
-    return steps.every(s => s.self) ? 'done' : 'pending';
+    return steps.every(s => s.self || s.byFiler) ? 'done' : 'pending';
   }
   async function currentStep(docType, no) {
     return one("SELECT * FROM hr_approvals WHERE doc_type=? AND doc_no=? AND result='待簽' ORDER BY round DESC, seq LIMIT 1", [docType, no]);
@@ -655,7 +664,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const day = dateOrNull(a.day); const st = await settings();
       const out = { limit: Number(st.ot_month_cap) || 46, unit: Number(st.ot_unit) || 0.5 };
       if (!day) return out;
-      const empId = S(a.emp_id) && (c.hr || c.admin) ? S(a.emp_id) : c.me.id;
+      const empId = S(a.emp_id) && (c.hr || c.admin || teamOf(c).includes(S(a.emp_id))) ? S(a.emp_id) : c.me.id;
       out.kind = OT.otKind(day, await otCal(day, day));
       out.month = (await otMonth(empId, day.slice(0, 7), S(a.no))).cap;
       if (a.start_at && a.end_at) out.hours = OT.otHours(dtOrNull(a.start_at), dtOrNull(a.end_at), st);
@@ -665,11 +674,17 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const mine = await sql('SELECT * FROM hr_overtime WHERE emp_id=? ORDER BY day DESC, id DESC LIMIT 100', [c.me.id]);
       const ym = todayStr().slice(0, 7);
       return { mine, month: await otMonth(c.me.id, ym), comp: await compBalance(c.me.id), now: nowStr(),
-        staff: c.hr || c.admin ? Array.from(c.org.emps.values()).filter(e => e.status !== '離職').map(e => ({ emp_id: e.emp_id, name: e.name })) : [], isHr: c.hr || c.admin || c.gm };
+        staff: c.hr || c.admin ? Array.from(c.org.emps.values()).filter(e => e.status !== '離職').map(e => ({ emp_id: e.emp_id, name: e.name })) : [], isHr: c.hr || c.admin || c.gm,
+        team: await (async () => { const ids = teamOf(c); if (!ids.length) return null;
+          const un = id => { const e = c.org.emp(id) || {}; const u = c.org.units.get(e.unit_code); return u ? u.name : ''; };
+          const ots = await sql("SELECT * FROM hr_overtime WHERE emp_id IN (?) AND (status IN ('簽核中','已核准') OR day >= ?) AND status<>'已取消' ORDER BY day DESC, id DESC LIMIT 200", [ids, addDays(todayStr(), -31)]);
+          return { members: ids.map(id => ({ emp_id: id, name: (c.org.emp(id) || {}).name || id, unit: un(id) })).sort((x, y) => x.unit.localeCompare(y.unit, 'zh-Hant') || x.name.localeCompare(y.name, 'zh-Hant')),
+            ots: ots.map(o => Object.assign(o, { name: (c.org.emp(o.emp_id) || {}).name || o.emp_id })) }; })() };
     },
     async otSubmit(c, a) {
       const forOther = S(a.emp_id) && S(a.emp_id) !== c.me.id;
-      if (forOther && !(c.hr || c.admin)) fail('只有人資可以幫同仁補登加班。');
+      const lead = forOther && !(c.hr || c.admin) && teamOf(c).includes(S(a.emp_id));
+      if (forOther && !(c.hr || c.admin || lead)) fail('只有人資或該同仁的主管可以幫他申請加班。');
       const empId = forOther ? S(a.emp_id) : c.me.id; if (!c.org.emp(empId)) fail('找不到這位同仁。');
       const s = dtOrNull(a.start_at), e = dtOrNull(a.end_at); if (!s || !e || e <= s) fail('請確認加班的開始與結束時間。');
       const day = s.slice(0, 10), st = await settings();
@@ -682,12 +697,12 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (kind === '平日' && s.slice(11, 16) < (st.work_end || '17:00') && e.slice(11, 16) > (st.work_start || '08:00') && e.slice(0, 10) === day) fail('平日加班要在下班（' + (st.work_end || '17:00') + '）之後，或上班之前。');
       const no = S(a.no) || await nextNo(pool, 'hr_overtime', 'OT');
       const old = S(a.no) ? await one('SELECT * FROM hr_overtime WHERE no=?', [no]) : null;
-      if (old && (old.emp_id !== c.me.id || old.status !== '退回')) fail('這張加班單不能修改。');
+      if (old && ((old.emp_id !== c.me.id && old.entered_by !== c.me.id) || old.status !== '退回')) fail('這張加班單不能修改。');
       const dup = await one("SELECT no FROM hr_overtime WHERE emp_id=? AND status IN ('簽核中','已核准','已完成') AND COALESCE(actual_start,plan_start) < ? AND COALESCE(actual_end,plan_end) > ? AND no<>?", [empId, e, s, no]);
       if (dup) fail('這段時間已經有加班單（' + dup.no + '）。');
       const m = await otMonth(empId, day.slice(0, 7), no);
       if (m.cap + OT.capHours(kind, h) > m.limit) fail('超過每月加班上限：本月已 ' + m.cap + ' 小時，加上這次 ' + OT.capHours(kind, h) + ' 小時會超過 ' + m.limit + ' 小時。');
-      const paperOk = forOther && a.approved;
+      const paperOk = forOther && a.approved && (c.hr || c.admin);
       const v = [empId, day, kind, s, e, h, S(a.reason).slice(0, 2000), a.comp ? 1 : 0, paperOk ? 1 : 0, forOther ? c.me.id : null, nowStr(), c.me.id];
       if (old) await sql('UPDATE hr_overtime SET emp_id=?,day=?,kind=?,plan_start=?,plan_end=?,plan_hours=?,reason=?,comp=?,paper=?,entered_by=?,updated_at=?,updated_by=? WHERE no=?', v.concat([no]));
       else await sql('INSERT INTO hr_overtime (emp_id,day,kind,plan_start,plan_end,plan_hours,reason,comp,paper,entered_by,updated_at,updated_by,no,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', v.concat([no, '簽核中', nowStr()]));
@@ -695,15 +710,16 @@ async function setupHr(app, { cfg, ROOT, log }) {
         await sql("UPDATE hr_overtime SET status='已完成', actual_start=plan_start, actual_end=plan_end, actual_hours=plan_hours, confirmed_at=? WHERE no=?", [nowStr(), no]);
         audit(c.me.id, '補登紙本加班單', no); return { no, status: '已完成', hours: h, kind };
       }
-      const r = await startApproval(c, 'ot', no, empId, 'leave', { hours: 0 });
+      const r = await startApproval(c, 'ot', no, empId, 'leave', { hours: 0, filedBy: forOther ? c.me.id : null });
       await setDocStatus('ot', no, r === 'done' ? '已核准' : '簽核中');
-      audit(c.me.id, '送出加班單', no, { kind, h });
+      audit(c.me.id, forOther ? '幫同仁申請加班' : '送出加班單', no, { kind, h, emp: empId });
+      if (forOther) await notify(empId, '主管幫你申請了加班 ' + no, day + ' ' + s.slice(11, 16) + '–' + e.slice(11, 16) + '（' + h + ' 小時，' + (a.comp ? '換補休' : '領加班費') + '）；申請人：' + ((c.org.emp(c.me.id) || {}).name || ''), 'ot');
       return { no, status: r === 'done' ? '已核准' : '簽核中', hours: h, kind };
     },
     /** 加完班確認實際時數：沒有超過核准時數直接完成；超過就再送主管確認 */
     async otConfirm(c, a) {
       const o = await one('SELECT * FROM hr_overtime WHERE no=?', [S(a.no)]); if (!o) fail('找不到這張加班單。');
-      if (o.emp_id !== c.me.id && !(c.hr || c.admin)) fail('你沒有權限。');
+      if (o.emp_id !== c.me.id && !(c.hr || c.admin || teamOf(c).includes(o.emp_id))) fail('你沒有權限。');
       if (o.status !== '已核准') fail('這張加班單目前不能確認（' + o.status + '）。');
       const s = dtOrNull(a.start_at), e = dtOrNull(a.end_at); if (!s || !e || e <= s) fail('請確認實際的開始與結束時間。');
       if (s.slice(0, 10) !== String(o.day).slice(0, 10)) fail('實際開始日期要跟申請的加班日期同一天。');
@@ -721,6 +737,28 @@ async function setupHr(app, { cfg, ROOT, log }) {
       await setDocStatus('ot', o.no, r === 'done' ? '已完成' : '簽核中');
       audit(c.me.id, '確認加班時數（超過核准，送主管）', o.no, h);
       return { status: r === 'done' ? '已完成' : '簽核中', hours: h };
+    },
+    /** 主管一次幫多位組員申請同一段加班：每人各一張，各自檢查上限與重複，回傳每人的結果 */
+    async otBatch(c, a) {
+      const ids = Array.from(new Set((Array.isArray(a.emp_ids) ? a.emp_ids : []).map(S).filter(Boolean))).slice(0, 80);
+      if (!ids.length) fail('請勾選要申請加班的同仁。');
+      const out = [];
+      for (const id of ids) {
+        try { const r = await API.otSubmit(c, { emp_id: id, start_at: a.start_at, end_at: a.end_at, reason: a.reason, comp: a.comp }); out.push({ emp_id: id, ok: true, no: r.no, status: r.status, hours: r.hours, kind: r.kind }); }
+        catch (e) { if (!(e instanceof UserError)) throw e; out.push({ emp_id: id, ok: false, error: e.message }); }
+      }
+      return out.map(x => Object.assign(x, { name: (c.org.emp(x.emp_id) || {}).name || x.emp_id }));
+    },
+    /** 主管一次確認組員的實際時數（照申請的時間） */
+    async otConfirmBatch(c, a) {
+      const nos = (Array.isArray(a.nos) ? a.nos : []).map(S).filter(Boolean).slice(0, 200), out = [];
+      for (const no of nos) {
+        const o = await one('SELECT * FROM hr_overtime WHERE no=?', [no]); if (!o) { out.push({ no, ok: false, error: '找不到' }); continue; }
+        if (String(o.plan_end) > nowStr()) { out.push({ no, ok: false, error: '加班還沒結束' }); continue; }
+        try { const r = await API.otConfirm(c, { no, start_at: o.plan_start, end_at: o.plan_end }); out.push({ no, ok: true, status: r.status }); }
+        catch (e) { out.push({ no, ok: false, error: e.message }); }
+      }
+      return out;
     },
     async otCancel(c, a) {
       const o = await one('SELECT * FROM hr_overtime WHERE no=?', [S(a.no)]); if (!o) fail('找不到這張加班單。');

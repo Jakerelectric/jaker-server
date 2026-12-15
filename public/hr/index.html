@@ -91,6 +91,11 @@ a.tab{text-decoration:none}
 .rb.mine{background:var(--brand);color:#fff}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .mt select{min-width:110px}
+/* 主管幫組員申請加班：組員勾選清單 */
+.tmem{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 14px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
+.tmem .tu{display:flex;flex-direction:column;gap:2px}.tmem label{font-size:14px;cursor:pointer}
+/* 選人的下拉選單太長：上方打字過濾 */
+.pick{margin-bottom:4px;font-size:14px}
 /* 知識查詢 */
 .kbq{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;margin-bottom:12px}
 .kbq input{flex:1;border:0;outline:0;background:none;font-size:15px;padding:6px 0;min-width:0}.kbq .ki{font-size:16px}
@@ -849,8 +854,9 @@ VIEWS.ot = async m => {
     (waiting ? '<p class="warnline">⚠ 有 ' + waiting + ' 張加班單還沒確認實際時數，確認後才會計入加班費或補休。</p>' : '') +
     '<p class="note">國定假日 8 小時內的加班不計入每月上限。補休在「請假」選「補休」使用。</p>' +
     (d.isHr ? '<h3>每月加班統計（給薪資用）</h3><div class="row"><input type="month" id="oxm" value="' + ME.today.slice(0, 7) + '" style="width:auto"><button class="btn" id="oxb">下載 CSV</button></div>' : '') + '</div></div>' +
-    '<div class="card"><h2>我的加班單</h2>' + (rows ? '<div class="tw"><table><tr><th>單號</th><th>日期</th><th>類別</th><th>預計</th><th>實際</th><th>處理</th><th>狀態</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">還沒有加班單</div>') + '</div>';
+    '<div class="card"><h2>我的加班單</h2>' + (rows ? '<div class="tw"><table><tr><th>單號</th><th>日期</th><th>類別</th><th>預計</th><th>實際</th><th>處理</th><th>狀態</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">還沒有加班單</div>') + '</div>' + otTeamHtml(d);
   const f = $('#of'); let editNo = '';
+  otTeamBind(m, d);
   const info = async () => { const v = formData(f); if (!v.start_at || !v.end_at) return;
     try { const r = await api('otInfo', { day: v.start_at.slice(0, 10), start_at: v.start_at, end_at: v.end_at, emp_id: v.emp_id, no: editNo });
       $('#oinfo').innerHTML = (r.kind === '例假' ? '<span class="tag bad">例假日</span> 週日原則上不能加班' : '<span class="tag pri">' + esc(r.kind) + '</span> ' + (r.hours > 0 ? r.hours + ' 小時' : r.hours < 0 ? '最多只能到隔天' : '時數不足') + '　｜　本月已加班 ' + r.month + ' / ' + r.limit + ' 小時'); } catch (e) {} };
@@ -871,6 +877,53 @@ VIEWS.ot = async m => {
         .concat(r.rows.map(x => [x.emp_id, x.name, x.wd134, x.wd167, x.rd134, x.rd167, x.rd267, x.hol8, x.hol134, x.hol167, x.comp, x.total, x.unconfirmed]))); }
   };
 };
+
+/* 主管：幫組員申請加班（可一次勾多人）、確認組員實際時數 */
+function otTeamHtml(d) {
+  if (!d.team) return '';
+  const T = d.team, wait = T.ots.filter(o => o.status === '已核准' && String(o.plan_end) <= d.now), units = Array.from(new Set(T.members.map(x => x.unit)));
+  return '<div class="card"><h2>幫組員申請加班<span class="sp"></span><span class="who">你是主管：可以一次幫多位組員申請同一段加班</span></h2><form id="tof">' +
+    '<div class="fg"><label class="f"><span>開始</span>' + dtInput('start_at', '', '17:30', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', '', '19:30', true) + '</label></div>' +
+    '<label class="f"><span>事由</span><textarea name="reason" rows="2" required placeholder="例如：趕出貨、設備搶修"></textarea></label>' +
+    '<div class="row" style="margin-bottom:8px"><label><input type="radio" name="comp_r" value="0" checked> 領加班費</label><label><input type="radio" name="comp_r" value="1"> 換補休</label></div>' +
+    '<div class="row"><b>組員</b><input type="search" id="tq" placeholder="打字找姓名" style="flex:1;min-width:120px"><button type="button" class="btn s" id="tall">全選</button><button type="button" class="btn s" id="tnone">全不選</button><span class="mute" id="tcnt">已選 0 人</span></div>' +
+    '<div class="tmem">' + units.map(u => '<div class="tu"><b class="mute">' + esc(u || '（未分單位）') + '</b>' + T.members.filter(x => x.unit === u).map(x => '<label data-k="' + esc((x.name + ' ' + x.emp_id).toLowerCase()) + '"><input type="checkbox" name="tm" value="' + esc(x.emp_id) + '"> ' + esc(x.name) + '</label>').join('') + '</div>').join('') + '</div>' +
+    '<button class="btn p" style="margin-top:10px">送出（每人各一張加班單）</button><p class="note">你是組員的直屬主管時，你這一關會直接算核准；上面還有其他主管要簽的，會照常送簽。每人會各自檢查當天時數、每月上限和重複申請，不符合的會列出來，其他人照常送出。組員會收到 🔔 通知。</p></form><div id="tres"></div></div>' +
+    '<div class="card"><h2>組員加班<span class="sp"></span>' + (wait.length ? '<button class="btn s p" id="tcf">依申請時數確認勾選的（' + wait.length + ' 張待確認）</button>' : '') + '</h2>' +
+    (T.ots.length ? '<div class="tw"><table><tr><th>' + (wait.length ? '<input type="checkbox" id="tcall">' : '') + '</th><th>同仁</th><th>日期</th><th>類別</th><th>預計</th><th>實際</th><th>處理</th><th>狀態</th><th></th></tr>' +
+      T.ots.map(o => { const w = o.status === '已核准' && String(o.plan_end) <= d.now;
+        return '<tr><td>' + (w ? '<input type="checkbox" data-tc="' + esc(o.no) + '">' : '') + '</td><td>' + esc(o.name) + '</td><td>' + esc(d10(o.day).slice(5).replace('-', '/')) + '</td><td>' + esc(o.kind) + '</td><td>' + esc(String(o.plan_start).slice(11, 16)) + '–' + esc(String(o.plan_end).slice(11, 16)) + '　' + o.plan_hours + ' 時</td><td>' +
+          (o.actual_hours != null ? esc(String(o.actual_start).slice(11, 16)) + '–' + esc(String(o.actual_end).slice(11, 16)) + '　' + o.actual_hours + ' 時' : '') + '</td><td>' + (Number(o.comp) ? '補休' : '加班費') + '</td><td>' + statusTag(o.status === '已核准' ? '待確認時數' : o.status) + '</td><td>' + (w ? '<button class="btn s" data-tcf="' + esc(o.no) + '">改實際時數</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' : '<div class="empty">最近一個月組員沒有加班單</div>') +
+    '<p class="note">加完班可以由你一次確認：照申請的時間確認，或按「改實際時數」逐張修改。實際比核准多的會再送主管確認。</p></div>';
+}
+function otTeamBind(m, d) {
+  const f = $('#tof'); if (!f) return;
+  const boxes = () => Array.from(f.querySelectorAll('[name=tm]')), cnt = () => { $('#tcnt').textContent = '已選 ' + boxes().filter(b => b.checked).length + ' 人'; };
+  f.onchange = cnt;
+  $('#tq').oninput = e => { const q = e.target.value.trim().toLowerCase(); f.querySelectorAll('.tmem label').forEach(l => { l.style.display = !q || l.dataset.k.includes(q) ? '' : 'none'; });
+    f.querySelectorAll('.tmem .tu').forEach(u => { u.style.display = Array.from(u.querySelectorAll('label')).some(l => l.style.display !== 'none') ? '' : 'none'; }); };
+  $('#tall').onclick = () => { boxes().forEach(b => { if (b.closest('label').style.display !== 'none') b.checked = true; }); cnt(); };
+  $('#tnone').onclick = () => { boxes().forEach(b => { b.checked = false; }); cnt(); };
+  f.start_at__d.onchange = () => { if (!f.end_at__d.value) f.end_at__d.value = f.start_at__d.value; };
+  f.onsubmit = async e => { e.preventDefault(); const v = formData(f), ids = boxes().filter(b => b.checked).map(b => b.value);
+    if (!ids.length) { toast('請勾選組員', true); return; }
+    const r = await run('otBatch', { emp_ids: ids, start_at: v.start_at, end_at: v.end_at, reason: v.reason, comp: f.querySelector('[name=comp_r]:checked').value === '1' });
+    const ok = r.filter(x => x.ok), bad = r.filter(x => !x.ok);
+    toast('已送出 ' + ok.length + ' 張' + (bad.length ? '，' + bad.length + ' 人沒送出' : ''), !!bad.length);
+    if (!bad.length) { VIEWS.ot(m); return; }
+    $('#tres').innerHTML = '<div class="side"><b>結果</b>' + r.map(x => '<div>' + esc(x.name) + '：' + (x.ok ? '✓ ' + esc(x.no) + '（' + esc(x.status) + '，' + x.hours + ' 小時）' : '<span class="warnline">✗ ' + esc(x.error) + '</span>') + '</div>').join('') + '<div class="row" style="margin-top:6px"><button class="btn s" id="tok">知道了</button></div></div>';
+    $('#tok').onclick = () => VIEWS.ot(m);
+  };
+  const tca = $('#tcall'); if (tca) tca.onchange = () => m.querySelectorAll('[data-tc]').forEach(b => { b.checked = tca.checked; });
+  const tcf = $('#tcf'); if (tcf) tcf.onclick = async () => { const nos = Array.from(m.querySelectorAll('[data-tc]:checked')).map(b => b.dataset.tc);
+    if (!nos.length) { toast('請先勾選要確認的加班單', true); return; }
+    if (!confirm('照申請的時間確認 ' + nos.length + ' 張加班單的實際時數？')) return;
+    const r = await run('otConfirmBatch', { nos }); const bad = r.filter(x => !x.ok);
+    toast('已確認 ' + (r.length - bad.length) + ' 張' + (bad.length ? '；未確認：' + bad.map(x => x.no + ' ' + x.error).join('、') : ''), !!bad.length); refreshMe(); VIEWS.ot(m); };
+  m.querySelectorAll('[data-tcf]').forEach(b => b.onclick = () => { const o = d.team.ots.find(x => x.no === b.dataset.tcf);
+    formModal('確認實際加班時數：' + o.name + ' ' + o.no, '<p class="mute">核准：' + esc(d16(o.plan_start)) + ' ～ ' + esc(String(o.plan_end).slice(11, 16)) + '（' + o.plan_hours + ' 小時）。實際比核准多的話，會再送主管確認。</p><div class="fg"><label class="f"><span>實際開始</span>' + dtInput('start_at', o.plan_start, '', true) + '</label><label class="f"><span>實際結束</span>' + dtInput('end_at', o.plan_end, '', true) + '</label></div>',
+      async v => { await api('otConfirm', Object.assign(v, { no: o.no })); }, () => { refreshMe(); VIEWS.ot(m); }); });
+}
 
 /* ---------------- 請購、請款 ---------------- */
 let EXP_TAB = 'pr';
@@ -1237,6 +1290,26 @@ VIEWS.admin = async m => {
 };
 
 boot();
+
+/* 選項很多的下拉選單（選人、選單位）：上面加一個打字框，打字就只留下符合的選項並展開清單；點選才會選定 */
+function pickify(sel) {
+  if (sel.dataset.pk || sel.multiple || sel.options.length < 10 || sel.closest('.nopick')) return;
+  const opts = Array.from(sel.options);
+  if (opts.filter(o => /^\d{1,2}:\d{2}|^\d+$/.test(o.text.trim())).length > opts.length / 2) { sel.dataset.pk = '0'; return; }   // 時間、數字的下拉不用
+  sel.dataset.pk = '1';
+  const inp = document.createElement('input'); inp.type = 'search'; inp.className = 'pick'; inp.placeholder = '🔎 打字找（姓名、工號、單位）'; inp.autocomplete = 'off';
+  sel.parentNode.insertBefore(inp, sel);
+  let all = null;
+  const snap = () => { if (!all) all = Array.from(sel.options).map(o => ({ v: o.value, t: o.text, d: o.disabled })); };
+  const fill = list => { const cur = sel.value; sel.innerHTML = ''; list.forEach(o => { const op = new Option(o.t, o.v); op.disabled = o.d; sel.add(op); }); if (list.some(o => o.v === cur)) sel.value = cur; else sel.selectedIndex = -1; };
+  inp.oninput = () => { snap(); const q = inp.value.trim().toLowerCase();
+    if (!q) { fill(all); sel.size = 0; return; }
+    const hit = all.filter(o => o.v !== '' && o.t.toLowerCase().includes(q)); fill(hit); sel.size = Math.min(Math.max(hit.length, 2), 8); };
+  inp.onkeydown = e => { if (e.key === 'ArrowDown' && sel.size) { e.preventDefault(); sel.focus(); if (sel.selectedIndex < 0) sel.selectedIndex = 0; }
+    if (e.key === 'Enter' && sel.size) { e.preventDefault(); if (sel.options.length) { sel.selectedIndex = Math.max(sel.selectedIndex, 0); sel.dispatchEvent(new Event('change', { bubbles: true })); } } };
+  sel.addEventListener('change', () => { if (!all || !sel.size) return; const v = sel.value; sel.size = 0; inp.value = ''; fill(all); sel.value = v; });
+}
+new MutationObserver(() => document.querySelectorAll('select').forEach(pickify)).observe(document.body, { childList: true, subtree: true });
 
 /* 手機版明細表：把表頭的欄位名稱寫到每一格（CSS 顯示在格子上方） */
 function labelItems() {
