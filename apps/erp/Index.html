@@ -538,7 +538,7 @@ nav.tabs [data-tab].g-off{display:none}
       <tbody id="countRows"></tbody>
     </table></div>
     <div class="row" style="margin-top:8px;gap:6px;align-items:center"><input id="ctAddCode" list="itemOptions" placeholder="這個庫別沒列出的品號（可一次貼多個）" style="width:300px"><button class="btn sm" type="button" id="ctAddBtn">＋ 加入品號</button>
-      <span class="muted" style="font-size:12px">清單只列出這個庫別目前有帳的品號；實際放在這裡但沒列出的，用這裡加入，或用「匯入盤點表」一次匯入。</span></div>
+      <span class="muted" style="font-size:12px">清單只列出這個庫別目前有帳的品號；實際放在這裡但沒列出的，用這裡加入，或用「匯入盤點表」一次匯入。</span><a href="#" id="ctHideRestore" hidden style="font-size:12px">還原移除的品號</a></div>
     <div class="row" style="margin-top:14px"><button class="btn primary" id="ctSubmit" data-write>確認盤點</button><span class="muted" id="ctSummary"></span></div>
     <div id="ctMsg"></div>
     <h3 style="margin-top:32px" id="ctDraftHead" hidden>待確認盤點 <span class="muted" id="ctDraftN" style="font-size:14px;font-weight:400"></span></h3>
@@ -3211,7 +3211,7 @@ function countList(){
   const wh = $("ctWh").value, cat = $("ctCat").value;
   if (!wh) return [];
   const ids = new Set(S.stock.filter(s=>s.whId===wh).map(s=>s.itemId));
-  S.items.forEach(i => { if (i.mainWh===wh) ids.add(i.id); }); (CT_EXTRA[wh] || []).forEach(id => ids.add(id));
+  S.items.forEach(i => { if (i.mainWh===wh) ids.add(i.id); }); (CT_EXTRA[wh] || []).forEach(id => ids.add(id)); (CT_HIDE[wh] || []).forEach(id => ids.delete(id));
   return [...ids].map(itemById).filter(i => i && !isGen(i) && (!cat || i.cat===cat)).map(i => ({ it:i, st:S.stock.find(s=>s.id===stockId(i.id,wh)) }))
     .sort((a,b)=>String(a.st?.loc||"").localeCompare(String(b.st?.loc||""))||a.it.code.localeCompare(b.it.code));
 }
@@ -3221,7 +3221,8 @@ function renderCount(){
   $("countRows").innerHTML = list.map(({it, st}) => {
     const k = stockId(it.id, wh); const d = countDraft[k] || {};
     const cur = st?.packLines ? packParse(st.packLines) : [];
-    return `<tr data-ct="${esc(k)}" data-cti="${esc(it.id)}"><td class="mono">${esc(it.code)}</td><td>${esc(it.name)}<span class="sub">${esc(it.spec||"")}</span></td><td class="mono">${esc(st?.loc||"—")}</td><td class="r num">${fmt(st?.qty||0,2)} ${esc(it.unit)}${cur.length?`<span class="sub" title="${esc(st.packAt?"登記於 "+st.packAt:"")}">${esc(ctPkText(cur))}</span>`:""}</td>
+    const added = CT_EXTRA[wh]?.has(it.id) && !st && it.mainWh !== wh;   // 手動加入、這個庫別原本沒有帳的品號
+    return `<tr data-ct="${esc(k)}" data-cti="${esc(it.id)}"><td class="mono">${esc(it.code)} <button type="button" class="btn sm" data-ctrm="${esc(it.id)}" title="這次不盤，從清單移除（不影響庫存，帳面維持原數）" aria-label="移除 ${esc(it.code)}">✕</button>${added ? `<span class="sub">手動加入</span>` : ""}</td><td>${esc(it.name)}<span class="sub">${esc(it.spec||"")}</span></td><td class="mono">${esc(st?.loc||"—")}</td><td class="r num">${fmt(st?.qty||0,2)} ${esc(it.unit)}${cur.length?`<span class="sub" title="${esc(st.packAt?"登記於 "+st.packAt:"")}">${esc(ctPkText(cur))}</span>`:""}</td>
       <td class="r"><input data-ctn type="number" step="any" min="0" value="${d.n??""}" style="text-align:right" ${can("user")?"":"disabled"}></td>
       <td><button type="button" class="btn sm" data-ctpk ${can("user")?"":"disabled"}></button></td>
       <td class="r num" data-diff></td><td><input data-ctnote value="${esc(d.note||"")}" placeholder="差異原因" style="min-width:140px" ${can("user")?"":"disabled"}></td></tr>
@@ -3273,6 +3274,7 @@ function countEntries(){
       return o; });
 }
 function updateCountSummary(){
+  const hn = (CT_HIDE[$("ctWh").value] || new Set()).size; $("ctHideRestore").hidden = !hn; $("ctHideRestore").textContent = `還原移除的品號（${hn}）`;
   const e = countEntries(); const d = e.filter(x=>x.diff!==0);
   $("ctSummary").textContent = e.length ? `已填 ${e.length} 項，其中 ${d.length} 項有差異` : "";
 }
@@ -3331,6 +3333,7 @@ $("ctDrafts").addEventListener("click", async e => {
   }catch(err){ msg("ctMsg", err.message, "err"); }
 });
 /* 盤點：加入品號（這個庫別還沒有的料也能盤）＋ 匯入盤點表（Excel／CSV／直接貼上）→ 存成待確認盤點 */
+const CT_HIDE = {};    // 庫別 → Set(品號)：這次不盤、從清單移除的品號（不影響庫存）
 const CT_EXTRA = {};   // 庫別 → Set(品號)：手動加進這次盤點的品號
 $("ctAddBtn").addEventListener("click", () => {
   const wh = $("ctWh").value; if (!wh) return msg("ctMsg", "請先選擇盤點庫別。", "err");
@@ -3339,10 +3342,15 @@ $("ctAddBtn").addEventListener("click", () => {
   const codes = []; raw.split(/[\n,，、;；]+/).map(x => x.trim()).filter(Boolean).forEach(seg => { const tk = seg.split(/\s+/);
     if (tk.length > 1 && tk.every(t => itemByAny(t))) codes.push(...tk); else codes.push(tk[0]); });
   const bad = [];
-  codes.forEach(c => { const it = itemByAny(c); if (!it || isGen(it)) { bad.push(c); return; } (CT_EXTRA[wh] ||= new Set()).add(it.id); });
+  codes.forEach(c => { const it = itemByAny(c); if (!it || isGen(it)) { bad.push(c); return; } (CT_EXTRA[wh] ||= new Set()).add(it.id); CT_HIDE[wh]?.delete(it.id); });
   $("ctAddCode").value = ""; renderCount();
   msg("ctMsg", bad.length ? `找不到品號：${bad.join("、")}（請先到品號頁建立）` : `已加入 ${codes.length} 個品號，請在下方填實盤數量。`, bad.length ? "err" : "");
 });
+$("countRows").addEventListener("click", e => { const b = e.target.closest("[data-ctrm]"); if (!b) return;
+  const wh = $("ctWh").value, id = b.dataset.ctrm; const wasExtra = CT_EXTRA[wh]?.delete(id); delete countDraft[stockId(id, wh)];
+  if (!wasExtra || countList().some(x => x.it.id === id)) (CT_HIDE[wh] ||= new Set()).add(id);
+  const it = itemById(id); renderCount(); msg("ctMsg", `已從這次盤點移除 ${it ? it.code : id}（庫存不變）。`); });
+$("ctHideRestore").addEventListener("click", e => { e.preventDefault(); const wh = $("ctWh").value; delete CT_HIDE[wh]; renderCount(); msg("ctMsg", "已還原移除的品號。"); });
 $("ctAddCode").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); $("ctAddBtn").click(); } });
 
 const CTI = { rows: [], plan: null, src: "" };
