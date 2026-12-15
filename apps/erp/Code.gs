@@ -379,6 +379,7 @@ const HANDLERS = {
   genericClean: ['admin', genericClean_, true],
   countDrafts: ['user', whOnly_(countDrafts_)],
   countDraftSave: ['user', whOnly_(countDraftSave_), true],
+  countDraftUpdate: ['user', whOnly_(countDraftUpdate_), true],
   countDraftConfirm: ['user', whOnly_(countDraftConfirm_), true],
   countDraftVoid: ['user', whOnly_(countDraftVoid_), true],
   saveLoc:     ['user', whOnly_(saveLoc_), true],
@@ -1279,13 +1280,34 @@ function countDrafts_(u, p) {
   const open = all.filter(d => d.status === '待確認'); const done = all.filter(d => d.status !== '待確認').sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, 10);
   return { open: open.map(d => cdOut_(d, items, stock)), done: done.map(d => { const o = noRow_(Object.assign({}, d)); delete o._row; let n = 0; try { n = JSON.parse(d.lines || '[]').length; } catch (e) {} o.lines = n; return o; }) };
 }
-function countDraftSave_(u, p) {
-  whOf_(p.whId); const date = String(p.date || today_()); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('盤點日格式不正確。');
-  const lines = (p.lines || []).map(l => ({ code: String(l.code || '').trim(), n: Number(l.n), note: String(l.note || '').trim().slice(0, 200), loc: String(l.loc || '').trim().slice(0, 50) }))
+function cdLines_(arr) {
+  const lines = (arr || []).map(l => ({ code: String(l.code || '').trim(), n: l.n === '' || l.n === null || l.n === undefined ? NaN : Number(l.n), note: String(l.note || '').trim().slice(0, 200), loc: String(l.loc || '').trim().slice(0, 50) }))
     .filter(l => l.code);
   if (!lines.length) throw new Error('沒有盤點明細。');
   lines.forEach(l => { if (!(l.n >= 0)) throw new Error(l.code + ' 的實盤數量不正確。'); });
-  const seen = {}; lines.forEach(l => { if (seen[l.code]) throw new Error(l.code + ' 重複，請先加總成一列。'); seen[l.code] = 1; });
+  const seen = {}; lines.forEach(l => { const k = l.code.toUpperCase(); if (seen[k]) throw new Error(l.code + ' 重複，請合併成一列。'); seen[k] = 1; });
+  return lines;
+}
+/** 修改待確認盤點：p = { id, date, lines:[{code,n,loc,note}] }；改了什麼記在備註 */
+function countDraftUpdate_(u, p) {
+  const d = readAll_('countDrafts').find(x => x.id === p.id); if (!d) throw new Error('找不到這份盤點草稿。');
+  if (d.status !== '待確認') throw new Error('這份盤點已經' + d.status + '，不能修改。');
+  const lines = cdLines_(p.lines); const old = JSON.parse(d.lines || '[]');
+  const ob = {}; old.forEach(l => ob[l.code.toUpperCase()] = l); const nb = {}; lines.forEach(l => nb[l.code.toUpperCase()] = l);
+  const ch = [];
+  lines.forEach(l => { const o = ob[l.code.toUpperCase()]; if (!o) ch.push('新增 ' + l.code + ' ' + l.n);
+    else { const x = []; if (Number(o.n) !== l.n) x.push(o.n + '→' + l.n); if ((o.loc || '') !== l.loc) x.push('儲位 ' + (l.loc || '空白')); if ((o.note || '') !== l.note) x.push('備註'); if (x.length) ch.push(l.code + ' ' + x.join('、')); } });
+  old.forEach(o => { if (!nb[o.code.toUpperCase()]) ch.push('刪除 ' + o.code); });
+  const date = String(p.date || d.date); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('盤點日格式不正確。');
+  if (date !== String(d.date)) ch.push('盤點日 ' + d.date + '→' + date);
+  if (!ch.length) return { changed: 0 };
+  const log = nowStr_().slice(5, 16) + ' ' + u.name + '：' + (ch.length > 8 ? ch.slice(0, 8).join('；') + '…等 ' + ch.length + ' 項' : ch.join('；'));
+  Object.assign(d, { lines: JSON.stringify(lines), date, note: (d.note ? d.note + '\n' : '') + log }); update_('countDrafts', d);
+  return { changed: ch.length };
+}
+function countDraftSave_(u, p) {
+  whOf_(p.whId); const date = String(p.date || today_()); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('盤點日格式不正確。');
+  const lines = cdLines_(p.lines);
   const d = { id: Utilities.getUuid().slice(0, 8), date, whCode: p.whId, title: String(p.title || '').trim().slice(0, 100), source: String(p.source || '').trim().slice(0, 200),
     lines: JSON.stringify(lines), status: '待確認', byName: u.name, byId: u.id, ts: Date.now(), doneBy: '', doneAt: '', note: '' };
   append_('countDrafts', [d]); return { id: d.id, lines: lines.length };

@@ -3300,7 +3300,7 @@ function renderCountHist(){
 }
 
 /* 待確認盤點：盤點表先存成草稿（不動庫存），倉庫核對後按「確認入帳」才調整 */
-const CD = { d: null, arm: "" };
+const CD = { d: null, arm: "", edit: "", work: null, date: "", openId: "" };
 async function loadCtDrafts(){
   try{ CD.d = await call("countDrafts", {}); }catch(e){ $("ctDrafts").innerHTML = ""; $("ctDraftHead").hidden = true; return; }
   renderCtDrafts();
@@ -3311,21 +3311,56 @@ function renderCtDrafts(){
   $("ctDraftN").textContent = open.length ? `（${open.length} 份待確認）` : "";
   const wn = c => { const w = S.whs.find(x => x.code === c || x.id === c); return c + (w?.name ? " " + w.name : ""); };
   $("ctDrafts").innerHTML = open.map(d => {
-    const miss = d.lines.filter(l => l.missing); const diff = d.lines.filter(l => round(l.n - l.book) !== 0).length;
-    return `<details class="card" style="padding:10px 14px;margin-bottom:8px"><summary style="cursor:pointer"><b>${esc(wn(d.whCode))}</b>　盤點日 <span class="mono">${esc(d.date)}</span>　${d.lines.length} 項（與帳面不同 ${diff} 項）
-        <span class="chip adj">待確認</span>${miss.length ? ` <span class="chip low">缺品號 ${miss.length}</span>` : ""}<span class="sub">${esc(d.title||"")}${d.source ? "｜" + esc(d.source) : ""}　建立：${esc(d.byName)}</span></summary>
-      <div class="tbl-wrap" style="margin-top:8px"><table style="font-size:13px"><thead><tr><th>品號</th><th>品名 / 規格</th><th>儲位</th><th class="r">目前帳面</th><th class="r">實盤</th><th class="r">盤盈虧</th><th>備註</th></tr></thead><tbody>
-      ${d.lines.map(l => { const df = round(l.n - l.book); return `<tr><td class="mono">${esc(l.code)}</td><td>${l.missing ? '<span class="chip low">系統沒有這個品號</span>' : esc(l.name)}<span class="sub">${esc(l.spec)}</span></td><td>${esc(l.loc || l.curLoc || "—")}</td>
-        <td class="r num">${fmt(l.book,2)}</td><td class="r num"><b>${fmt(l.n,2)}</b></td><td class="r num" style="color:${df > 0 ? "var(--ok)" : df < 0 ? "var(--bad)" : "inherit"}">${df > 0 ? "+" : ""}${fmt(df,2)}</td><td>${esc(l.note||"")}</td></tr>`; }).join("")}</tbody></table></div>
-      <div class="row" style="gap:8px;margin-top:8px">${can("user") ? `<button type="button" class="btn sm primary" data-cdok="${esc(d.id)}">${CD.arm === "ok" + d.id ? "再按一次：確認入帳（會調整庫存）" : "確認入帳"}</button>
-        <button type="button" class="btn sm" data-cdvoid="${esc(d.id)}">${CD.arm === "void" + d.id ? "再按一次：作廢" : "作廢"}</button>` : ""}<span class="muted" style="font-size:12px">確認入帳後，系統庫存會照「實盤」調整並留下盤點紀錄；沒列在這份草稿的品號不會變動。</span></div>
+    const ed = CD.edit === d.id; const L = ed ? CD.work : d.lines;
+    const miss = L.filter(l => l.missing); const diff = L.filter(l => round(Number(l.n) - l.book) !== 0).length;
+    const rows = L.map((l, i) => { const df = round(Number(l.n) - l.book);
+      const nm = `${l.missing ? '<span class="chip low">系統沒有這個品號</span>' : esc(l.name)}<span class="sub">${esc(l.spec||"")}</span>`;
+      const dfc = `<td class="r num" style="color:${df > 0 ? "var(--ok)" : df < 0 ? "var(--bad)" : "inherit"}">${isNaN(df) ? "—" : (df > 0 ? "+" : "") + fmt(df,2)}</td>`;
+      if (!ed) return `<tr><td class="mono">${esc(l.code)}</td><td>${nm}</td><td>${esc(l.loc || l.curLoc || "—")}</td><td class="r num">${fmt(l.book,2)}</td><td class="r num"><b>${fmt(l.n,2)}</b></td>${dfc}<td>${esc(l.note||"")}</td></tr>`;
+      return `<tr><td class="mono">${esc(l.code)} <button type="button" class="btn sm" data-cdrm="${i}" title="從這份盤點刪除這一列">✕</button></td><td>${nm}</td>
+        <td><input data-cdk="loc" data-cdi="${i}" value="${esc(l.loc||"")}" placeholder="${esc(l.curLoc||"儲位")}" style="width:90px;margin:0"></td><td class="r num">${fmt(l.book,2)}</td>
+        <td class="r"><input data-cdk="n" data-cdi="${i}" type="number" step="any" min="0" value="${esc(String(l.n))}" style="width:100px;text-align:right;margin:0"></td>${dfc}
+        <td><input data-cdk="note" data-cdi="${i}" value="${esc(l.note||"")}" placeholder="備註" style="min-width:140px;margin:0"></td></tr>`; }).join("");
+    const btns = !can("user") ? "" : ed
+      ? `<label class="f" style="margin:0">盤點日<input type="date" id="cdDate" value="${esc(CD.date)}" style="width:150px;margin:0"></label>
+         <input id="cdAdd" list="itemOptions" placeholder="加入品號" style="width:200px;margin:0"><button type="button" class="btn sm" data-cdadd="${esc(d.id)}">＋ 加入</button>
+         <button type="button" class="btn sm primary" data-cdsave="${esc(d.id)}">儲存修改</button><button type="button" class="btn sm" data-cdcancel="${esc(d.id)}">取消</button>`
+      : `<button type="button" class="btn sm primary" data-cdok="${esc(d.id)}">${CD.arm === "ok" + d.id ? "再按一次：確認入帳（會調整庫存）" : "確認入帳"}</button>
+         <button type="button" class="btn sm" data-cdedit="${esc(d.id)}">修改</button>
+         <button type="button" class="btn sm" data-cdvoid="${esc(d.id)}">${CD.arm === "void" + d.id ? "再按一次：作廢" : "作廢"}</button>
+         <span class="muted" style="font-size:12px">確認入帳後，系統庫存會照「實盤」調整並留下盤點紀錄；沒列在這份草稿的品號不會變動。</span>`;
+    return `<details class="card" style="padding:10px 14px;margin-bottom:8px" data-cdbox="${esc(d.id)}" ${ed || CD.openId === d.id ? "open" : ""}><summary style="cursor:pointer"><b>${esc(wn(d.whCode))}</b>　盤點日 <span class="mono">${esc(d.date)}</span>　${L.length} 項（與帳面不同 ${diff} 項）
+        <span class="chip adj">${ed ? "修改中" : "待確認"}</span>${miss.length ? ` <span class="chip low">缺品號 ${miss.length}</span>` : ""}<span class="sub">${esc(d.title||"")}${d.source ? "｜" + esc(d.source) : ""}　建立：${esc(d.byName)}</span></summary>
+      ${d.note ? `<div class="muted" style="font-size:12px;white-space:pre-wrap;margin-top:6px">修改紀錄：\n${esc(d.note)}</div>` : ""}
+      <div class="tbl-wrap" style="margin-top:8px"><table style="font-size:13px"><thead><tr><th>品號</th><th>品名 / 規格</th><th>儲位</th><th class="r">目前帳面</th><th class="r">實盤</th><th class="r">盤盈虧</th><th>備註</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">${btns}</div>
       <div id="cdMsg_${esc(d.id)}"></div></details>`; }).join("") +
     ((D.done || []).length ? `<div class="muted" style="font-size:12px;margin-top:4px">最近處理：${D.done.map(d => `${esc(d.date)} ${esc(d.whCode)} ${d.lines} 項・${esc(d.status)}（${esc(d.doneBy)}）`).join("；")}</div>` : "");
 }
+$("ctDrafts").addEventListener("input", e => { const x = e.target.closest("[data-cdk]"); if (!x || !CD.work) return; const l = CD.work[Number(x.dataset.cdi)]; if (!l) return;
+  l[x.dataset.cdk] = x.dataset.cdk === "n" ? x.value : x.value; if (e.target.id === "cdDate") CD.date = x.value; });
+$("ctDrafts").addEventListener("change", e => { if (e.target.id === "cdDate") CD.date = e.target.value; if (e.target.dataset.cdk === "n") { const y = window.scrollY; renderCtDrafts(); window.scrollTo(0, y); } });
 $("ctDrafts").addEventListener("click", async e => {
-  const ok = e.target.closest("[data-cdok]"), vd = e.target.closest("[data-cdvoid]"); if (!ok && !vd) return;
+  const g = s => e.target.closest(s);
+  const ed = g("[data-cdedit]"), cc = g("[data-cdcancel]"), sv = g("[data-cdsave]"), rm = g("[data-cdrm]"), ad = g("[data-cdadd]");
+  const y = window.scrollY; const keep = () => { renderCtDrafts(); window.scrollTo(0, y); };
+  if (ed){ const d = CD.d.open.find(x => x.id === ed.dataset.cdedit); CD.edit = d.id; CD.openId = d.id; CD.date = d.date; CD.work = d.lines.map(l => Object.assign({}, l)); CD.arm = ""; return keep(); }
+  if (cc){ CD.edit = ""; CD.work = null; return keep(); }
+  if (rm){ CD.work.splice(Number(rm.dataset.cdrm), 1); return keep(); }
+  if (ad){ const d = CD.d.open.find(x => x.id === ad.dataset.cdadd); const v = $("cdAdd").value.trim(); if (!v) return; const it = itemByAny(v.split(/\s+/)[0]);
+    if (!it || isGen(it)) return msg("cdMsg_" + d.id, "找不到品號 " + v.split(/\s+/)[0] + "。", "err");
+    if (CD.work.some(l => l.code.toUpperCase() === it.code.toUpperCase())) return msg("cdMsg_" + d.id, it.code + " 已經在這份盤點裡，直接改數量就好。", "err");
+    CD.work.push({ code:it.code, n:"", loc:"", note:"", name:it.name, spec:it.spec||"", book:qtyOf(it.id, d.whCode), curLoc:"", missing:"" }); keep();
+    setTimeout(() => { const ins = document.querySelectorAll(`[data-cdbox="${CSS.escape(d.id)}"] [data-cdk="n"]`); ins[ins.length - 1]?.focus(); }, 0); return; }
+  if (sv){ const id = sv.dataset.cdsave; const bad = CD.work.filter(l => String(l.n).trim() === "" || !(Number(l.n) >= 0));
+    if (bad.length) return msg("cdMsg_" + id, "請填實盤數量：" + bad.map(l => l.code).join("、"), "err");
+    try{ const r = await busy(() => call("countDraftUpdate", { id, date:CD.date, lines:CD.work.map(l => ({ code:l.code, n:Number(l.n), loc:l.loc||"", note:l.note||"" })) }));
+      CD.edit = ""; CD.work = null; CD.openId = id; await loadCtDrafts(); window.scrollTo(0, y); msg("cdMsg_" + id, r.changed ? `已儲存，改了 ${r.changed} 處。` : "沒有變更。"); }
+    catch(err){ msg("cdMsg_" + id, err.message, "err"); }
+    return; }
+  const ok = g("[data-cdok]"), vd = g("[data-cdvoid]"); if (!ok && !vd) return;
   const id = (ok || vd).dataset.cdok || (ok || vd).dataset.cdvoid; const key = (ok ? "ok" : "void") + id;
-  if (CD.arm !== key){ CD.arm = key; renderCtDrafts(); const dt = document.querySelector(`[data-cdok="${CSS.escape(id)}"]`)?.closest("details"); if (dt) dt.open = true; return; }
+  if (CD.arm !== key){ CD.arm = key; CD.openId = id; return keep(); }
   CD.arm = "";
   try{
     if (ok){ const r = await busy(() => call("countDraftConfirm", { id })); await refresh(); renderCount(); await loadCtDrafts(); msg("ctMsg", `已確認入帳：${r.total} 項，${r.diffCount} 項有差異並已調整。`); }
