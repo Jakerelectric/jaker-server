@@ -2679,6 +2679,14 @@ const ERP_WH_NAME = { "1111":"原料倉", "1112":"物料倉", "1113":"半成品�
   "1311":"暫出倉", "1312":"暫入倉", "1330":"暫入轉出倉", "2111":"耗材倉", "2112":"客供倉", "2113":"費用倉", "2114":"收入倉", "2121":"已報廢倉" };
 /* 通用品號（Z98 樣品、Z99 費用，或品號勾了「通用品號」）：不計庫存，開單時品名／規格可以每張不同 */
 const isGen = it => !!it && (it.generic === "是" || /^Z9[89]($|[-_])/i.test(String(it.code || it.itemCode || it.id || "")));
+/** 單據上的品名：通用品號以這張單填的為準（業務改了中文品名、沒填英文時，英文單據也印中文品名，不印品號預設的 Sample Code 之類） */
+function lineName(l, en){
+  const it = itemByCode(l.itemCode);
+  if (!isGen(it || { code:l.itemCode })) return en ? (l.nameEn || it?.nameEn || l.name || "") : (l.name || it?.name || "");
+  const custom = !!l.name && (!it || l.name !== it.name), customEn = !!l.nameEn && (!it || l.nameEn !== it.nameEn);
+  if (!en) return l.name || it?.name || "";
+  return customEn ? l.nameEn : custom ? l.name : (l.nameEn || it?.nameEn || l.name || "");
+}
 function erpWhOf(it, purpose){ if (purpose === "客戶退回") return "1121"; if (it && it.erpWh) return String(it.erpWh).trim(); return ERP_WH_BY_PREFIX[String(it && (it.code || it.id) || "").charAt(0)] || ""; }
 const erpWhLabel = c => c ? `${c} ${ERP_WH_NAME[c] || ""}`.trim() : "（品號開頭不是 1～6，請指定）";
 
@@ -3713,7 +3721,7 @@ function scData(){
     r.st = r.closed && r.done < r.qty ? "closed" : r.bal <= 0 ? "done" : !useStock ? (inProd ? "prod" : r.done > 0 ? "pdel" : "open")
       : r.ready >= r.bal ? "ready" : r.ready > 0 ? "part" : inProd ? "prod" : "wait";
     r.late = r.bal > 0 && r.due && r.due < td;
-    const it = itemByCode(r.itemCode); r.en = r.nameEn || (it && slName(it)) || ""; r.unitEn = unitEn(r.unit) || r.unit || "";
+    const it = itemByCode(r.itemCode); r.en = isGen(it || { code:r.itemCode }) ? lineName(r, true) : (r.nameEn || (it && slName(it)) || ""); r.unitEn = unitEn(r.unit) || r.unit || "";
   });
   const out = rows.filter(r => withDone || r.bal > 0).sort((a,b) => String(a.order).localeCompare(String(b.order)) || 0);
   return { cust:c, date:$("scDate").value || td, title:$("scTitle").value.trim() || "ORDER STATUS REPORT", rows:out, useStock, showStock:useStock && $("scShowStock").checked, orders:orders.length };
@@ -5781,7 +5789,7 @@ function bizDocHtml(kind, lang, mode){
   const co = en ? CO.en : CO.zh;
   const custName = en ? (cm.nameEn || cm.full || d.customer) : (cm.full || d.customer);
   const kv = (k, v) => v ? `<div><span>${k}</span>${esc(v)}</div>` : "";
-  const nm = l => { const it = itemByCode(l.itemCode); return en ? (l.nameEn || it?.nameEn || l.name) : l.name; };
+  const nm = l => lineName(l, en);
   const sp = l => { const it = itemByCode(l.itemCode); return en ? (it?.specEn || trEn(l.spec || it?.spec || "")) : (l.spec || it?.spec || ""); };
   const tx = v => en ? trEn(v) : v;
   const un = l => en ? (unitEn(l.unit) || l.unit || "") : (l.unit || "");
@@ -6514,7 +6522,7 @@ function billDoc(no){
   const paid = blPaid(), allS = {}; (SD().sales || []).forEach(x => allS[x.no] = x); const en = (b.lang || "en") === "en";
   const rows = blFiles(b.sales).map(n => allS[n]).filter(Boolean).map(x => { const amt = saleAmt(x), L = saLinesOf(x.no); const ords = [...new Set([x.orderNo, ...L.map(l => l.orderNo)].filter(Boolean))];
     const items = L.map(l => { const q = Number(l.shipQty !== "" && l.shipQty != null ? l.shipQty : l.qty) || 0, it = itemByCode(l.itemCode) || {};
-        return { code:l.itemCode, desc: en ? (l.nameEn || it.nameEn || l.name || "") : (l.name || it.name || ""), qty:q, unit: en ? (unitEn(l.unit) || l.unit || "") : (l.unit || ""),
+        return { code:l.itemCode, desc: lineName(l, en), qty:q, unit: en ? (unitEn(l.unit) || l.unit || "") : (l.unit || ""),
           price:Number(l.price) || 0, free:l.free || "", amt: l.free ? 0 : rnd(q * (Number(l.price) || 0), x.currency) }; }).filter(l => l.qty > 0);
     return { date:docDay(x), no:x.no, exportNo:x.exportNo || "", ords, pos: ords.map(o => SD().orders.find(y => y.no === o)?.custPO).filter(Boolean), items, amt, paid: paid[x.no] || 0, bal: round(amt - (paid[x.no] || 0)) }; })
     .sort((a, c) => a.date.localeCompare(c.date) || a.no.localeCompare(c.no));
@@ -7097,7 +7105,7 @@ function mlTexts(){
   const sign = $("mlSign").value.trim();
   const po = d.custPO ? ` (Your PO: ${d.custPO})` : "";
   const t = docTotals(L, d.currency || "USD", d.taxRate);
-  const enName = l => l.nameEn || itemByCode(l.itemCode)?.nameEn || l.name || "";
+  const enName = l => lineName(l, true);
   const custBody = `Dear ${d.contact || cm.contact || "Sir/Madam"},
 
 Thank you for your order. Please find attached our order confirmation ${d.no}${po}.
@@ -7933,7 +7941,7 @@ function renderDocLines(){
       case "seq": return td(`<span class="muted">${i+1}</span>`);
       case "item": return td(lk(l) ? `<span class="mono">${esc(l.itemCode||"")}</span>${l.orderNo ? `<span class="sub mono">${esc(l.orderNo)}</span>` : ""}` : inp(i, "itemCode", l.itemCode, { list:"itemOptions", ph:"品號", st:"min-width:130px", dis:!ed }) + (DOC.kind === "sale" && DOC.orders.length ? `<span class="sub">非訂單品項</span>` : ""));
       case "name": { const gn = isGen(itemByAny(l.itemCode) || { code:l.itemCode });
-        if (gn && (ed || (DOC.kind === "sale" && saleBillEdit()))) return td(inp(i, "name", l.name, { ph:"品名（這張單自訂）", st:"min-width:150px" }) + inp(i, "spec", l.spec, { ph:"規格／說明", st:"min-width:150px;margin-top:2px" }) + '<span class="sub">通用品號：品名、規格可自訂</span>');
+        if (gn && (ed || (DOC.kind === "sale" && saleBillEdit()))) return td(inp(i, "name", l.name, { ph:"品名（這張單自訂）", st:"min-width:150px" }) + inp(i, "nameEn", l.nameEn, { ph:"英文品名（英文報價／Invoice 用）", st:"min-width:150px;margin-top:2px" }) + inp(i, "spec", l.spec, { ph:"規格／說明", st:"min-width:150px;margin-top:2px" }) + '<span class="sub">通用品號：品名、英文品名、規格可自訂</span>');
         return td(ed && !lk(l) ? inp(i, "name", l.name, { ph:"品名", st:"min-width:150px" }) + `<span class="sub">${esc(l.spec||"")}</span>` : `${esc(l.name||"")}<span class="sub">${esc(l.spec||"")}</span>`); }
       case "qty": return td(inp(i, "qty", l.qty, { type:"number", st:"width:90px;text-align:right", dis:!ed }) + (lk(l) && ed && l._max != null ? `<span class="sub" data-qmax="${i}">未出 ${fmt(l._max,2)}</span>` : ""));
       case "unit": return td(lk(l) ? esc(l.unit||"") : inp(i, "unit", l.unit, { st:"width:60px", dis:!ed }));
@@ -7961,6 +7969,7 @@ function renderDocLines(){
     if (el.dataset.k === "itemCode") el.addEventListener("change", () => {
       // 只更新這一列的欄位，不重畫整張表（避免使用者正要點下一格時元素被換掉）
       const i = Number(el.dataset.dl); const l = DOC.lines[i]; const it = findItemFromInput(el.value);
+      if (it && isGen(it)){ l.itemCode = it.code; l.name = ""; l.nameEn = ""; l.spec = ""; l.unit = it.unit || ""; renderDocLines(); setTimeout(() => $("docLines").querySelector(`[data-dl="${i}"][data-k="name"]`)?.focus(), 0); return; }
       if (it){ l.itemCode = it.code; l.name = it.name; l.nameEn = it.nameEn || ""; l.spec = it.spec || ""; l.unit = it.unit || ""; }
       else l.itemCode = el.value.trim();
       el.value = l.itemCode;
@@ -8165,8 +8174,8 @@ function qtHtml(lang){
       h:["No.","Product No.","Description","Specification","Qty","Unit","Unit Price","Amount","Delivery"], sub:"Subtotal", tax:"Tax", tot:"Total", terms:"Terms", note:"Remarks", sales:"Sales" }
     : { co:"傑克電機股份有限公司", ti:"報 價 單", no:"報價單號", date:"報價日期", to:"客戶", attn:"聯絡人", valid:"有效期限", cur:"幣別",
       h:["項次","品號","品名","規格","數量","單位","單價","金額","交期"], sub:"小計", tax:"稅額", tot:"總計", terms:"交易條件", note:"備註", sales:"業務" };
-  const tr = L.map((l, i) => { const nm = en ? (l.nameEn || itemByCode(l.itemCode)?.nameEn || l.name) : l.name;
-    const sp = en ? (itemByCode(l.itemCode)?.specEn || (CJK.test(l.spec||"") ? "" : l.spec)) : l.spec;
+  const tr = L.map((l, i) => { const nm = lineName(l, en);
+    const sp = en ? (isGen(itemByCode(l.itemCode) || { code:l.itemCode }) ? (l.spec || "") : (itemByCode(l.itemCode)?.specEn || (CJK.test(l.spec||"") ? "" : l.spec))) : l.spec;
     return `<tr><td class="c">${i+1}</td><td class="m">${esc(l.itemCode)}</td><td>${esc(nm)}</td><td>${esc(sp||"")}</td><td class="r">${fmt(l.qty,2)}</td><td class="c">${esc(en ? unitEn(l.unit) || l.unit : l.unit)}</td>
       <td class="r">${money(l.price, cur)}</td><td class="r">${money((Number(l.qty)||0)*(Number(l.price)||0), cur)}</td><td class="c">${esc(l.leadDate || l.wantDate || "")}</td></tr>`; }).join("");
   const kv = (k, v) => v ? `<div><span>${k}</span>${esc(v)}</div>` : "";
