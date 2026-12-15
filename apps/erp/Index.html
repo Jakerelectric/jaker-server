@@ -3797,6 +3797,9 @@ $("plExport").addEventListener("click", async () => {
 /* ---------- 客戶庫存表（英文） ---------- */
 const CJK = /[\u3400-\u9fff\uff00-\uffef\u3000-\u303f]/;
 const UNIT_EN = { "只":"PCS","個":"PCS","支":"PCS","片":"PCS","顆":"PCS","件":"PCS","pcs":"PCS","組":"SET","套":"SET","set":"SET","台":"UNIT","臺":"UNIT","部":"UNIT","箱":"CTN","包":"PACK","捲":"ROLL","卷":"ROLL","公斤":"KG","kg":"KG","米":"M","公尺":"M","m":"M","條":"PCS","把":"PCS","瓶":"BTL","桶":"DRUM" };
+/** Invoice 數量合計：依單位分開（SET、PCS…），跟 Packing List 一樣；只有一種單位時 multi = false */
+function invQtyBy(lines){ const by = {}; (lines || []).forEach(l => { const q = Number(l.qty) || 0; if (!q && l.qty !== 0) return; const u = unitEn(l.unit) || String(l.unit || "").toUpperCase() || "PCS"; by[u] = round((by[u] || 0) + q); });
+  const us = Object.keys(by); return { by, units:us, multi:us.length > 1, text:(sep) => us.map(u => `${fmt(by[u],2)} ${u}`).join(sep || " + ") }; }
 const unitEn = u => { u = String(u||"").trim(); return UNIT_EN[u] || UNIT_EN[u.toLowerCase()] || (CJK.test(u) ? "" : u.toUpperCase()); };
 const SL = { cat:"", sel:{}, whs:null, en:{} };
 const slName = i => (SL.en[i.id]?.nameEn ?? i.nameEn ?? "").trim();
@@ -5752,6 +5755,7 @@ function ivTotal(){
   $("ivTotal").textContent = `${cur} ${money(tot, cur)}`; $("ivWords").textContent = sayTotal(tot, cur);
   const miss = IV.lines.filter(l => l.price === "" || l.price == null).length;
   if (miss) $("ivWords").textContent += `　（有 ${miss} 行沒有單價）`;
+  const qb = invQtyBy(IV.lines); if (qb.units.length) $("ivWords").textContent += `　｜數量合計：${qb.text(" + ")}`;
   return tot;
 }
 $("ivCur").addEventListener("change", renderIv);
@@ -5781,7 +5785,7 @@ function ivHtml(d){
       <div>${kv("Invoice No.", d.no)}${kv("Date", d.date)}${kv("Terms", d.incoterm)}${kv("Payment", d.pay)}</div></div>
     ${(d.vessel || d.sailing || d.to) ? `<div class="qt-meta" style="margin-top:0"><div>${kv("Per S.S.", d.vessel)}${kv("Sailing on", d.sailing)}</div><div>${kv("From", d.from)}${kv("To", d.to)}</div></div>` : ""}
     <table><thead><tr><th class="c">No.</th><th>Description</th><th>Item No.</th><th class="c">Qty</th><th class="c">Unit</th><th class="c">Unit Price (${esc(cur)})</th><th class="c">Amount (${esc(cur)})</th></tr></thead><tbody>${tr}</tbody></table>
-    <div class="qt-tot"><div class="g"><span>TOTAL</span>${esc(cur)} ${money(tot, cur)}</div></div>
+    <div class="qt-tot"><div><span>TOTAL Q'TY</span>${esc(invQtyBy(d.lines).text(" + "))}</div><div class="g"><span>TOTAL</span>${esc(cur)} ${money(tot, cur)}</div></div>
     <div class="qt-kv"><b>${esc(sayTotal(tot, cur))}</b></div>
     ${d.marks ? `<div class="qt-kv"><b>MARKS &amp; NOS.</b><div style="white-space:pre-line">${esc(d.marks)}</div></div>` : ""}${d.note ? `<div class="qt-kv"><b>Remarks:</b> ${esc(d.note)}</div>` : ""}
     <div style="margin-top:36pt;display:flex;justify-content:flex-end"><div style="text-align:center;min-width:180pt"><div>JAKER ELECTRIC CO., LTD.</div><div style="margin-top:34pt;border-top:0.5pt solid #111;padding-top:3pt">Authorized Signature</div></div></div></div>`;
@@ -7658,6 +7662,7 @@ function invoiceCells(d, variant, extra){
   const cells = [["F2", `DATE: ${slashDate(d.date)}`], ["F6", `INVOICE NO.: ${d.no}`], ["D12", d.awb || ""], ["B15", d.exportDate ? slashDate(d.exportDate) : ""],
     ["F15", d.refs || ""], ["B24", d.countryExport || "Taiwan"], ["B27", d.origin || "Taiwan"], ["B30", d.destCountry || d.to || ""],
     ...cons.map((t, i) => ["F" + (17 + i), t]), ...imp.map((t, i) => ["F" + (25 + i), t]), ["B" + k(54), d.hs || ""], ["J" + k(61), d.currency],
+    ...(invQtyBy(d.lines).multi ? [["G" + k(61), invQtyBy(d.lines).text("\n")]] : []),
     ["L" + k(63), variant === "EXW" ? "V" : ""], ["L" + k(64), variant === "FOB" ? "V" : ""], ["L" + k(65), variant === "CIF" ? "V" : ""], ...(d.noHead ? [["B32", d.noHead]] : [])];
   for (let r = INV_FIRST, i = 0; r <= last; r++, i++){
     const l = d.lines[i];
@@ -7686,6 +7691,7 @@ async function exportForwarder(kind, inv, pk){
       const im = pageMode(inv.layout, invExtra);
       if (im === "one"){ xlOnePage(doc); xlWidenToPage(doc, 70 + invExtra, 16); }
       else if (im === "pages"){ xlTwoPages(doc, wb, name, pageBreaks(inv.lines.length, INV_FIRST, INV_CAP + 12, 42), INV_FIRST - 1); xlPageTexts(doc, "COMMERCIAL INVOICE", inv.no); }
+      { const qb = invQtyBy(inv.lines); if (qb.multi) xlWrapTall(styles, doc, "G" + (61 + invExtra), Math.max(43, 15 * qb.units.length + 14)); }   // 混合單位：合計數量分單位換行
       const { cells, money } = invoiceCells(inv, variant, invExtra);
       sheets.push([file, doc, cells]); zip.file(`xl/drawings/${draw}.xml`, S.serializeToString(dd));
       if (String(inv.currency || "USD").toUpperCase() !== "USD") sheets[sheets.length - 1].push(money);
@@ -7762,7 +7768,7 @@ function fwInvoiceHtml(d, variant, img){
     ${tr}
     <tr><td colspan="10" style="height:16pt">${esc(d.hs||"")}</td></tr>
     <tr><td colspan="5" style="height:34pt;vertical-align:middle"><span class="lab" style="font-size:8pt;font-weight:normal">brand:</span> <img src="${img.logo}" style="height:22pt;vertical-align:middle;margin-left:10pt"></td>
-      <td colspan="2" class="c"><div class="lab">TOTAL Q'TY</div><div style="margin-top:8pt">${fmt(totQ,2)}</div></td><td colspan="1"></td>
+      <td colspan="2" class="c"><div class="lab">TOTAL Q'TY</div><div style="margin-top:${invQtyBy(d.lines).multi ? 2 : 8}pt">${invQtyBy(d.lines).multi ? invQtyBy(d.lines).text("<br>") : fmt(totQ,2)}</div></td><td colspan="1"></td>
       <td class="c"><div class="lab">CURRENCY</div><div class="b" style="margin-top:8pt">${esc(cur)}</div></td><td class="c"><div class="lab">TOTAL INVOICE VALUE</div><div class="b" style="margin-top:8pt">${mv(totV)}</div></td></tr>
     <tr><td colspan="8" style="border-right:0"></td><td colspan="2" style="font-size:7pt;line-height:13pt"><div class="lab">Check one</div>${chk("EXW")}<br>${chk("FOB")}<br>${chk("CIF")}</td></tr>
     <tr><td colspan="10" style="height:70pt;position:relative;padding-top:5pt"><div class="lab" style="font-weight:normal;font-size:7pt">I DECLARE ALL THE INFORMATION CONTAINED IN THE INVOICE TO BE TRUE AND CORRECT.</div>
