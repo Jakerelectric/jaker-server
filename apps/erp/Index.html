@@ -3335,8 +3335,11 @@ const CT_EXTRA = {};   // 庫別 → Set(品號)：手動加進這次盤點的�
 $("ctAddBtn").addEventListener("click", () => {
   const wh = $("ctWh").value; if (!wh) return msg("ctMsg", "請先選擇盤點庫別。", "err");
   const raw = $("ctAddCode").value.trim(); if (!raw) return;
-  const codes = raw.split(/[\s,，、;；]+/).filter(Boolean); const bad = [];
-  codes.forEach(c => { const it = findItemFromInput(c) || itemByAny(c); if (!it || isGen(it)) { bad.push(c); return; } (CT_EXTRA[wh] ||= new Set()).add(it.id); });
+  // 從清單選的值是「品號 品名 規格」：每一段只取第一個字當品號；一段裡全部都是品號（例如貼上「A001 A002」）才當多個
+  const codes = []; raw.split(/[\n,，、;；]+/).map(x => x.trim()).filter(Boolean).forEach(seg => { const tk = seg.split(/\s+/);
+    if (tk.length > 1 && tk.every(t => itemByAny(t))) codes.push(...tk); else codes.push(tk[0]); });
+  const bad = [];
+  codes.forEach(c => { const it = itemByAny(c); if (!it || isGen(it)) { bad.push(c); return; } (CT_EXTRA[wh] ||= new Set()).add(it.id); });
   $("ctAddCode").value = ""; renderCount();
   msg("ctMsg", bad.length ? `找不到品號：${bad.join("、")}（請先到品號頁建立）` : `已加入 ${codes.length} 個品號，請在下方填實盤數量。`, bad.length ? "err" : "");
 });
