@@ -527,6 +527,8 @@ nav.tabs [data-tab].g-off{display:none}
         <select id="ctWh" style="width:auto" aria-label="盤點庫別"></select>
         <select id="ctCat" style="width:auto" aria-label="類別"><option value="">全部類別</option><option>原物料/零組件</option><option>成品/半成品</option><option>備品/工具</option></select>
         <input id="ctDate" type="date" style="width:auto" aria-label="盤點日">
+        <button class="btn" type="button" id="ctExportBtn" title="下載這個庫別的盤點表（Excel），印出來給現場填，填好可以直接用「匯入盤點表」匯回">下載盤點表</button>
+        <label class="row" style="gap:4px;font-size:13px" title="勾選後盤點表不印帳面數量，避免現場照抄"><input type="checkbox" id="ctBlind" style="width:auto" checked> 盲盤</label>
         <button class="btn" type="button" id="ctImportBtn" data-write>匯入盤點表</button>
       </div>
     </div>
@@ -3366,17 +3368,19 @@ function ciWhOf(v){ const s = String(v || "").trim(); if (!s) return null; const
   return S.whs.find(w => w.code.toUpperCase() === head || w.code.toUpperCase() === s.toUpperCase()) || S.whs.find(w => w.name && (w.name === s || s.includes(w.name) || w.name.includes(s))) || null; }
 function ciBuild(){
   const R = CTI.rows.map(r => r.map(c => String(c ?? "").trim()));
-  const hi = R.findIndex(r => r.some(c => /品號|料號/.test(c)) && r.some(c => /數量/.test(c)));
+  const hc = c => c.length <= 12;   // 標題列的欄名都很短；避免把「…品號一定要寫…數量必填」這種說明文字當成標題列
+  const hi = R.findIndex(r => r.some(c => hc(c) && /品號|料號/.test(c)) && r.some(c => hc(c) && /數量/.test(c)));
   if (hi < 0) return msg("ctxMsg", "找不到標題列：表上要有「品號」和「實盤數量」兩欄（可以照盤點資料格式.xlsx）。", "err");
-  const H = R[hi]; const col = re => H.findIndex(c => re.test(c));
-  const cCode = col(/品號|料號/), cQty = col(/實盤|數量/), cLoc = col(/實際位置|位置|庫別/), cBin = col(/儲位/), cNote = col(/備註/), cDate = col(/日期/), cName = col(/品名/);
-  const defWh = $("ctxWh").value; const by = {}; const skip = [], badLoc = new Set(), dates = new Set();
+  const H = R[hi]; const col = re => H.findIndex(c => hc(c) && re.test(c));
+  const cCode = col(/品號|料號/), cQty = col(/實盤/) >= 0 ? col(/實盤/) : col(/數量/), cLoc = col(/實際位置|位置|庫別/), cBin = col(/儲位/), cNote = col(/備註/), cDate = col(/日期/), cName = col(/品名/);
+  const defWh = $("ctxWh").value; const by = {}; const skip = [], badLoc = new Set(), dates = new Set(); let blank = 0;
   R.slice(hi + 1).forEach((r, k) => {
     const code = (r[cCode] || "").replace(/\s+/g, ""), qs = String(r[cQty] ?? "").replace(/,/g, "");
     if (!code && !qs) return;
     const line = hi + k + 2;
     if (!code){ skip.push(`第 ${line} 列沒有品號${cName >= 0 && r[cName] ? `（${r[cName]}）` : ""}`); return; }
-    const n = Number(qs); if (qs === "" || !(n >= 0)){ skip.push(`第 ${line} 列 ${code} 實盤數量不正確（${qs || "空白"}）`); return; }
+    if (qs === ""){ blank++; return; }   // 下載的盤點表沒填實盤數量的列：沒盤到，略過（不會把帳面改成 0）
+    const n = Number(qs); if (!(n >= 0)){ skip.push(`第 ${line} 列 ${code} 實盤數量不正確（${qs || "空白"}）`); return; }
     let wh = defWh;
     if (!wh){ const w = ciWhOf(cLoc >= 0 ? r[cLoc] : ""); if (!w){ badLoc.add(cLoc >= 0 && r[cLoc] ? r[cLoc] : "（空白）"); skip.push(`第 ${line} 列 ${code} 的位置「${cLoc >= 0 ? r[cLoc] || "空白" : "沒有這欄"}」對不到系統庫別`); return; } wh = w.code; }
     if (cDate >= 0 && r[cDate]) dates.add(String(r[cDate]).slice(0, 10));
@@ -3389,7 +3393,7 @@ function ciBuild(){
   CTI.plan = Object.keys(by).map(wh => ({ wh, lines:Object.values(by[wh]).map(x => ({ code:x.code, n:x.n, loc:x.loc.join("、").slice(0, 50), note:[x.rows > 1 ? `${x.rows} 列合計` : "", ...x.note].filter(Boolean).join("；").slice(0, 200), it:x.it,
     book: x.it ? qtyOf(x.it.id, wh) : 0 })) }));
   const total = CTI.plan.reduce((s, p) => s + p.lines.length, 0), miss = CTI.plan.flatMap(p => p.lines.filter(l => !l.it).map(l => l.code));
-  $("ctxPrev").innerHTML = `<div style="margin:8px 0;font-size:13px">盤點日 <b class="mono">${esc(date)}</b>　共 <b>${total}</b> 項，分 ${CTI.plan.length} 個庫別${miss.length ? `　<span class="chip low">系統沒有的品號 ${miss.length}</span>` : ""}${skip.length ? `　<span class="chip adj">略過 ${skip.length} 列</span>` : ""}</div>
+  $("ctxPrev").innerHTML = `<div style="margin:8px 0;font-size:13px">盤點日 <b class="mono">${esc(date)}</b>　共 <b>${total}</b> 項，分 ${CTI.plan.length} 個庫別${miss.length ? `　<span class="chip low">系統沒有的品號 ${miss.length}</span>` : ""}${blank ? `　<span class="chip wh" title="實盤數量空白＝沒盤到，不處理">未填數量 ${blank} 列</span>` : ""}${skip.length ? `　<span class="chip adj">略過 ${skip.length} 列</span>` : ""}</div>
     ${skip.length ? `<details style="margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">略過的列（${skip.length}）</summary><div class="muted">${skip.map(esc).join("<br>")}</div></details>` : ""}
     ${miss.length ? `<div class="hint warn" style="font-size:12px;margin-bottom:8px">系統沒有這些品號：${miss.map(esc).join("、")}。可以先存成待確認盤點，確認入帳前要先到品號頁建立（或改成正確品號）。</div>` : ""}
     ${CTI.plan.map(p => `<details open style="margin-bottom:6px"><summary style="cursor:pointer"><b>${esc(whLabel(p.wh))}</b>　${p.lines.length} 項</summary>
@@ -3404,6 +3408,36 @@ $("ctxSave").addEventListener("click", async () => {
   await loadCtDrafts();
   if (bad.length) { msg("ctxMsg", `已存 ${ok.length} 份；失敗：${bad.join("；")}`, "err"); $("ctxSave").disabled = false; return; }
   $("ctxDlg").close(); msg("ctMsg", `已存成 ${ok.length} 份待確認盤點（${ok.join("、")}），請在下方核對後確認入帳。`);
+});
+/* 下載盤點表：選了庫別就下載那個庫別（含剛加入的品號）；沒選就下載所有有帳的庫別。欄位跟「匯入盤點表」一樣，填好可直接匯回 */
+$("ctExportBtn").addEventListener("click", async () => {
+  try{
+    const X = await xlsxLib(); const blind = $("ctBlind").checked; const date = $("ctDate").value || today(); const cat = $("ctCat").value;
+    const whs = $("ctWh").value ? [$("ctWh").value] : S.whs.map(w => w.code).filter(c => S.stock.some(st => st.whId === c && Number(st.qty)));
+    if (!whs.length) return msg("ctMsg", "沒有可以下載的庫別。", "err");
+    const cur = $("ctWh").value;
+    const rowsOf = wh => { let L;
+      if (wh === cur) L = countList();
+      else { const ids = new Set(S.stock.filter(st => st.whId === wh && Number(st.qty)).map(st => st.itemId)); S.items.forEach(i => { if (i.mainWh === wh) ids.add(i.id); });
+        L = [...ids].map(itemById).filter(i => i && !isGen(i) && (!cat || i.cat === cat)).map(i => ({ it:i, st:S.stock.find(x => x.id === stockId(i.id, wh)) }))
+          .sort((a, b) => String(a.st?.loc || "").localeCompare(String(b.st?.loc || "")) || a.it.code.localeCompare(b.it.code)); }
+      return L; };
+    const head = ["實際位置", "儲位", "品號", "品名", "規格", "單位", "實盤數量", "備註"].concat(blind ? [] : ["帳面數量（參考）"]);
+    const aoa = [[`盤點表　${whs.length === 1 ? whLabel(whs[0]) : "全部庫別"}　盤點日：${date}`], [`盤點人：＿＿＿＿＿　覆核：＿＿＿＿＿　（實盤數量必填；表上沒有的料，填在下方空白列，品號一定要寫）`], head];
+    let n = 0;
+    whs.forEach(wh => { const L = rowsOf(wh); L.forEach(({ it, st }) => { n++; const r = [wh, st?.loc || "", it.code, it.name || "", it.spec || "", it.unit || "", "", ""]; if (!blind) r.push(Number(st?.qty) || 0); aoa.push(r); });
+      for (let k = 0; k < (whs.length === 1 ? 20 : 5); k++) aoa.push([wh, "", "", "", "", "", "", ""]); });
+    const ws = X.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch:10 }, { wch:10 }, { wch:18 }, { wch:24 }, { wch:24 }, { wch:6 }, { wch:12 }, { wch:20 }, { wch:14 }];
+    ws["!merges"] = [{ s:{ r:0, c:0 }, e:{ r:0, c:head.length - 1 } }, { s:{ r:1, c:0 }, e:{ r:1, c:head.length - 1 } }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "盤點表");
+    const info = X.utils.aoa_to_sheet([["填寫說明"], ["1. 實盤數量：照現場實際點到的數量填，沒有就填 0。"], ["2. 表上沒有的料：寫在空白列，品號、實盤數量一定要填，實際位置填庫別代號（例如 W2）。"],
+      ["3. 同一個料放在同庫別不同儲位，可以分列寫，匯入時會自動加總。"], ["4. 填好後到「資材 → 盤點 → 匯入盤點表」匯回，會先存成待確認盤點，核對後才入帳。"],
+      [""], ["庫別代號對照"], ...S.whs.map(w => [w.code, w.name || ""])]);
+    info["!cols"] = [{ wch:14 }, { wch:40 }]; X.utils.book_append_sheet(wb, info, "說明");
+    download(`盤點表-${whs.length === 1 ? whs[0] : "全部庫別"}-${date}.xlsx`, X.write(wb, { type:"array", bookType:"xlsx" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    msg("ctMsg", `已下載盤點表：${whs.length} 個庫別、${n} 個品號${blind ? "（盲盤，不印帳面數量）" : ""}。`);
+  }catch(e){ msg("ctMsg", e.message, "err"); }
 });
 /* ---------- report ---------- */
 async function loadReport(){
