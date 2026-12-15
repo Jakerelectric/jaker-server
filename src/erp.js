@@ -209,7 +209,8 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
       if (p.mo && p.mo.matsErr) p.errors.push('製令用料：' + p.mo.matsErr); if (p.mo && p.mo.doneErr) p.errors.push('已完工製令：' + p.mo.doneErr);
       try { p.po = await dingxin.fetchOpenPos(root); } catch (e) { p.errors.push('採購單：' + String(e.message || e).slice(0, 200)); }
       try { p.stock = await dingxin.fetchStock(root); } catch (e) { p.errors.push('庫存：' + String(e.message || e).slice(0, 200)); }
-      try { const extra = [].concat((p.mo ? p.mo.mos.map(m => m.itemCode) : []), (p.po ? p.po.lines.map(l => l.itemCode) : []));
+      let pend = []; try { pend = await run('dxPend', () => rt.call('pendingNameCodes_')) || []; } catch (e) { pend = []; }
+      try { const extra = [].concat((p.mo ? p.mo.mos.map(m => m.itemCode) : []), (p.po ? p.po.lines.map(l => l.itemCode) : []), pend);
         p.imp = await dingxin.fetchImport(root, extra); } catch (e) { p.errors.push('訂單／銷貨／品號：' + String(e.message || e).slice(0, 200)); }
       if (!p.mo && !p.po) throw new Error(p.errors.join('；'));
       const r = await run('dxSync', () => rt.call('dxSync_', p));

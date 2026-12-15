@@ -740,6 +740,8 @@ function dxSync_(p) {
  * 鼎新 → 系統：只「新增」系統沒有的品號、訂單、銷貨單；已經有的一律不覆蓋（差異請看試算報告）
  *   銷貨單標成「舊資料匯入／已出貨」：只計入訂單已出貨數量，不會動到庫存
  */
+/** 品名還是「（待確認）…」的品號（每天同步時順便向鼎新查品名） */
+function pendingNameCodes_() { return readAll_('items').filter(i => /^（待確認）/.test(String(i.name || ''))).map(i => i.code); }
 function dxImport_(imp, at) {
   const r = { items: 0, orders: 0, orderLines: 0, sales: 0, salesLines: 0, skippedNoItem: 0 };
   const items = readAll_('items'); const known = new Set();
@@ -750,6 +752,11 @@ function dxImport_(imp, at) {
     return { code: i.code, name: i.name || i.code, nameEn: '', spec: i.spec || '', unit: i.unit || 'PCS', cat: catOf(i.code), mainWh: '', safety: '', cost: '', note: '鼎新匯入 ' + at, alias: '', erpWh: i.erpWh || '' };
   });
   if (newItems.length) { append_('items', newItems); r.items = newItems.length; }
+  // 系統先暫建、品名寫「（待確認）…」的品號：鼎新有這個品號，就用鼎新的品名／規格／單位補上
+  const byCode = {}; (imp.items || []).forEach(i => byCode[String(i.code).toUpperCase()] = i); r.named = 0;
+  readAll_('items').forEach(it => { if (!/^（待確認）/.test(String(it.name || ''))) return; const d = byCode[String(it.code).toUpperCase()]; if (!d || !d.name) return;
+    it.note = (it.note ? it.note + '；' : '') + '品名由鼎新補上（原：' + it.name + '）' + at; it.name = d.name; if (d.spec) it.spec = d.spec; if (d.unit) it.unit = d.unit; if (d.erpWh && !it.erpWh) it.erpWh = d.erpWh;
+    update_('items', it); r.named++; });
   const codeOf = c => { const it = itemByAny_(readAll_('items'), c); return it ? it.code : c; };
   const custs = readAll_('customers'); const custName = (code, full) => { const c = custs.find(x => x.code === code); return c ? (c.short || c.full || full) : full; };
   // 訂單
