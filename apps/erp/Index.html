@@ -7691,7 +7691,11 @@ async function exportForwarder(kind, inv, pk){
       const im = pageMode(inv.layout, invExtra);
       if (im === "one"){ xlOnePage(doc); xlWidenToPage(doc, 70 + invExtra, 16); }
       else if (im === "pages"){ xlTwoPages(doc, wb, name, pageBreaks(inv.lines.length, INV_FIRST, INV_CAP + 12, 42), INV_FIRST - 1); xlPageTexts(doc, "COMMERCIAL INVOICE", inv.no); }
-      { const qb = invQtyBy(inv.lines); if (qb.multi) xlWrapTall(styles, doc, "G" + (61 + invExtra), Math.max(43, 15 * qb.units.length + 14)); }   // 混合單位：合計數量分單位換行
+      { const qb = invQtyBy(inv.lines); if (qb.multi){   // 混合單位：合計數量分單位換行；G 欄太窄，跟右邊空的 H 欄合併，數字才不會被擠成好幾行
+        const r = 61 + invExtra; xlWrapTall(styles, doc, "G" + r, Math.max(43, 17 * qb.units.length + 14));
+        const mc = els(doc, "mergeCells")[0] || (() => { const m = doc.createElementNS(XNS, "mergeCells"); const sd = els(doc, "sheetData")[0]; sd.parentNode.insertBefore(m, sd.nextSibling); return m; })();
+        if (!Array.from(mc.getElementsByTagNameNS(XNS, "mergeCell")).some(m => /^[GH]\d+:/.test(m.getAttribute("ref")) && m.getAttribute("ref").includes(String(r)))){
+          const m = doc.createElementNS(XNS, "mergeCell"); m.setAttribute("ref", `G${r}:H${r}`); mc.appendChild(m); mc.setAttribute("count", mc.getElementsByTagNameNS(XNS, "mergeCell").length); } } }
       const { cells, money } = invoiceCells(inv, variant, invExtra);
       sheets.push([file, doc, cells]); zip.file(`xl/drawings/${draw}.xml`, S.serializeToString(dd));
       if (String(inv.currency || "USD").toUpperCase() !== "USD") sheets[sheets.length - 1].push(money);
