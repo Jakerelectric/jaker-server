@@ -527,6 +527,7 @@ nav.tabs [data-tab].g-off{display:none}
         <select id="ctWh" style="width:auto" aria-label="盤點庫別"></select>
         <select id="ctCat" style="width:auto" aria-label="類別"><option value="">全部類別</option><option>原物料/零組件</option><option>成品/半成品</option><option>備品/工具</option></select>
         <input id="ctDate" type="date" style="width:auto" aria-label="盤點日">
+        <button class="btn" type="button" id="ctImportBtn" data-write>匯入盤點表</button>
       </div>
     </div>
     <p class="muted" style="margin-top:-8px">依庫別盤點。填入實盤數量，系統算出盤盈虧。也可以按「＋ 包裝」登記箱數 × 每箱數量，系統會自動算出實盤數量，並記下這個庫別目前的包裝方式。確認後帳面更新為實盤數，有差異的品號留下「盤點調整」紀錄。空白的列不處理。</p>
@@ -534,6 +535,8 @@ nav.tabs [data-tab].g-off{display:none}
       <thead><tr><th>品號</th><th>品名 / 規格</th><th>儲位</th><th class="r">帳面數量</th><th class="r" style="width:130px">實盤數量</th><th>包裝方式</th><th class="r">盤盈虧</th><th>差異原因</th></tr></thead>
       <tbody id="countRows"></tbody>
     </table></div>
+    <div class="row" style="margin-top:8px;gap:6px;align-items:center"><input id="ctAddCode" list="itemOptions" placeholder="這個庫別沒列出的品號（可一次貼多個）" style="width:300px"><button class="btn sm" type="button" id="ctAddBtn">＋ 加入品號</button>
+      <span class="muted" style="font-size:12px">清單只列出這個庫別目前有帳的品號；實際放在這裡但沒列出的，用這裡加入，或用「匯入盤點表」一次匯入。</span></div>
     <div class="row" style="margin-top:14px"><button class="btn primary" id="ctSubmit" data-write>確認盤點</button><span class="muted" id="ctSummary"></span></div>
     <div id="ctMsg"></div>
     <h3 style="margin-top:32px" id="ctDraftHead" hidden>待確認盤點 <span class="muted" id="ctDraftN" style="font-size:14px;font-weight:400"></span></h3>
@@ -1869,6 +1872,21 @@ nav.tabs [data-tab].g-off{display:none}
 </dialog>
 
 <!-- 修改異動（管理員） -->
+<dialog id="ctxDlg" style="width:min(900px,calc(100vw - 32px))">
+  <h3 style="margin:0 0 6px">匯入盤點表</h3>
+  <p class="muted" style="font-size:13px;margin:0 0 10px">用「盤點資料格式.xlsx」的欄位即可：<b>品號、實盤數量</b>必填，<b>實際位置</b>（庫別代號或名稱）、儲位、備註、盤點日期選填。同一個庫別裡同品號的多列會自動加總。匯入後先存成<b>待確認盤點</b>，不會動到庫存。</p>
+  <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <label class="f">Excel／CSV 檔<input id="ctxFile" type="file" accept=".xlsx,.xls,.csv"></label>
+    <label class="f">盤點日<input id="ctxDate" type="date" style="width:auto"></label>
+    <label class="f">庫別<select id="ctxWh" style="width:auto"></select></label>
+  </div>
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">或直接從 Excel 複製貼上（含標題列）</summary>
+    <textarea id="ctxPaste" rows="5" style="width:100%;margin-top:6px;font-family:monospace;font-size:12px" placeholder="品號	實盤數量	儲位	備註"></textarea>
+    <button class="btn sm" type="button" id="ctxPasteGo">讀取貼上的內容</button></details>
+  <div id="ctxPrev"></div>
+  <div id="ctxMsg" style="margin-top:8px"></div>
+  <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn primary" type="button" id="ctxSave" disabled>存成待確認盤點</button><button class="btn" type="button" id="ctxClose">關閉</button></div>
+</dialog>
 <dialog id="rpDlg" style="width:min(640px,calc(100vw - 32px))">
   <h3 style="margin:0 0 6px">測試報告</h3>
   <div id="rpHead" class="muted" style="font-size:13px;margin-bottom:10px"></div>
@@ -3191,7 +3209,7 @@ function countList(){
   const wh = $("ctWh").value, cat = $("ctCat").value;
   if (!wh) return [];
   const ids = new Set(S.stock.filter(s=>s.whId===wh).map(s=>s.itemId));
-  S.items.forEach(i => { if (i.mainWh===wh) ids.add(i.id); });
+  S.items.forEach(i => { if (i.mainWh===wh) ids.add(i.id); }); (CT_EXTRA[wh] || []).forEach(id => ids.add(id));
   return [...ids].map(itemById).filter(i => i && !isGen(i) && (!cat || i.cat===cat)).map(i => ({ it:i, st:S.stock.find(s=>s.id===stockId(i.id,wh)) }))
     .sort((a,b)=>String(a.st?.loc||"").localeCompare(String(b.st?.loc||""))||a.it.code.localeCompare(b.it.code));
 }
@@ -3309,6 +3327,83 @@ $("ctDrafts").addEventListener("click", async e => {
     if (ok){ const r = await busy(() => call("countDraftConfirm", { id })); await refresh(); renderCount(); await loadCtDrafts(); msg("ctMsg", `已確認入帳：${r.total} 項，${r.diffCount} 項有差異並已調整。`); }
     else { await busy(() => call("countDraftVoid", { id })); await loadCtDrafts(); msg("ctMsg", "已作廢這份盤點草稿。"); }
   }catch(err){ msg("ctMsg", err.message, "err"); }
+});
+/* 盤點：加入品號（這個庫別還沒有的料也能盤）＋ 匯入盤點表（Excel／CSV／直接貼上）→ 存成待確認盤點 */
+const CT_EXTRA = {};   // 庫別 → Set(品號)：手動加進這次盤點的品號
+$("ctAddBtn").addEventListener("click", () => {
+  const wh = $("ctWh").value; if (!wh) return msg("ctMsg", "請先選擇盤點庫別。", "err");
+  const raw = $("ctAddCode").value.trim(); if (!raw) return;
+  const codes = raw.split(/[\s,，、;；]+/).filter(Boolean); const bad = [];
+  codes.forEach(c => { const it = findItemFromInput(c) || itemByAny(c); if (!it || isGen(it)) { bad.push(c); return; } (CT_EXTRA[wh] ||= new Set()).add(it.id); });
+  $("ctAddCode").value = ""; renderCount();
+  msg("ctMsg", bad.length ? `找不到品號：${bad.join("、")}（請先到品號頁建立）` : `已加入 ${codes.length} 個品號，請在下方填實盤數量。`, bad.length ? "err" : "");
+});
+$("ctAddCode").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); $("ctAddBtn").click(); } });
+
+const CTI = { rows: [], plan: null, src: "" };
+let XLSX_P = null;
+function xlsxLib(){ return XLSX_P ||= new Promise((ok, no) => { if (window.XLSX) return ok(window.XLSX); const s = document.createElement("script"); s.src = "/erp/lib/xlsx.js"; s.onload = () => ok(window.XLSX); s.onerror = () => { XLSX_P = null; no(new Error("讀取 Excel 的元件載入失敗，請改用「直接貼上」。")); }; document.head.appendChild(s); }); }
+$("ctImportBtn").addEventListener("click", () => { CTI.rows = []; CTI.plan = null; CTI.src = ""; $("ctxPaste").value = ""; $("ctxFile").value = ""; $("ctxDate").value = $("ctDate").value || today();
+  $("ctxWh").innerHTML = `<option value="">（依表上的「實際位置」）</option>` + S.whs.map(w => `<option value="${esc(w.code)}">${esc(whLabel(w.code))}</option>`).join(""); $("ctxWh").value = $("ctWh").value || "";
+  $("ctxPrev").innerHTML = ""; msg("ctxMsg", ""); $("ctxSave").disabled = true; $("ctxDlg").showModal(); });
+$("ctxClose").addEventListener("click", () => $("ctxDlg").close());
+$("ctxFile").addEventListener("change", async () => {
+  const f = $("ctxFile").files[0]; if (!f) return; CTI.src = f.name; msg("ctxMsg", "讀取中…");
+  try{
+    let rows;
+    if (/\.csv$/i.test(f.name)) rows = ciParseText(await f.text(), ",");
+    else { const X = await xlsxLib(); const wb = X.read(await f.arrayBuffer(), { type:"array", cellDates:true });
+      const sn = wb.SheetNames.find(n => /盤點/.test(n) && !/說明/.test(n)) || wb.SheetNames[0];
+      rows = X.utils.sheet_to_json(wb.Sheets[sn], { header:1, raw:false, dateNF:"yyyy-mm-dd", defval:"" }); }
+    CTI.rows = rows; ciBuild();
+  }catch(e){ msg("ctxMsg", e.message, "err"); }
+});
+$("ctxPasteGo").addEventListener("click", () => { const t = $("ctxPaste").value; if (!t.trim()) return msg("ctxMsg", "請先貼上盤點資料。", "err"); CTI.src = "貼上"; CTI.rows = ciParseText(t, t.includes("\t") ? "\t" : ","); ciBuild(); });
+["ctxWh","ctxDate"].forEach(id => $(id).addEventListener("change", () => { if (CTI.rows.length) ciBuild(); }));
+function ciParseText(t, sep){ return t.replace(/\r/g, "").split("\n").filter(l => l.trim()).map(l => { if (sep === "\t") return l.split("\t");
+  const out = []; let cur = "", q = false; for (let i = 0; i < l.length; i++){ const ch = l[i]; if (q){ if (ch === '"' && l[i+1] === '"'){ cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === sep){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; }); }
+function ciWhOf(v){ const s = String(v || "").trim(); if (!s) return null; const head = s.split(/\s+/)[0].toUpperCase();
+  return S.whs.find(w => w.code.toUpperCase() === head || w.code.toUpperCase() === s.toUpperCase()) || S.whs.find(w => w.name && (w.name === s || s.includes(w.name) || w.name.includes(s))) || null; }
+function ciBuild(){
+  const R = CTI.rows.map(r => r.map(c => String(c ?? "").trim()));
+  const hi = R.findIndex(r => r.some(c => /品號|料號/.test(c)) && r.some(c => /數量/.test(c)));
+  if (hi < 0) return msg("ctxMsg", "找不到標題列：表上要有「品號」和「實盤數量」兩欄（可以照盤點資料格式.xlsx）。", "err");
+  const H = R[hi]; const col = re => H.findIndex(c => re.test(c));
+  const cCode = col(/品號|料號/), cQty = col(/實盤|數量/), cLoc = col(/實際位置|位置|庫別/), cBin = col(/儲位/), cNote = col(/備註/), cDate = col(/日期/), cName = col(/品名/);
+  const defWh = $("ctxWh").value; const by = {}; const skip = [], badLoc = new Set(), dates = new Set();
+  R.slice(hi + 1).forEach((r, k) => {
+    const code = (r[cCode] || "").replace(/\s+/g, ""), qs = String(r[cQty] ?? "").replace(/,/g, "");
+    if (!code && !qs) return;
+    const line = hi + k + 2;
+    if (!code){ skip.push(`第 ${line} 列沒有品號${cName >= 0 && r[cName] ? `（${r[cName]}）` : ""}`); return; }
+    const n = Number(qs); if (qs === "" || !(n >= 0)){ skip.push(`第 ${line} 列 ${code} 實盤數量不正確（${qs || "空白"}）`); return; }
+    let wh = defWh;
+    if (!wh){ const w = ciWhOf(cLoc >= 0 ? r[cLoc] : ""); if (!w){ badLoc.add(cLoc >= 0 && r[cLoc] ? r[cLoc] : "（空白）"); skip.push(`第 ${line} 列 ${code} 的位置「${cLoc >= 0 ? r[cLoc] || "空白" : "沒有這欄"}」對不到系統庫別`); return; } wh = w.code; }
+    if (cDate >= 0 && r[cDate]) dates.add(String(r[cDate]).slice(0, 10));
+    const it = itemByAny(code); const key = it ? it.code : code.toUpperCase();
+    if (isGen(it || { code })){ skip.push(`第 ${line} 列 ${code} 是通用品號（不計庫存），略過`); return; }
+    const W = by[wh] ||= {}; const x = W[key] ||= { code:key, n:0, loc:[], note:[], rows:0, it };
+    x.n = round(x.n + n); x.rows++; const bin = cBin >= 0 ? r[cBin] : ""; if (bin && !x.loc.includes(bin)) x.loc.push(bin); const nt = cNote >= 0 ? r[cNote] : ""; if (nt) x.note.push(nt);
+  });
+  const date = $("ctxDate").value || [...dates].sort().pop() || today(); if (!$("ctxDate").value && dates.size) $("ctxDate").value = date;
+  CTI.plan = Object.keys(by).map(wh => ({ wh, lines:Object.values(by[wh]).map(x => ({ code:x.code, n:x.n, loc:x.loc.join("、").slice(0, 50), note:[x.rows > 1 ? `${x.rows} 列合計` : "", ...x.note].filter(Boolean).join("；").slice(0, 200), it:x.it,
+    book: x.it ? qtyOf(x.it.id, wh) : 0 })) }));
+  const total = CTI.plan.reduce((s, p) => s + p.lines.length, 0), miss = CTI.plan.flatMap(p => p.lines.filter(l => !l.it).map(l => l.code));
+  $("ctxPrev").innerHTML = `<div style="margin:8px 0;font-size:13px">盤點日 <b class="mono">${esc(date)}</b>　共 <b>${total}</b> 項，分 ${CTI.plan.length} 個庫別${miss.length ? `　<span class="chip low">系統沒有的品號 ${miss.length}</span>` : ""}${skip.length ? `　<span class="chip adj">略過 ${skip.length} 列</span>` : ""}</div>
+    ${skip.length ? `<details style="margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">略過的列（${skip.length}）</summary><div class="muted">${skip.map(esc).join("<br>")}</div></details>` : ""}
+    ${miss.length ? `<div class="hint warn" style="font-size:12px;margin-bottom:8px">系統沒有這些品號：${miss.map(esc).join("、")}。可以先存成待確認盤點，確認入帳前要先到品號頁建立（或改成正確品號）。</div>` : ""}
+    ${CTI.plan.map(p => `<details open style="margin-bottom:6px"><summary style="cursor:pointer"><b>${esc(whLabel(p.wh))}</b>　${p.lines.length} 項</summary>
+      <div class="tbl-wrap" style="max-height:260px"><table style="font-size:12px"><thead><tr><th>品號</th><th>品名</th><th>儲位</th><th class="r">目前帳面</th><th class="r">實盤</th><th class="r">差異</th><th>備註</th></tr></thead><tbody>
+      ${p.lines.map(l => { const d = round(l.n - l.book); return `<tr><td class="mono">${esc(l.code)}</td><td>${l.it ? esc(l.it.name) : '<span class="chip low">系統沒有</span>'}</td><td>${esc(l.loc || "—")}</td><td class="r num">${fmt(l.book,2)}</td><td class="r num"><b>${fmt(l.n,2)}</b></td><td class="r num">${d > 0 ? "+" : ""}${fmt(d,2)}</td><td>${esc(l.note)}</td></tr>`; }).join("")}</tbody></table></div></details>`).join("")}`;
+  $("ctxSave").disabled = !total; msg("ctxMsg", total ? "確認內容後按「存成待確認盤點」，庫存不會變動。" : "沒有可以匯入的資料。", total ? "" : "err");
+}
+$("ctxSave").addEventListener("click", async () => {
+  if (!CTI.plan) return; $("ctxSave").disabled = true; const date = $("ctxDate").value || today(); const ok = [], bad = [];
+  for (const p of CTI.plan){ try{ await call("countDraftSave", { whId:p.wh, date, title:"匯入盤點表" + (CTI.src && CTI.src !== "貼上" ? "：" + CTI.src : ""), source:CTI.src || "", lines:p.lines.map(l => ({ code:l.code, n:l.n, loc:l.loc, note:l.note })) }); ok.push(p.wh); }
+    catch(e){ bad.push(p.wh + "：" + e.message); } }
+  await loadCtDrafts();
+  if (bad.length) { msg("ctxMsg", `已存 ${ok.length} 份；失敗：${bad.join("；")}`, "err"); $("ctxSave").disabled = false; return; }
+  $("ctxDlg").close(); msg("ctMsg", `已存成 ${ok.length} 份待確認盤點（${ok.join("、")}），請在下方核對後確認入帳。`);
 });
 /* ---------- report ---------- */
 async function loadReport(){

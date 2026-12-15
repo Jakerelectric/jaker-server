@@ -78,6 +78,8 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
   });
 
   // 結帳／收款附件（匯款憑證、客戶確認信）：檔案存在 data/erp-drive，用隨機編號開啟
+  // 瀏覽器端讀 Excel 用（盤點表匯入）
+  app.get('/erp/lib/xlsx.js', (req, res) => { try { res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(require.resolve('xlsx/dist/xlsx.mini.min.js')); } catch (e) { res.status(404).end(); } });
   app.get('/erp/drive/file/:id', (req, res) => {
     const m = rt.drive._item(req.params.id);
     if (!m || m.kind !== 'file' || m.trashed) return res.status(404).send('找不到檔案');
