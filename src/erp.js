@@ -217,6 +217,17 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 300) }); }
   });
 
+  // 工序轉回材料（BOM 成本）：用試算 JSON 裡的鼎新品號屬性；dry＝列清單
+  app.post('/erp/dingxin/feetomat', express.json({ limit: '256kb' }), async (req, res) => {
+    const b = req.body || {}; let u = null;
+    try { u = await run('dxAuth', () => rt.call('session_', String(b.token || ''))); } catch (e) { u = null; }
+    if (!u || u.role !== 'admin') return res.status(403).json({ ok: false, error: '只有管理員可以使用。' });
+    let J = {}; try { J = JSON.parse(fs.readFileSync(path.join(path.resolve(__dirname, '..'), 'data', 'dingxin-bom-sync.json'), 'utf8')); } catch (e) { J = {}; }
+    try { const r = await run('feeToMat', () => rt.call('feeToMatDx_', J, { dry: b.dry !== false, by: u.name, codes: Array.isArray(b.codes) ? b.codes.map(String).slice(0, 2000) : [] }));
+      if (!r.dry) log('進銷存 工序轉回材料（' + u.name + '）' + r.fees + ' 筆工序'); res.json({ ok: true, data: r, at: J.at || '' }); }
+    catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 300) }); }
+  });
+
   // 鼎新同步（製令＋採購單）：每天 18:00 自動一次，管理員也可在網頁按「立即同步」；只讀鼎新，系統裡這幾張表整批換成鼎新目前的資料
   const dingxin = require('./dingxin');
   let dxSyncing = null;

@@ -46,7 +46,9 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   }
   const allCodes = [...new Set([...parents, ...Object.values(BOM).flat().map(c => c.code)])];
   // 2) 品號資料、途程、委外單價
-  const IT = {}; (await byCodes(allCodes, L => pool.request().query(`SELECT MB001, MB002, MB003, MB004, MB025 FROM INVMB WITH (NOLOCK) WHERE MB001 IN (${L})`).then(r => r.recordset)))
+  const CI0 = {}; (inp.costItems || []).forEach(c => CI0[K(c.code)] = c);
+  const feeCodes = [...new Set([...(inp.feeCodes || []), ...(inp.costItems || []).filter(c => c.cat === '生產' || c.cat === '生產外包').map(c => c.code)].map(t).filter(Boolean))];
+  const IT = {}; (await byCodes([...new Set([...allCodes, ...feeCodes])], L => pool.request().query(`SELECT MB001, MB002, MB003, MB004, MB025 FROM INVMB WITH (NOLOCK) WHERE MB001 IN (${L})`).then(r => r.recordset)))
     .forEach(r => IT[K(r.MB001)] = { name: t(r.MB002), spec: t(r.MB003), unit: t(r.MB004), attr: t(r.MB025) });
   const RT = {}; (await byCodes(allCodes, L => pool.request().query(`SELECT f.MF001, f.MF002, f.MF003, f.MF004, f.MF005, f.MF006, f.MF007, f.MF008, f.CREATE_DATE, w.MW002 AS PN
       FROM BOMMF f WITH (NOLOCK) LEFT JOIN CMSMW w WITH (NOLOCK) ON w.MW001 = f.MF004 WHERE f.MF001 IN (${L})`).then(r => r.recordset)))
@@ -132,7 +134,8 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   add(S4, '系統生產外包行', [18, 20, 20, 24, 10, 10, 10, 12, 6]);
   XLSX.writeFile(wb, XFILE);
   // 給「套用鼎新 BOM」用：每個成品展開後的材料與工序（JSON）
-  const J = { at: new Date().toISOString(), parents: {} };
+  const J = { at: new Date().toISOString(), parents: {}, attr: {} };
+  feeCodes.forEach(c => { const x = IT[K(c)]; J.attr[c] = x ? { attr: x.attr, name: x.name, spec: x.spec, unit: x.unit } : { attr: '', missing: true }; });
   for (const p of parents) { const R = res[p]; J.parents[p] = { has: R.has, mats: Object.values(R.mats).map(m => ({ code: m.code, name: m.name, spec: m.spec, unit: m.unit, attr: m.attr, qty: m.qty, via: [...m.via].join('；') })),
     steps: R.steps.map(s => ({ level: s.level, item: s.item, itemName: s.itemName, route: s.route, seq: s.seq, proc: s.proc, pn: s.pn, kind: s.kind, line: s.lineName || s.line, note: s.note, mult: s.mult, price: s.price, priceDate: s.priceDate, vendor: s.vendor })) }; }
   fs.writeFileSync(path.join(DATA, 'dingxin-bom-sync.json'), JSON.stringify(J), 'utf8');

@@ -105,7 +105,7 @@ textarea{font-family:var(--f-mono);font-size:12px;min-height:140px}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
 .empty strong{display:block;color:var(--fg);font-size:16px;margin-bottom:6px}
 .empty ol{display:inline-block;text-align:left;margin:12px 0 0;padding-left:20px}
-#baDlg[open]{display:flex!important}#baTbl th{position:sticky;top:0;background:var(--surface);z-index:1}#baTbl td{vertical-align:top}#baTbl .ba-act{min-width:220px;max-width:340px;white-space:normal}#baTbl .ba-warn{min-width:160px;max-width:240px;white-space:normal}
+#baDlg[open],#fmDlg[open]{display:flex!important}#fmTbl th{position:sticky;top:0;background:var(--surface);z-index:1}#baTbl th{position:sticky;top:0;background:var(--surface);z-index:1}#baTbl td{vertical-align:top}#baTbl .ba-act{min-width:220px;max-width:340px;white-space:normal}#baTbl .ba-warn{min-width:160px;max-width:240px;white-space:normal}
 dialog{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:6px;padding:20px;width:min(760px,calc(100vw - 32px))}
 dialog::backdrop{background:rgba(10,15,30,.5)}
 .notice{font-size:12px;color:var(--muted);margin-top:8px}
@@ -1539,6 +1539,7 @@ nav.tabs [data-tab].g-off{display:none}
           <button class="btn sm" data-dx="route">BOM／途程探查</button>
           <button class="btn sm primary" data-dx="bomsync">鼎新 BOM 同步試算（Excel）</button>
           <button class="btn sm" id="bomApplyBtn">套用鼎新 BOM…</button>
+          <button class="btn sm" id="fmBtn">工序轉回材料…</button>
           <button class="btn sm" id="dxDl" hidden>下載結果</button>
           <button class="btn sm primary" id="dxDlX" hidden>下載 Excel</button>
         </div>
@@ -1548,6 +1549,12 @@ nav.tabs [data-tab].g-off{display:none}
           <div class="tbl-wrap" style="flex:1;min-height:0;overflow:auto"><table id="baTbl" style="font-size:13px;width:100%"><thead><tr><th title="勾＝材料改用鼎新展開；不勾＝材料保留系統（工序照樣轉入）">用鼎新材料</th><th>成品</th><th>處理</th><th>注意</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
           <div id="baMsg"></div>
           <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><span class="muted" style="font-size:12px;margin-right:auto">預設不勾：鼎新展開停在半成品（鼎新 BOM 不完整），或成本變化超過 ±10%。刪除重複、改名、工序轉入不受勾選影響。</span><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
+        <dialog id="fmDlg" style="width:calc(100vw - 24px);max-width:none;height:calc(100vh - 24px);max-height:none;display:none;flex-direction:column;padding:16px"><h3 style="margin-top:0">工序轉回材料（BOM 成本）</h3>
+          <p class="muted" style="font-size:13px" id="fmInfo"></p>
+          <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><input id="fmQ" placeholder="搜尋品號、名稱" style="max-width:260px;margin:0"><button class="btn sm" type="button" id="fmAllP">勾選全部鼎新採購件（P）</button><button class="btn sm" type="button" id="fmNone">全部不勾</button></div>
+          <div class="tbl-wrap" style="flex:1;min-height:0;overflow:auto"><table id="fmTbl" style="font-size:13px;width:100%"><thead><tr><th>轉回材料</th><th>品號</th><th>名稱／規格</th><th>鼎新屬性</th><th>成本資料庫分類</th><th>工序類別</th><th class="r">工序筆數</th><th class="r">成品數</th><th>注意</th></tr></thead><tbody id="fmRows"></tbody></table></div>
+          <div id="fmMsg"></div>
+          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><span class="muted" style="font-size:12px;margin-right:auto">勾選的品號：工序刪除、改成 BOM 材料行（用量照工序，單價照成本資料庫，所以成本不變）；已經是材料的只刪工序（解決重複計算）。成本資料庫分類改「材料」。</span><button class="btn" type="button" id="fmClose">關閉</button><button class="btn primary" type="button" id="fmGo" hidden>確認轉回（<span id="fmN">0</span> 個品號）</button></div></dialog>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
       </div>
     </div>
@@ -2518,6 +2525,27 @@ $("bomApplyBtn").addEventListener("click", async () => { msg("baMsg", ""); $("ba
 $("baGo").addEventListener("click", async () => { if (!(await ask("確定套用？BOM 成本的材料、製造費用會依上表更新，舊格式成品會刪除或改名（會留修改紀錄）。"))) return;
   try{ const j = await busy(() => baCall(false, baKeep())); BA = { j, sel: {} }; baRender(); $("baGo").hidden = true; BC.stale = true; flash("已套用鼎新 BOM。"); }catch(e){ msg("baMsg", e.message, "err"); } });
 $("baClose").addEventListener("click", () => $("baDlg").close());
+let FM = null; const FM_ATTR = { P:"P 採購件", M:"M 自製件", S:"S 託外加工", Y:"Y 虛設件" };
+async function fmCall(dry, codes){ const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/feetomat"), { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ token:S.token, dry, codes: codes || [] }) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
+function fmRender(){ const q = ($("fmQ").value || "").trim().toLowerCase(); const L = FM.list.filter(x => !q || (x.code + " " + x.name + " " + x.spec).toLowerCase().includes(q));
+  const n = FM.list.filter(x => FM.sel[x.code]).length; $("fmN").textContent = n;
+  $("fmInfo").textContent = (FM.hasAttr ? `鼎新屬性來自試算資料 ${FM.at ? new Date(FM.at).toLocaleString("zh-TW") : ""}` : "⚠ 試算資料裡沒有鼎新屬性，請先重新按「鼎新 BOM 同步試算」再打開這裡") + `｜工序對應 ${FM.list.length} 個品號，鼎新採購件 ${FM.list.filter(x => x.attr === "P").length} 個，同時也是材料（重複計算）${FM.list.filter(x => x.dup).length} 個；已勾 ${n} 個。`;
+  $("fmRows").innerHTML = L.map(x => { const warn = x.dup ? `${x.dup} 個成品同時列為材料（重複計算）` : (!x.known && FM.hasAttr ? "鼎新沒有這個品號" : "");
+    return `<tr${x.dup ? ' style="background:rgba(245,158,11,.14);box-shadow:inset 4px 0 0 #f59e0b"' : ""}><td style="text-align:center"><input type="checkbox" data-fm="${esc(x.code)}"${FM.sel[x.code] ? " checked" : ""}></td><td class="mono">${esc(x.code)}</td><td style="white-space:normal;min-width:180px">${esc(x.name)}${x.spec ? `<span class="sub">${esc(x.spec)}</span>` : ""}</td>
+      <td>${x.attr ? `<span class="chip${x.attr === "P" ? "" : " low"}">${esc(FM_ATTR[x.attr] || x.attr)}</span>` : '<span class="muted">—</span>'}</td><td>${esc(x.cat || "（不在成本資料庫）")}</td><td>${esc(x.kinds.join("、"))}</td><td class="r num">${x.fees}</td><td class="r num">${x.parents}</td><td style="font-size:12px;color:var(--bad);white-space:normal">${esc(warn)}</td></tr>`; }).join("") || `<tr><td colspan="9" class="muted">沒有符合的品號</td></tr>`; }
+$("fmBtn").addEventListener("click", async () => { msg("fmMsg", ""); $("fmRows").innerHTML = `<tr><td colspan="9" class="muted">讀取中…</td></tr>`; $("fmGo").hidden = true; $("fmDlg").showModal();
+  try{ const j = await fmCall(true); FM = { list: j.data.list, hasAttr: j.data.hasAttr, at: j.at, sel: {} }; FM.list.forEach(x => { if (x.attr === "P" || x.dup) FM.sel[x.code] = true; }); fmRender(); $("fmGo").hidden = false; }
+  catch(e){ $("fmRows").innerHTML = ""; msg("fmMsg", e.message, "err"); } });
+$("fmRows").addEventListener("change", e => { const c = e.target.closest("[data-fm]"); if (!c || !FM) return; FM.sel[c.dataset.fm] = c.checked; fmRender(); });
+$("fmQ").addEventListener("input", () => FM && fmRender());
+$("fmAllP").addEventListener("click", () => { if (!FM) return; FM.list.forEach(x => { if (x.attr === "P") FM.sel[x.code] = true; }); fmRender(); });
+$("fmNone").addEventListener("click", () => { if (!FM) return; FM.sel = {}; fmRender(); });
+$("fmGo").addEventListener("click", async () => { const codes = FM.list.filter(x => FM.sel[x.code]).map(x => x.code); if (!codes.length) return msg("fmMsg", "沒有勾選品號。", "err");
+  if (!(await ask(`確定把 ${codes.length} 個品號的工序轉回材料？（會留修改紀錄）`))) return;
+  try{ const j = await busy(() => fmCall(false, codes)); const d = j.data; msg("fmMsg", `✔ 已轉回：刪除工序 ${d.fees} 筆、新增材料行 ${d.mats} 筆、分類改為材料 ${d.cat} 項，影響 ${d.parents} 個成品。`, "ok"); $("fmGo").hidden = true; BC.stale = true;
+    const j2 = await fmCall(true); FM = { list: j2.data.list, hasAttr: j2.data.hasAttr, at: j2.at, sel: {} }; fmRender(); }catch(e){ msg("fmMsg", e.message, "err"); } });
+$("fmClose").addEventListener("click", () => $("fmDlg").close());
 $("dxDlX").addEventListener("click", () => { const b = Uint8Array.from(atob(DX_LAST.xlsx), c => c.charCodeAt(0)); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = DX_LAST.xname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 $("dxDl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + DX_LAST.text], { type: "text/plain;charset=utf-8" })); a.download = DX_LAST.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 function renderRcpts(){

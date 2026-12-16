@@ -2327,11 +2327,39 @@ function bomApplyDx_(J, opt) {
   BOMC_CACHE_ = null; rows.forEach(r => { if (r.to) r.after = bomCostOn_(r.to, today_()); });
   return { dry: false, rows, newCostItems: nc.map(x => x.code), synced: syncBomCosts_() };
 }
+/** 工序轉回材料：工序對應的品號其實是採購件 → 刪掉那些工序、改成 BOM 材料行（用量照工序；已經是材料的只刪工序），成本資料庫分類改「材料」。
+ *  J＝鼎新 BOM 同步試算的 JSON（attr：鼎新品號屬性）；opt.dry＝只列清單；opt.codes＝要轉的品號 */
+function feeToMatDx_(J, opt) {
+  opt = opt || {}; const A = (J && J.attr) || {}; const AK = {}; Object.keys(A).forEach(k => AK[k.toLowerCase()] = A[k]);
+  const ci = {}; readAll_('costItems').forEach(x => ci[String(x.code).toLowerCase()] = x);
+  let fees = readAll_('bomFees').map(noRow_); let bom = readAll_('bom').map(noRow_);
+  const has = {}; bom.forEach(l => has[l.parent + '\u0001' + String(l.code).toLowerCase()] = 1);
+  const G = {}; fees.forEach(f => { const c = String(f.srcItem || '').trim(); if (!c) return; const k = c.toLowerCase();
+    const g = G[k] = G[k] || { code: c, name: f.name, kind: {}, fees: 0, parents: {}, dup: 0 }; g.fees++; g.kind[f.kind] = 1; if (!g.parents[f.parent]) { g.parents[f.parent] = 1; if (has[f.parent + '\u0001' + k]) g.dup++; } });
+  const list = Object.values(G).map(g => { const a = AK[g.code.toLowerCase()] || {}; const c = ci[g.code.toLowerCase()] || {};
+    return { code: g.code, name: c.name || a.name || g.name, spec: c.spec || a.spec || '', attr: a.attr || '', known: !!AK[g.code.toLowerCase()], cat: c.cat || '', kinds: Object.keys(g.kind), fees: g.fees, parents: Object.keys(g.parents).length, dup: g.dup }; })
+    .sort((x, y) => (y.dup - x.dup) || ((y.attr === 'P') - (x.attr === 'P')) || x.code.localeCompare(y.code));
+  if (opt.dry) return { dry: true, list, hasAttr: Object.keys(A).length > 0 };
+  const want = {}; (opt.codes || []).forEach(c => want[String(c).toLowerCase()] = 1); if (!Object.keys(want).length) throw new Error('沒有勾選要轉回材料的品號。');
+  const at = nowStr_(), by = opt.by || '管理員'; const logs = {}; const newCi = []; let nf = 0, nm = 0;
+  const keepFees = [];
+  fees.forEach(f => { const k = String(f.srcItem || '').trim().toLowerCase(); if (!k || !want[k]) { keepFees.push(f); return; } nf++;
+    const hk = f.parent + '\u0001' + k; const code = String(f.srcItem).trim();
+    if (!has[hk]) { const q = Number(f.qty) || 0; const seq = bom.filter(l => l.parent === f.parent).reduce((m, l) => Math.max(m, Number(l.seq) || 0), 0) + 1;
+      bom.push({ parent: f.parent, seq, level: 1, virt: '', code, unitQty: q, useQty: q, base: 1, note: '由工序轉回' }); has[hk] = 1; nm++; }
+    if (!ci[k]) { const pr = Math.round((Number(f.price) || 0) * (1 + (Number(f.tax) || 0)) * 1e4) / 1e4; ci[k] = { code, name: f.name || code, spec: '', unit: 'pcs', price: pr, currency: 'TWD', cat: '材料', metal: '', priceDate: today_(), note: '由工序轉回', active: '是', updatedAt: at }; newCi.push(ci[k]); }
+    (logs[f.parent] = logs[f.parent] || []).push(code); });
+  const chg = []; readAll_('costItems').forEach(x => { if (want[String(x.code).toLowerCase()] && (x.cat === '生產' || x.cat === '生產外包')) { x.cat = '材料'; x.updatedAt = at; update_('costItems', x); chg.push(x.code); } });
+  writeAll_('bom', bom); writeAll_('bomFees', keepFees); if (newCi.length) append_('costItems', newCi);
+  append_('bomLog', Object.keys(logs).map(p => ({ at, parent: p, byName: by, summary: '工序轉回材料：' + [...new Set(logs[p])].join('、') })));
+  BOMC_CACHE_ = null; return { dry: false, fees: nf, mats: nm, cat: chg.length, newCostItems: newCi.map(x => x.code), parents: Object.keys(logs).length, synced: syncBomCosts_() };
+}
 /** 給「鼎新 BOM 同步試算」工具用（伺服器端呼叫，不對外）：BOM 成本裡的成品、我們的 BOM、成本資料庫 */
 function bomSyncInput_() {
   const heads = readAll_('bomHeads'); const bom = readAll_('bom');
   const parents = [...new Set(heads.map(h => h.parent).concat(bom.map(l => l.parent)))].filter(Boolean).sort();
-  return { at: nowStr_(), parents, heads: heads.map(h => ({ parent: h.parent, name: h.name })),
+  const feeCodes = [...new Set(readAll_('bomFees').map(f => String(f.srcItem || '').trim()).filter(Boolean))];
+  return { at: nowStr_(), parents, feeCodes, heads: heads.map(h => ({ parent: h.parent, name: h.name })),
     bom: bom.map(l => ({ parent: l.parent, seq: l.seq, level: l.level, virt: l.virt, code: l.code, unitQty: l.unitQty, useQty: l.useQty, base: l.base })),
     costItems: readAll_('costItems').map(c => ({ code: c.code, name: c.name, spec: c.spec, unit: c.unit, price: c.price, currency: c.currency, cat: c.cat })) };
 }
