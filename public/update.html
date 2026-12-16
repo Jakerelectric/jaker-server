@@ -43,7 +43,7 @@
 var UPD = location.pathname.replace(/\/+$/, "");
 var TOK = ""; if (/^\/erp\//.test(UPD)) { try { TOK = sessionStorage.getItem("inv.token") || ""; } catch (e) {} var be = document.getElementById("back"); if (be) { be.href = "/erp/"; be.textContent = "回到進銷存"; } }
 var HDR = TOK ? { "X-Token": TOK } : {};
-if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { bk.href = "/hr/"; bk.textContent = "回到人資系統"; } }   // 每個系統各自的更新入口（/pm/admin/update、/hr/admin/update）
+if (/^\/hr\//.test(UPD)) { var bk = document.getElementById("back"); if (bk) { bk.href = "/hr/#admin"; bk.textContent = "回到人資系統"; } }   // 每個系統各自的更新入口（/pm/admin/update、/hr/admin/update）
 
 (function(){
   var $ = function(id){ return document.getElementById(id); };

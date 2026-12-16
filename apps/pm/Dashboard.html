@@ -1575,7 +1575,7 @@ function openDialog(p){
   $("dlg").showModal(); $("f-name").focus();
 }
 $("btn-new").addEventListener("click", function(){ openDialog(null); });
-$("btn-update").addEventListener("click", function(){ window.open("/pm/admin/update", "_blank"); });
+$("btn-update").addEventListener("click", function(){ location.href = "/pm/admin/update"; });
 function normCode(s){ return String(s||"").trim().toUpperCase().replace(/\s+/g, ""); }
 function autoCode(){
   var dept = $("f-dept").value, max = 0;
