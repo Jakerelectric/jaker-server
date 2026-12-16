@@ -586,7 +586,7 @@ function payImport(d, after) {
     let head = [], rows = [], idCol = -1, nameCol = -1, map = {}, mul = {};
     const cur = new Map(d.rows.map(r => [String(r.emp_id).toUpperCase(), r]));
     // 預覽要跟「生效日那天」的設定比，不是跟今天比（例如補登 11 月的設定）
-    let at = null; box._eff = box._eff || ME.today.slice(0, 8) + '01';
+    let at = null; box._eff = box._eff || ((PAY_YM || ME.today.slice(0, 7)) + '-01');   // 預設用「每月薪資」正在看的月份第一天，避免補 11 月卻存成 12/1
     const loadAt = async () => { try { at = await api('empPayAt', { date: box._eff }); } catch (e) { at = null; } };
     const show = () => {
       const opts = [{ v: '', t: '（不匯入）' }].concat(head.map((h, i) => ({ v: String(i), t: h || ('第 ' + (i + 1) + ' 欄') })));
@@ -597,7 +597,7 @@ function payImport(d, after) {
       box._data = data;
       $('#pgo', box).disabled = !data.some(x => x.known && x.diff.length);
       $('#pm', box).innerHTML = !head.length ? '' :
-        '<div class="fg"><label class="f"><span>工號欄</span><select id="idc">' + opt(opts.slice(1), String(idCol)) + '</select></label><label class="f"><span>生效日（從哪一天開始用這些金額）</span><input type="date" id="pe" value="' + esc(box._eff) + '"></label></div>' +
+        '<div class="fg"><label class="f"><span>工號欄</span><select id="idc">' + opt(opts.slice(1), String(idCol)) + '</select></label><label class="f"><span>生效日（從哪一天開始用這些金額；' + esc(box._eff.slice(0, 7)) + ' 以後的試算才會用到）</span><input type="date" id="pe" value="' + esc(box._eff) + '"></label></div>' +
         '<h3>欄位對應</h3><div class="tw"><table><tr><th>薪資項目</th><th>Excel 欄位</th><th>換算</th></tr>' + d.items.map(it => '<tr><td>' + esc(it.name) + (it.kind === 'deduct' ? ' <span class="tag">扣項</span>' : '') + '</td><td><select data-map="' + it.code + '">' + opt(opts, map[it.code] === undefined ? '' : map[it.code]) + '</select></td><td><select data-mul="' + it.code + '" style="width:auto">' + opt([{ v: '1', t: '照填' }, { v: '30', t: '×30（日薪換月薪）' }], String(mul[it.code] || 1)) + '</select>' +
           (map[it.code] && /\/日|日薪/.test(head[map[it.code]]) && (mul[it.code] || 1) === 1 ? ' <span class="warnline">這欄看起來是日薪</span>' : '') + '</td></tr>').join('') + '</table></div>' +
         '<p class="note">注意：「勞保投保金額」「健保投保金額」「單位負擔」不是員工要扣的金額，不要對到勞保費、健保費；員工自付金額請依勞保局、健保署的繳費明細填。</p>' +
