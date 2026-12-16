@@ -122,6 +122,14 @@ module.exports = function payrollApi(h) {
       audit(c.me.id, '查看薪資設定一覽', '');
       return { items: its, rows };
     },
+    /** 某一天生效中的金額（匯入預覽用：生效日不是今天時，要跟「那一天」的設定比，才知道哪些要寫） */
+    async empPayAt(c, a) {
+      need(c);
+      const day = dateOrNull(a.date); if (!day) fail('請填日期。');
+      const out = {};
+      for (const e of Array.from(c.org.emps.values()).filter(e => e.status !== '離職')) out[String(e.emp_id).toUpperCase()] = await amountsOn(e.emp_id, day);
+      return out;
+    },
     async empPayGet(c, a) {
       need(c);
       const id = S(a.emp_id), e = c.org.emp(id); if (!e) fail('找不到這位同仁。');
