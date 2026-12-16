@@ -1248,6 +1248,8 @@ nav.tabs [data-tab].g-off{display:none}
       <div class="form-grid">
         <label class="f">成本資料庫 Excel<input id="biDb" type="file" accept=".xlsx"></label>
         <label class="f">BOM Excel（每個成品一個分頁）<input id="biBom" type="file" accept=".xlsx"></label>
+        <label class="f">新版次生效日（BOM 有變的成品會產生新版次，舊版保留）<input id="biVerEff" type="date"></label>
+        <label class="f">變更說明（選填）<input id="biVerNote" placeholder="例：2027 年度 BOM 更新"></label>
       </div>
       <div id="biPrev" style="margin-top:10px;font-size:13px"></div>
       <div id="biMsg"></div>
@@ -6351,16 +6353,26 @@ const bcHead = par => BC.d.bomHeads.find(h => h.parent === par) || { parent:par,
 const bcName = par => bcHead(par).name || bcItem(par)?.name || itemByCode(par)?.name || "";
 /** 製造費用（各工序）：某日的未稅單價（FEE:id 的修改紀錄），金額依「外包含稅／未稅」切換 */
 const bcFees = par => (BC.d.bomFees || []).filter(f => f.parent === par).sort((a,b) => a.seq - b.seq);
+/* ---------- BOM 版次 ---------- */
+const bcVers = par => (BC.d.bomVers || []).filter(v => v.parent === par).sort((a,b) => (Number(a.seq)||0) - (Number(b.seq)||0));
+function bcVerParse(v){ const V = bcVers(v.parent); if (v === V[V.length-1]) return { lines:bcLines(v.parent), fees:bcFees(v.parent) };
+  if (!v._p){ try{ v._p = { lines: JSON.parse(v.lines || "[]").map(l => ({ ...l, parent:v.parent })), fees: JSON.parse(v.fees || "[]").map(f => ({ ...f, parent:v.parent })) }; }catch(e){ v._p = { lines:[], fees:[] }; } } return v._p; }
+function bcVerPick(par, date){ const V = bcVers(par); if (!V.length) return null; const ok = V.filter(v => !v.effDate || String(v.effDate) <= date);
+  const s = (ok.length ? ok : V).slice().sort((a,b) => String(a.effDate||"").localeCompare(String(b.effDate||"")) || (Number(a.seq)||0) - (Number(b.seq)||0)); return ok.length ? s[s.length-1] : s[0]; }
+function bcVerAt(par, date){ const v = bcVerPick(par, date); const V = bcVers(par); if (!v || v === V[V.length-1]) return null; return bcVerParse(v); }
+function bcVerNext(ver, n){ const s = String(ver || "").trim(); let m; if ((m = s.match(/^(.*?)(\d+)$/))) return m[1] + (Number(m[2]) + 1); if (/^[A-Y]$/i.test(s)) return String.fromCharCode(s.charCodeAt(0) + 1); return "V" + (n + 1); }
+const bcVerLabel = v => `${v.ver}｜${v.effDate ? "生效 " + v.effDate : "最早版本"}${v.note ? "｜" + v.note : ""}`;
 function bcFeePrice(f, date){ const A = BC.logBy[("fee:" + f.id).toLowerCase()] || []; const L = A.filter(x => String(x.effDate) <= date); if (L.length) return Number(L[L.length-1].newCost) || 0;
   if (A.length){ const e = A.slice().sort((a,b) => String(a.effDate).localeCompare(String(b.effDate)))[0]; return Number(e.oldCost) || 0; } return Number(f.price) || 0; }
 const bcTaxIncl = () => { try{ return (localStorage.getItem("bc.tax") || "incl") === "incl"; }catch(e){ return true; } };
-function bcCost(par, date, lines, feeList){
+function bcCost(par, date, lines, feeList, idPrice){
+  const VV = lines ? null : bcVerAt(par, date); if (VV){ lines = VV.lines; feeList = VV.fees; idPrice = true; }
   const tot = { 貴重材料:0, 材料:0, 生產:0, 生產外包:0, 其他:0 }; const miss = [];
   const L = (lines || bcLines(par)).map(l => { const p = bcPrice(l.code, date); const c = p.c || {};
     const amt = p.v == null ? 0 : (Number(l.useQty)||0) * (l.base === "" || l.base == null ? 1 : Number(l.base)) * p.v;
     const cat = BC_CATS.includes(c.cat) ? c.cat : "其他"; tot[cat] += amt; if (p.v == null || p.missing) miss.push(l.code + (p.noRate && p.orig != null ? `（${p.cur} 沒有設定匯率）` : ""));
     return { ...l, c, price:p.v, cur:p.cur, orig:p.orig, amt, cat, missing:p.missing }; });
-  const FE = (feeList || bcFees(par)).map(f => { const unit = f.id && !feeList ? bcFeePrice(f, date) : Number(f.price) || 0; const k = f.kind === "生產外包" ? "生產外包" : "生產";
+  const FE = (feeList || bcFees(par)).map(f => { const unit = f.id && (!feeList || idPrice) ? bcFeePrice(f, date) : Number(f.price) || 0; const k = f.kind === "生產外包" ? "生產外包" : "生產";
     const mul = k === "生產外包" && bcTaxIncl() ? 1 + (Number(f.tax) || 0) : 1; const amt = (Number(f.qty) || 0) * unit * mul; tot[k] += amt; return { ...f, unit, unitShow: unit * mul, amt }; });
   const total = Object.values(tot).reduce((s,v) => s + v, 0);
   return { lines:L, fees:FE, tot, total, miss };
@@ -6424,12 +6436,19 @@ function renderBcB(){
   if (!par && !ed){ $("bcBBody").innerHTML = `<div class="empty">選一個成品品號看它的 BOM 與成本。</div>`; return; }
   const exists = bcParents().includes(par);
   if (!ed && !exists){ $("bcBBody").innerHTML = `<div class="empty">${esc(par)} 還沒有 BOM。${bcCan() ? "按「新增 BOM」建立。" : ""}</div>`; return; }
-  const r = bcCost(par, d, ed ? ed.lines : null, ed ? ed.fees : null); const h = ed || bcHead(par); const pr = bcPrices(r.total);
+  const VS = bcVers(par); const vAuto = bcVerPick(par, d); const vSel = !ed && BC.ver ? VS.find(v => String(v.seq) === String(BC.ver)) : null; const vShow = ed ? VS[VS.length-1] : (vSel || vAuto);
+  const vOld = !ed && vShow && vShow !== VS[VS.length-1];
+  const r = ed ? bcCost(par, d, ed.lines, ed.fees) : vSel ? bcCost(par, d, bcVerParse(vSel).lines, bcVerParse(vSel).fees, true) : bcCost(par, d); const h = ed || bcHead(par); const pr = bcPrices(r.total);
   const kpi = (l, v, s) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${s ? `<div class="kpi-s">${s}</div>` : ""}</div>`;
   let html = ed ? `<div class="panel" style="margin-bottom:12px"><div class="form-grid">
       <label class="f">成品品號<input id="beParent" value="${esc(ed.parent)}"></label><label class="f">名稱<input id="beName" value="${esc(ed.name||"")}"></label>
       <label class="f" style="grid-column:span 2">備註<input id="beNote" value="${esc(ed.note||"")}"></label></div></div>`
     : `<div class="row" style="align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0" class="mono">${esc(par)}</h3><span>${esc(h.name || bcName(par))}</span>${h.note ? `<span class="muted">${esc(h.note)}</span>` : ""}<span style="flex:1"></span><span class="muted" style="font-size:12px">${h.updatedAt ? `最後修改 ${esc(h.updatedAt)} ${esc(h.byName||"")}` : ""}</span></div>`;
+  if (!ed) html += `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><span style="font-size:13px">版次</span>
+      <select id="bvSel" style="width:auto;max-width:420px;margin:0"><option value="">依估算日期${vAuto ? "（" + esc(vAuto.ver) + "）" : ""}</option>${VS.slice().reverse().map(v => `<option value="${esc(v.seq)}"${String(BC.ver) === String(v.seq) ? " selected" : ""}>${esc(bcVerLabel(v))}</option>`).join("")}</select>
+      ${VS.length > 1 ? '<button type="button" class="btn sm" id="bvCmp">比較版本</button>' : ""}
+      <span class="muted" style="font-size:12px">${vShow ? `${esc(vShow.src || "")} ${esc(vShow.at || "")} ${esc(vShow.byName || "")}${vShow.dxVer ? "｜鼎新版次 " + esc(vShow.dxVer) : ""}` : "還沒有版次紀錄（下次修改、匯入或套用鼎新時會把目前內容存成第一版）"}</span></div>`
+    + (vOld ? `<div class="msg" style="margin-bottom:8px;background:rgba(245,158,11,.14);box-shadow:inset 4px 0 0 #f59e0b">正在看舊版 <b>${esc(vShow.ver)}</b>（${vShow.effDate ? "生效 " + esc(vShow.effDate) : "最早版本"}），唯讀；按「修改」會改最新版 ${esc(VS[VS.length-1].ver)}。</div>` : "");
   html += `<div class="kpi-row bc-kpi" style="margin-bottom:12px">${BC_CATS.map(k => kpi(k, fmt(r.tot[k], 2), pct(r.tot[k], r.total))).join("")}${kpi("總成本", fmt(r.total, 2), d)}${kpi(esc(BC.d.calc.n2), fmt(pr.p2, 2), "總成本 ÷ " + BC.d.calc.fx + " × " + BC.d.calc.m2)}</div>`;
   if (r.miss.length) html += `<div class="msg err" style="margin-bottom:8px">${ed ? "這些編號在成本資料庫找不到或沒有單價，成本以 0 計：" : "沒有單價的項目（成本以 0 計）："}${esc([...new Set(r.miss)].join("、"))}</div>`;
   const cell = (i, k, v, w, t) => `<td><input data-be="${i}" data-k="${k}" value="${esc(v ?? "")}" ${t ? `type="${t}" step="any"` : ""} style="width:${w}px${t ? ";text-align:right" : ""}" ${k === "code" ? 'list="bcCiList"' : ""}></td>`;
@@ -6458,13 +6477,26 @@ function renderBcB(){
       || `<tr><td colspan="${ed ? 11 : 10}"><div class="empty" style="padding:8px">沒有製造費用。</div></td></tr>`)
     + `</tbody><tfoot><tr><td colspan="8" class="r"><b>製造費用合計</b></td><td class="r num"><b>${fmt(feeTot, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr><tr><td colspan="8" class="r"><b>總成本</b></td><td class="r num"><b>${fmt(r.total, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr></tfoot></table></div>`;
   if (ed) html += `<div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><button type="button" class="btn" id="bfAdd">＋ 新增工序</button><label class="f" style="margin:0">單價變更生效日<input type="date" id="bfEff" value="${esc(ed.feeEff || today())}" style="width:150px"></label><span class="muted" style="font-size:12px">改了單價會留修改紀錄，選不同日期看成本時用當時的單價。</span></div>`;
+  if (ed){ const last = VS[VS.length-1]; if (!ed.vm) { ed.vm = "minor"; ed.ver = last ? bcVerNext(last.ver, VS.length) : (ed.orig ? "V2" : "V1"); ed.veff = ed.orig ? today() : ""; ed.vnote = ""; }
+    html += `<fieldset class="bc-fs"><legend>版次</legend><div class="row" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
+      ${ed.orig ? `<label class="row" style="gap:6px;font-size:14px"><input type="radio" name="bvMode" value="minor" ${ed.vm === "minor" ? "checked" : ""} style="width:auto;margin:0">小修正（不改版，直接改在 ${last ? esc(last.ver) : "V1"}）</label>
+      <label class="row" style="gap:6px;font-size:14px"><input type="radio" name="bvMode" value="new" ${ed.vm === "new" ? "checked" : ""} style="width:auto;margin:0">改版（舊版保留${last ? "" : "；目前內容會先存成 V1"}）</label>` : `<span class="muted" style="font-size:13px">新 BOM 的第一版</span>`}
+      ${ed.vm === "new" || !ed.orig ? `<label class="f" style="margin:0">版次<input id="bvVer" value="${esc(ed.ver)}" style="width:110px" placeholder="例：V2、B"></label>
+      <label class="f" style="margin:0">生效日<input type="date" id="bvEff" value="${esc(ed.veff)}" style="width:150px"></label>
+      <label class="f" style="margin:0;flex:1;min-width:200px">變更說明<input id="bvNote" value="${esc(ed.vnote)}" placeholder="例：中心導體改用 φ34.9 銅棒"></label>` : ""}</div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">改版後，估算日期在生效日之前的成本仍用舊版計算；BOM 明細可以切換版次、比較差異。版次名稱建議和鼎新（或圖面）一致。</p></fieldset>`; }
   if (ed) html += `<div id="beMsg"></div><div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn" id="beAdd">＋ 新增一行</button>${ed.orig ? `<button type="button" class="btn danger" id="beDel">刪除這份 BOM</button>` : ""}<span style="flex:1"></span><button type="button" class="btn" id="beCancel">取消</button><button type="button" class="btn primary" id="beSave">儲存</button></div>
     <p class="muted" style="font-size:12px">價格 ＝ 使用量 × 子件基數 × 單價。單價、品名、分類來自成本資料庫，這裡不能改；要改單價請到「成本資料庫」。</p>`;
   $("bcBBody").innerHTML = html;
   $("bcBBody").querySelectorAll("[data-bcci]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); bcOpenItem(a.dataset.bcci); }));
+  if ($("bvSel")) $("bvSel").addEventListener("change", () => { BC.ver = $("bvSel").value; renderBcB(); });
+  if ($("bvCmp")) $("bvCmp").addEventListener("click", () => bvCompare(par));
   if (!ed) return;
   bcCiOpts();
-  const B = $("bcBBody"); const syncHead = () => { ed.parent = $("beParent").value.trim(); ed.name = $("beName").value; ed.note = $("beNote").value; };
+  const B = $("bcBBody"); const syncHead = () => { ed.parent = $("beParent").value.trim(); ed.name = $("beName").value; ed.note = $("beNote").value;
+    if ($("bvVer")) { ed.ver = $("bvVer").value.trim(); ed.veff = $("bvEff").value; ed.vnote = $("bvNote").value; } };
+  B.querySelectorAll('[name="bvMode"]').forEach(x => x.addEventListener("change", () => { syncHead(); ed.vm = x.value; renderBcB(); }));
+  ["bvVer","bvEff","bvNote"].forEach(id => $(id) && $(id).addEventListener("input", syncHead));
   ["beParent","beName","beNote"].forEach(id => $(id).addEventListener("input", syncHead));
   B.querySelectorAll("[data-be]").forEach(el => el.addEventListener("change", () => { const l = ed.lines[el.dataset.be], k = el.dataset.k;
     if (k === "virt") l.virt = el.checked ? "N" : ""; else if (k === "code") l.code = el.value.trim(); else { l[k] = el.value === "" ? "" : Number(el.value); if (k === "unitQty" && (l.useQty === "" || l.useQty == null)) l.useQty = l[k]; }
@@ -6484,11 +6516,40 @@ function renderBcB(){
   $("beSave").addEventListener("click", async () => { syncHead();
     const lines = ed.lines.filter(l => String(l.code||"").trim()).map(l => ({ level:l.level, virt:l.virt, code:l.code, unitQty:l.unitQty, useQty:l.useQty, base:l.base, note:l.note || "" }));
     const fees = ed.fees.filter(f => String(f.name||"").trim()).map(f => ({ id:f.id || "", kind:f.kind, name:f.name, proc:f.proc || "", procName:f.procName || "", vendor:f.vendor || "", srcItem:f.srcItem || "", qty:f.qty, price:f.price, tax:f.tax, note:f.note || "" }));
-    try{ const r = await busy(() => call("saveBom", { parent:ed.parent, origParent:ed.orig || "", name:ed.name, note:ed.note, copyFrom:ed.copyFrom || "", lines, fees, feeEffDate: ed.feeEff || today() }));
+    const isNew = !ed.orig;
+    if ((ed.vm === "new" || isNew) && !String(ed.ver || "").trim()) return msg("beMsg", "請填版次。", "err");
+    try{ const r = await busy(() => call("saveBom", { parent:ed.parent, origParent:ed.orig || "", name:ed.name, note:ed.note, copyFrom:ed.copyFrom || "", lines, fees, feeEffDate: ed.feeEff || today(),
+        verMode: isNew ? "new" : ed.vm, ver: ed.ver, verEff: ed.veff, verNote: ed.vnote }));
       BC.edit = null; BC.par = r.parent; $("bcPar").value = r.parent; await bcReload(); flash(`已儲存 ${r.parent} 的 BOM（${r.count} 行），並留下修改紀錄。`); renderBcB(); }
     catch(err){ msg("beMsg", err.message, "err"); } });
 }
-$("bcPar").addEventListener("change", () => { BC.par = $("bcPar").value.trim(); renderBcB(); });
+$("bcPar").addEventListener("change", () => { BC.par = $("bcPar").value.trim(); BC.ver = ""; renderBcB(); });
+/** 比較兩個版次：材料（同編號合併用量）、工序（對應半成品或名稱）、兩版在估算日期的成本 */
+function bvCompare(par){
+  let dlg = $("bvDlg"); if (!dlg){ dlg = document.createElement("dialog"); dlg.id = "bvDlg"; dlg.style.cssText = "width:calc(100vw - 24px);max-width:1200px;height:calc(100vh - 24px);max-height:none;padding:16px"; document.body.appendChild(dlg); }
+  const V = bcVers(par); const d = $("bcDateB").value || today(); let a = V.length > 1 ? V[V.length-2].seq : V[0].seq, b = V[V.length-1].seq; let same = false;
+  const draw = () => { const A = V.find(v => String(v.seq) === String(a)), B = V.find(v => String(v.seq) === String(b)); const pa = bcVerParse(A), pb = bcVerParse(B);
+    const ca = bcCost(par, d, pa.lines, pa.fees, true), cb = bcCost(par, d, pb.lines, pb.fees, true);
+    const agg = L => { const m = {}; L.forEach(l => { const k = String(l.code).toLowerCase(); const q = (Number(l.useQty)||0) * (l.base === "" || l.base == null ? 1 : Number(l.base)); (m[k] = m[k] || { code:l.code, q:0, amt:0 }); m[k].q += q; m[k].amt += l.amt || 0; }); return m; };
+    const ma = agg(ca.lines), mb = agg(cb.lines); const keys = [...new Set([...Object.keys(ma), ...Object.keys(mb)])];
+    const st = (x, y) => !x ? ["新增", "var(--ok)"] : !y ? ["刪除", "var(--bad)"] : Math.abs(x.q - y.q) > 1e-9 ? ["用量變動", "var(--warn)"] : ["相同", "var(--muted)"];
+    const mrows = keys.map(k => { const x = ma[k], y = mb[k]; const [t, c] = st(x, y); return { k, x, y, t, c }; }).filter(r => same || r.t !== "相同").sort((p, q) => p.t.localeCompare(q.t));
+    const fk = f => String(f.srcItem || f.name || "").toLowerCase() + "|" + f.kind; const fa = {}, fb = {}; ca.fees.forEach(f => fa[fk(f)] = f); cb.fees.forEach(f => fb[fk(f)] = f);
+    const frows = [...new Set([...Object.keys(fa), ...Object.keys(fb)])].map(k => { const x = fa[k], y = fb[k]; const t = !x ? "新增" : !y ? "刪除" : (Number(x.qty) !== Number(y.qty) || Math.abs(x.unit - y.unit) > 1e-9) ? "變動" : "相同"; return { k, x, y, t }; }).filter(r => same || r.t !== "相同");
+    const nm = code => { const c = bcItem(code) || {}; return [c.name, c.spec].filter(Boolean).join(" "); };
+    const sel = (id, v) => `<select id="${id}" style="width:auto;margin:0">${V.slice().reverse().map(x => `<option value="${esc(x.seq)}"${String(x.seq) === String(v) ? " selected" : ""}>${esc(bcVerLabel(x))}</option>`).join("")}</select>`;
+    dlg.innerHTML = `<h3 style="margin-top:0">比較版次：${esc(par)} ${esc(bcName(par))}</h3>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">舊 ${sel("bvA", a)} → 新 ${sel("bvB", b)}<label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="bvSame" ${same ? "checked" : ""} style="width:auto;margin:0">也顯示相同的項目</label></div>
+      <div class="kpi-row bc-kpi" style="margin-bottom:10px"><div class="kpi"><div class="kpi-l">${esc(A.ver)} 成本（${esc(d)} 單價）</div><div class="kpi-v">${fmt(ca.total, 2)}</div></div><div class="kpi"><div class="kpi-l">${esc(B.ver)} 成本</div><div class="kpi-v">${fmt(cb.total, 2)}</div></div><div class="kpi"><div class="kpi-l">差異</div><div class="kpi-v" style="color:${cb.total > ca.total ? "var(--bad)" : "var(--ok)"}">${cb.total >= ca.total ? "+" : ""}${fmt(cb.total - ca.total, 2)}</div></div></div>
+      <div style="overflow:auto;max-height:calc(100vh - 300px)"><h4 style="margin:6px 0">材料</h4><table style="font-size:13px;width:100%"><thead><tr><th>狀態</th><th>材料編號</th><th>品名／規格</th><th class="r">${esc(A.ver)} 用量</th><th class="r">${esc(B.ver)} 用量</th><th class="r">${esc(A.ver)} 金額</th><th class="r">${esc(B.ver)} 金額</th></tr></thead><tbody>
+      ${mrows.map(r => `<tr><td style="color:${r.c};font-weight:600">${r.t}</td><td class="mono">${esc((r.x || r.y).code)}</td><td style="white-space:normal">${esc(nm((r.x || r.y).code))}</td><td class="r num">${r.x ? fmt(r.x.q, 6) : "—"}</td><td class="r num">${r.y ? fmt(r.y.q, 6) : "—"}</td><td class="r num">${r.x ? fmt(r.x.amt, 2) : "—"}</td><td class="r num">${r.y ? fmt(r.y.amt, 2) : "—"}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">材料沒有差異</td></tr>'}</tbody></table>
+      <h4 style="margin:14px 0 6px">製造費用（工序）</h4><table style="font-size:13px;width:100%"><thead><tr><th>狀態</th><th>類別</th><th>工序名稱</th><th>對應半成品</th><th class="r">${esc(A.ver)} 用量×單價</th><th class="r">${esc(B.ver)} 用量×單價</th><th class="r">${esc(A.ver)} 金額</th><th class="r">${esc(B.ver)} 金額</th></tr></thead><tbody>
+      ${frows.map(r => { const f = r.y || r.x; return `<tr><td style="font-weight:600;color:${r.t === "新增" ? "var(--ok)" : r.t === "刪除" ? "var(--bad)" : r.t === "變動" ? "var(--warn)" : "var(--muted)"}">${r.t}</td><td>${esc(f.kind)}</td><td>${esc(f.name)}</td><td class="mono">${esc(f.srcItem || "")}</td><td class="r num">${r.x ? fmt(r.x.qty, 4) + " × " + fmt(r.x.unit, 4) : "—"}</td><td class="r num">${r.y ? fmt(r.y.qty, 4) + " × " + fmt(r.y.unit, 4) : "—"}</td><td class="r num">${r.x ? fmt(r.x.amt, 2) : "—"}</td><td class="r num">${r.y ? fmt(r.y.amt, 2) : "—"}</td></tr>`; }).join("") || '<tr><td colspan="8" class="muted">工序沒有差異</td></tr>'}</tbody></table></div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn" id="bvClose">關閉</button></div>`;
+    $("bvA").addEventListener("change", e => { a = e.target.value; draw(); }); $("bvB").addEventListener("change", e => { b = e.target.value; draw(); });
+    $("bvSame").addEventListener("change", e => { same = e.target.checked; draw(); }); $("bvClose").addEventListener("click", () => dlg.close()); };
+  draw(); if (!dlg.open) dlg.showModal();
+}
 $("bcDateB").addEventListener("change", renderBcB);
 const bcCloneLines = par => bcLines(par).map(l => ({ level:l.level, virt:l.virt, code:l.code, unitQty:l.unitQty, useQty:l.useQty, base:l.base, note:l.note }));
 const bcCloneFees = (par, keepId) => bcFees(par).map(f => ({ id: keepId ? f.id : "", kind:f.kind, name:f.name, proc:f.proc, procName:f.procName, vendor:f.vendor, srcItem:f.srcItem, qty:f.qty, price:f.price, tax:f.tax, note:f.note }));
@@ -6649,14 +6710,14 @@ async function biPreview(){ $("biGo").disabled = true; BC.imp = null; msg("biMsg
     if (P.warn.length) out.push(`<details><summary class="muted" style="font-size:12px;cursor:pointer">⚠ 需要注意的地方（${P.warn.length}）</summary>${P.warn.map(w => `<div class="muted" style="font-size:12px">• ${esc(w)}</div>`).join("")}</details>`);
     $("biPrev").innerHTML = out.map(x => `<div style="margin-bottom:6px">${x}</div>`).join(""); $("biGo").disabled = false; }
   catch(err){ $("biPrev").innerHTML = ""; msg("biMsg", err.message, "err"); } }
-$("bcImport").addEventListener("click", () => { $("biDb").value = ""; $("biBom").value = ""; $("biPrev").innerHTML = ""; msg("biMsg",""); $("biGo").disabled = true; $("bcImpDlg").showModal(); });
+$("bcImport").addEventListener("click", () => { $("biDb").value = ""; $("biBom").value = ""; $("biVerEff").value = today(); $("biVerNote").value = ""; $("biPrev").innerHTML = ""; msg("biMsg",""); $("biGo").disabled = true; $("bcImpDlg").showModal(); });
 ["biDb","biBom"].forEach(id => $(id).addEventListener("change", biPreview));
 $("biCancel").addEventListener("click", () => $("bcImpDlg").close());
 $("biGo").addEventListener("click", async () => { const P = BC.imp; if (!P) return; const done = [];
   try{
     if (P.db){ for (let i = 0; i < P.db.length; i += 400){ const r = await busy(() => call("importCostItems", { rows:P.db.slice(i, i + 400) })); done.push(`資料庫新增 ${r.add}、更新 ${r.upd}（單價變更 ${r.chg}）` + (r.made ? `，新建品號 ${r.made}` : "")); } }
     if (P.extra && P.extra.length){ const r = await busy(() => call("importCostItems", { rows:P.extra })); done.push(`自動新增成本項目 ${r.add}`); }
-    if (P.boms){ const r = await busy(() => call("importBoms", { boms:P.boms })); done.push(`BOM ${r.count} 個、${r.lines} 行`); }
+    if (P.boms){ const r = await busy(() => call("importBoms", { boms:P.boms, verEff: $("biVerEff").value || today(), verNote: $("biVerNote").value.trim() })); done.push(`BOM ${r.count} 個、${r.lines} 行（新版次 ${r.newVers || 0} 個）`); }
     $("bcImpDlg").close(); await bcReload(); flash("匯入完成：" + done.join("；")); bcRender();
   }catch(err){ msg("biMsg", (done.length ? "已完成：" + done.join("；") + "。" : "") + err.message, "err"); } });
 /* ====================== 月結明細：每月已出貨銷貨單的金額與出口報單號碼 ====================== */

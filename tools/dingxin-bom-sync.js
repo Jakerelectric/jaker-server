@@ -50,6 +50,11 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   const feeCodes = [...new Set([...(inp.feeCodes || []), ...(inp.costItems || []).filter(c => c.cat === '生產' || c.cat === '生產外包').map(c => c.code)].map(t).filter(Boolean))];
   const IT = {}; (await byCodes([...new Set([...allCodes, ...feeCodes])], L => pool.request().query(`SELECT MB001, MB002, MB003, MB004, MB025 FROM INVMB WITH (NOLOCK) WHERE MB001 IN (${L})`).then(r => r.recordset)))
     .forEach(r => IT[K(r.MB001)] = { name: t(r.MB002), spec: t(r.MB003), unit: t(r.MB004), attr: t(r.MB025) });
+  // BOMMC（BOM 主件資料）：找版次欄位用 —— 全部欄位都抓，寫進 JSON 與文字報告
+  const MC = {}; let mcCols = [];
+  try { (await byCodes(parents, L => pool.request().query(`SELECT * FROM BOMMC WITH (NOLOCK) WHERE MC001 IN (${L})`).then(r => r.recordset))).forEach(r => {
+    if (!mcCols.length) mcCols = Object.keys(r); const o = {}; Object.keys(r).forEach(k => { const v = r[k]; o[k] = v instanceof Date ? v.toISOString().slice(0, 10) : (typeof v === 'string' ? v.trim() : v); }); MC[K(r.MC001)] = o; }); }
+  catch (e) { log('BOMMC 讀取失敗：' + (e && e.message || e)); }
   const RT = {}; (await byCodes(allCodes, L => pool.request().query(`SELECT f.MF001, f.MF002, f.MF003, f.MF004, f.MF005, f.MF006, f.MF007, f.MF008, f.CREATE_DATE, w.MW002 AS PN
       FROM BOMMF f WITH (NOLOCK) LEFT JOIN CMSMW w WITH (NOLOCK) ON w.MW001 = f.MF004 WHERE f.MF001 IN (${L})`).then(r => r.recordset)))
     .forEach(r => { const k = K(r.MF001); const rc = t(r.MF002); ((RT[k] ||= {})[rc] ||= []).push({ seq: t(r.MF003), proc: t(r.MF004), pn: t(r.PN), kind: t(r.MF005) === '2' ? '委外' : '廠內', line: t(r.MF006), lineName: t(r.MF007), note: t(r.MF008), at: t(r.CREATE_DATE) }); });
@@ -119,6 +124,8 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   log(`鼎新有 BOM：${tot.has} / ${parents.length} 個成品`);
   log(`材料比對：相同 ${tot.same}、用量不同 ${tot.diff}、只在鼎新 ${tot.onlyDx}、只在系統 ${tot.onlyUs}`);
   log(`展開後工序：${tot.steps} 筆`);
+  if (mcCols.length) { log('BOMMC 欄位（找版次用）：' + mcCols.join(', '));
+    Object.values(MC).slice(0, 3).forEach(o => log('  範例 ' + o.MC001 + '：' + mcCols.filter(k => o[k] !== '' && o[k] != null && !/^(COMPANY|CREATOR|USR_GROUP|FLAG|MODIFIER)$/i.test(k)).map(k => k + '=' + String(o[k]).slice(0, 20)).join('；'))); }
   const wb = XLSX.utils.book_new();
   const note = [['鼎新 BOM 同步試算（只讀，沒有改任何資料）'], ['產生時間', new Date().toLocaleString('zh-TW')], ['範圍', '系統「BOM 成本」裡已有的成品，共 ' + parents.length + ' 個'], [],
     ['展開方式', '從鼎新 BOM（只取目前有效的）往下展開：有自己 BOM 的半成品一路拆到採購料；用量＝上層用量 × 組成用量 ÷ 底數 ×（1＋損耗率%）'],
@@ -134,9 +141,10 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   add(S4, '系統生產外包行', [18, 20, 20, 24, 10, 10, 10, 12, 6]);
   XLSX.writeFile(wb, XFILE);
   // 給「套用鼎新 BOM」用：每個成品展開後的材料與工序（JSON）
-  const J = { at: new Date().toISOString(), parents: {}, attr: {} };
+  const J = { at: new Date().toISOString(), parents: {}, attr: {}, mcCols };
+  const VERF = process.env.DINGXIN_BOM_VER_FIELD || '';
   feeCodes.forEach(c => { const x = IT[K(c)]; J.attr[c] = x ? { attr: x.attr, name: x.name, spec: x.spec, unit: x.unit } : { attr: '', missing: true }; });
-  for (const p of parents) { const R = res[p]; J.parents[p] = { has: R.has, mats: Object.values(R.mats).map(m => ({ code: m.code, name: m.name, spec: m.spec, unit: m.unit, attr: m.attr, qty: m.qty, via: [...m.via].join('；') })),
+  for (const p of parents) { const R = res[p]; const mc = MC[K(p)] || null; J.parents[p] = { has: R.has, mc, ver: VERF && mc && mc[VERF] != null ? String(mc[VERF]).trim() : '', mats: Object.values(R.mats).map(m => ({ code: m.code, name: m.name, spec: m.spec, unit: m.unit, attr: m.attr, qty: m.qty, via: [...m.via].join('；') })),
     steps: R.steps.map(s => ({ level: s.level, item: s.item, itemName: s.itemName, route: s.route, seq: s.seq, proc: s.proc, pn: s.pn, kind: s.kind, line: s.lineName || s.line, note: s.note, mult: s.mult, price: s.price, priceDate: s.priceDate, vendor: s.vendor })) }; }
   fs.writeFileSync(path.join(DATA, 'dingxin-bom-sync.json'), JSON.stringify(J), 'utf8');
   await pool.close();
