@@ -2304,12 +2304,16 @@ function bomApplyDx_(J, opt) {
       F.push({ parent: p, id: 'F' + (Date.now() + seq).toString(36) + seq, seq: ++seq, kind: c.cat, name: c.name || l.code, proc: s0 ? s0.proc : '', procName: s0 ? (s0.pn || '') : '', vendor: s0 ? (s0.line || '') : '',
         srcItem: l.code, qty: r4(q), price: out ? r4(pr / 1.05) : r4(pr), tax: out ? 0.05 : 0, note: st.length > 1 ? '鼎新途程：' + st.map(s => s.pn + '(' + s.kind + ')').join('、') : '' }); conv++; });
     // 鼎新途程有、系統沒有的工序
+    const matHas = {}; matLines.forEach(l => matHas[String(l.code).toLowerCase()] = 1);
     (D.steps || []).forEach(s => { if (F.some(f => String(f.srcItem).toLowerCase() === String(s.item).toLowerCase())) return;
+      if (matHas[String(s.item).toLowerCase()]) return;   // 已經轉回材料（採購件）的，不再加工序
       if (String(s.item).toLowerCase() === String(src).toLowerCase() || String(s.item).toLowerCase() === String(p).toLowerCase()) { /* 成品本身的工序也加 */ }
       F.push({ parent: p, id: 'F' + (Date.now() + seq).toString(36) + seq, seq: ++seq, kind: s.kind === '委外' ? '生產外包' : '生產', name: (s.itemName || s.item) + '－' + (s.pn || s.proc) + (s.note ? '（' + s.note + '）' : ''),
         proc: s.proc || '', procName: s.pn || '', vendor: s.line || '', srcItem: s.item, qty: r4(s.mult || 1), price: s.price != null ? r4(s.price) : 0, tax: s.kind === '委外' ? 0.05 : 0, note: '鼎新途程新增' + (s.price == null ? '，請補金額' : '（委外單價 ' + s.priceDate + '）') }); fromDx++; });
     // 3) 材料
     const sysMats = matLines.map((l, i) => Object.assign({}, l, { seq: i + 1 }));
+    const mk = A => A.map(m => String(m.code).toLowerCase() + '=' + Math.round((Number(m.qty != null ? m.qty : m.useQty) || 0) * (m.qty != null ? 1 : (m.base === '' || m.base == null ? 1 : Number(m.base))) * 1e6)).sort().join('|');
+    const matSame = !D.has || mk(D.mats || []) === mk(matLines);
     let mats = sysMats, matAct = '材料不變（鼎新沒有 BOM）', inc = [], newM = [];
     if (D.has) { const dxMats = (D.mats || []).map((m, i) => ({ parent: p, seq: i + 1, level: 1, virt: '', code: m.code, unitQty: m.qty, useQty: m.qty, base: 1, note: m.via && m.via !== '（成品直接用）' ? '經 ' + m.via : '' }));
       // 鼎新展開停在半成品（3 開頭、不是採購件、鼎新沒有再往下的 BOM）→ 鼎新 BOM 不完整
@@ -2319,7 +2323,7 @@ function bomApplyDx_(J, opt) {
       else { mats = dxMats; alt[p] = sysMats; newM.forEach(c => newCi[c.toLowerCase()] = cand[c.toLowerCase()]); matAct = '材料改用鼎新（' + matLines.length + ' → ' + mats.length + ' 項）'; } }
     bom = bom.filter(l => l.parent !== p).concat(mats); fees = fees.filter(f => f.parent !== p).concat(F);
     const r = rows.find(x => x.parent === (origOf[p] || p) && x.to === (origOf[p] || p));
-    const rec = { parent: src, to: p, has: !!D.has, kept: !!(D.has && alt[p] && mats === sysMats), inc, newMats: newM, action: (origOf[p] ? '改名為 ' + p + '；' : '') + matAct + '；工序 ' + conv + ' 筆轉入' + (fromDx ? '、鼎新新增 ' + fromDx + ' 筆' : ''), before: before[src] || 0,
+    const rec = { parent: src, to: p, has: !!D.has, matSame, same: !origOf[p] && conv === 0 && fromDx === 0 && matSame, kept: !!(D.has && alt[p] && mats === sysMats), inc, newMats: newM, action: (origOf[p] ? '改名為 ' + p + '；' : '') + matAct + '；工序 ' + conv + ' 筆轉入' + (fromDx ? '、鼎新新增 ' + fromDx + ' 筆' : ''), before: before[src] || 0,
       mats: mats.length, fees: F.length, missing: mats.filter(m => { const k = String(m.code).toLowerCase(); const c = ci[k]; return newCi[k] || (c && (c.price === '' || c.price == null)); }).map(m => m.code) };
     if (r) Object.assign(r, rec); else rows.push(rec);
     logs.push({ at, parent: p, byName: by, summary: '套用鼎新 BOM：' + rec.action });

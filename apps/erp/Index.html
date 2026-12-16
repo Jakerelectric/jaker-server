@@ -1552,7 +1552,7 @@ nav.tabs [data-tab].g-off{display:none}
           <p class="muted" style="font-size:13px" id="baInfo"></p>
           <div class="tbl-wrap" style="flex:1;min-height:0;overflow:auto"><table id="baTbl" style="font-size:13px;width:100%"><thead><tr><th title="勾＝材料改用鼎新展開；不勾＝材料保留系統（工序照樣轉入）">用鼎新材料</th><th>成品</th><th>處理</th><th>注意</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
           <div id="baMsg"></div>
-          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><span class="muted" style="font-size:12px;margin-right:auto">預設不勾：鼎新展開停在半成品（鼎新 BOM 不完整），或成本變化超過 ±10%。刪除重複、改名、工序轉入不受勾選影響。</span><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
+          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><label class="row" style="gap:6px;font-size:12px;margin-right:12px"><input type="checkbox" id="baShowSame" style="width:auto;margin:0">顯示已經和鼎新一致的成品</label><span class="muted" style="font-size:12px;margin-right:auto">預設不勾：鼎新展開停在半成品（鼎新 BOM 不完整），或成本變化超過 ±10%。刪除重複、改名、工序轉入不受勾選影響。</span><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
         <dialog id="fmDlg" style="width:calc(100vw - 24px);max-width:none;height:calc(100vh - 24px);max-height:none;display:none;flex-direction:column;padding:16px"><h3 style="margin-top:0">工序轉回材料（BOM 成本）</h3>
           <p class="muted" style="font-size:13px" id="fmInfo"></p>
           <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><input id="fmQ" placeholder="搜尋品號、名稱" style="max-width:260px;margin:0"><button class="btn sm" type="button" id="fmAllP">勾選全部鼎新採購件（P）</button><button class="btn sm" type="button" id="fmNone">全部不勾</button></div>
@@ -2510,19 +2510,21 @@ async function baCall(dry, keep){ const r = await fetch((ERP_API || "/erp/api").
 function baDx(r){ return r.kept ? r.afterAlt : r.after; }
 function baSys(r){ return r.kept ? r.after : (r.afterAlt ?? r.after); }
 function baPct(r){ if (baDx(r) == null) return 0; const b = r.before || 0, a = baDx(r) || 0; return b ? (a - b) / b : (a ? 1 : 0); }
-function baInit(j){ BA = { j, sel: {} }; j.data.rows.forEach(r => { if (r.to && r.has) BA.sel[r.to] = !(r.inc || []).length && Math.abs(baPct(r)) <= 0.1; }); baRender(); }
+function baInit(j){ BA = { j, sel: {} }; j.data.rows.forEach(r => { if (r.to && r.has) BA.sel[r.to] = !r.matSame && !(r.inc || []).length && Math.abs(baPct(r)) <= 0.1; }); baRender(); }
 function baKeep(){ return BA.j.data.rows.filter(r => r.to && r.has && !BA.sel[r.to]).map(r => r.to); }
 function baRender(){ const j = BA.j, R = j.data.rows, dry = j.data.dry;
   const aft = r => !r.to ? 0 : dry && r.has ? (BA.sel[r.to] ? baDx(r) : baSys(r)) : (r.after || 0);
   const nw = new Set(); R.forEach(r => { if (r.to && r.has && (dry ? BA.sel[r.to] : !r.kept)) (r.newMats || []).forEach(c => nw.add(c)); });
   const ch = R.filter(r => r.to && Math.abs(aft(r) - (r.before || 0)) > 0.005).length; const nsel = R.filter(r => r.to && r.has && (dry ? BA.sel[r.to] : !r.kept)).length;
-  $("baInfo").textContent = `試算資料：${new Date(j.at).toLocaleString("zh-TW")}｜${R.length} 個成品，${R.filter(r => !r.to).length} 個刪除；鼎新有 BOM 的 ${R.filter(r => r.to && r.has).length} 個中，材料改用鼎新 ${nsel} 個；成本有變的 ${ch} 個；成本資料庫新增 ${nw.size} 項材料（單價空白，要補）${nw.size ? "：" + [...nw].join("、") : ""}。金額為今天的成本、外包含稅。` + (dry ? "" : "　✔ 已套用。");
-  $("baRows").innerHTML = R.map(r => { const a = aft(r), d = a - (r.before || 0); const on = dry ? BA.sel[r.to] : !r.kept;
+  $("baInfo").textContent = `試算資料：${new Date(j.at).toLocaleString("zh-TW")}｜${R.length} 個成品（${R.filter(r => r.same).length} 個已經和鼎新一致${$("baShowSame").checked ? "" : "，沒列出"}），${R.filter(r => !r.to).length} 個刪除；鼎新有 BOM 的 ${R.filter(r => r.to && r.has).length} 個中，材料改用鼎新 ${nsel} 個；成本有變的 ${ch} 個；成本資料庫新增 ${nw.size} 項材料（單價空白，要補）${nw.size ? "：" + [...nw].join("、") : ""}。金額為今天的成本、外包含稅。` + (dry ? "" : "　✔ 已套用。");
+  const showSame = $("baShowSame").checked;
+  $("baRows").innerHTML = R.filter(r => showSame || !r.same).map(r => { const a = aft(r), d = a - (r.before || 0); const on = dry ? BA.sel[r.to] : !r.kept;
     const warn = [ (r.inc || []).length ? "鼎新停在半成品 " + r.inc.join("、") + "（鼎新沒往下建 BOM）" : "", r.has && r.to && Math.abs(baPct(r)) > 0.1 ? "用鼎新材料成本 " + (baPct(r) > 0 ? "+" : "") + Math.round(baPct(r) * 100) + "%" : "" ].filter(Boolean).join("；");
     const act = r.has && dry ? String(r.action).replace(/材料(改用鼎新|保留系統)[^；]*/, on ? "材料改用鼎新（" + (r.kept ? r.matsAlt : r.mats) + " 項）" : "材料保留系統（" + (r.kept ? r.mats : r.matsAlt) + " 項）") : r.action;
     return `<tr${warn ? ' style="background:rgba(245,158,11,.14);box-shadow:inset 4px 0 0 #f59e0b"' : ""}><td style="text-align:center">${r.to && r.has ? `<input type="checkbox" data-ba="${esc(r.to)}"${on ? " checked" : ""}${dry ? "" : " disabled"}>` : ""}</td><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td class="ba-act" style="font-size:12px">${esc(act)}</td><td class="ba-warn" style="font-size:12px;color:var(--bad)">${esc(warn)}</td><td class="r num">${r.to && r.has && dry ? (on === !r.kept ? r.mats : r.matsAlt) : (r.mats ?? "")}</td><td class="r num">${r.fees ?? ""}</td>
       <td class="r num">${fmt(r.before || 0, 2)}</td><td class="r num">${r.to ? fmt(a, 2) + (Math.abs(d) > 0.005 ? `<span class="sub" style="color:${d > 0 ? "var(--bad)" : "var(--ok)"}">${d > 0 ? "+" : ""}${fmt(d, 2)}</span>` : "") : "—"}</td>
       <td class="mono" style="font-size:11px">${on || !r.has ? esc((r.missing || []).join("、")) : ""}</td></tr>`; }).join(""); }
+$("baShowSame").addEventListener("change", () => BA && baRender());
 $("baRows").addEventListener("change", e => { const c = e.target.closest("[data-ba]"); if (!c || !BA) return; BA.sel[c.dataset.ba] = c.checked; baRender(); });
 $("bomApplyBtn").addEventListener("click", async () => { msg("baMsg", ""); $("baRows").innerHTML = `<tr><td colspan="9" class="muted">試算中…</td></tr>`; $("baGo").hidden = true; $("baDlg").showModal();
   try{ const j = await baCall(true); baInit(j); $("baGo").hidden = false; }catch(e){ $("baRows").innerHTML = ""; msg("baMsg", e.message, "err"); } });
