@@ -176,7 +176,7 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
 
   // 鼎新工具（只讀）：管理員在網頁上執行試算／抽樣，不用到主機按 bat。結果文字直接回傳
   const DX_TOOLS = { mo: ['dingxin-mo-sample.js', 'dingxin-mo-sample.txt'], all: ['dingxin-all-dryrun.js', 'dingxin-all-dryrun.txt'],
-    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'], costprobe: ['dingxin-cost-probe.js', 'dingxin-cost-probe.txt'], costcheck: ['dingxin-cost-check.js', 'dingxin-cost-check.txt', 'dingxin-cost-check.xlsx'], route: ['dingxin-route-probe.js', 'dingxin-route-probe.txt'] };
+    sales: ['dingxin-sales-dryrun.js', 'dingxin-sales-dryrun.txt'], rename: ['dingxin-rename-list.js', 'dingxin-rename-report.txt'], test: ['dingxin-test.js', 'dingxin-test.txt'], costprobe: ['dingxin-cost-probe.js', 'dingxin-cost-probe.txt'], costcheck: ['dingxin-cost-check.js', 'dingxin-cost-check.txt', 'dingxin-cost-check.xlsx'], route: ['dingxin-route-probe.js', 'dingxin-route-probe.txt'], bomsync: ['dingxin-bom-sync.js', 'dingxin-bom-sync.txt', 'dingxin-bom-sync.xlsx'] };
   let dxBusy = false;
   app.post('/erp/dingxin/run', express.json({ limit: '10kb' }), async (req, res) => {
     const b = req.body || {}; const tool = DX_TOOLS[b.tool];
@@ -189,6 +189,10 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     const root = path.resolve(__dirname, '..'); const outFile = path.join(root, 'data', tool[1]);
     const xlsxFile = tool[2] ? path.join(root, 'data', tool[2]) : '';
     try { fs.unlinkSync(outFile); } catch (e) {}   // 不要把上一次的結果當成這次的
+    if (b.tool === 'bomsync') {   // 試算要用到系統裡的 BOM：先寫成檔案給工具讀
+      try { const inp = await run('bomSyncInput', () => rt.call('bomSyncInput_')); fs.mkdirSync(path.join(root, 'data'), { recursive: true }); fs.writeFileSync(path.join(root, 'data', 'bomsync-input.json'), JSON.stringify(inp), 'utf8'); }
+      catch (e) { dxBusy = false; return res.json({ ok: false, error: '讀取系統 BOM 失敗：' + String(e.message || e).slice(0, 200) }); }
+    }
     if (xlsxFile) try { fs.unlinkSync(xlsxFile); } catch (e) {}
     const args = [path.join(root, 'tools', tool[0])].concat(b.arg && /^\d{8}$/.test(String(b.arg)) ? [String(b.arg)] : []);
     require('child_process').execFile(process.execPath, args, { cwd: root, timeout: 5 * 60e3, maxBuffer: 20 * 1024 * 1024, windowsHide: true }, (err, stdout) => {

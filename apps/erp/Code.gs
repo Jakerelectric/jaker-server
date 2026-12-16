@@ -2242,6 +2242,14 @@ function costLoad_(u) {
     bomLog: readAll_('bomLog').slice(-800).map(noRow_), metal: readAll_('metalPrices').map(noRow_), calc: calcSettings_(),
     costLog: readAll_('costLog').map(noRow_), canEdit: perms_(u).buy };
 }
+/** 給「鼎新 BOM 同步試算」工具用（伺服器端呼叫，不對外）：BOM 成本裡的成品、我們的 BOM、成本資料庫 */
+function bomSyncInput_() {
+  const heads = readAll_('bomHeads'); const bom = readAll_('bom');
+  const parents = [...new Set(heads.map(h => h.parent).concat(bom.map(l => l.parent)))].filter(Boolean).sort();
+  return { at: nowStr_(), parents, heads: heads.map(h => ({ parent: h.parent, name: h.name })),
+    bom: bom.map(l => ({ parent: l.parent, seq: l.seq, level: l.level, virt: l.virt, code: l.code, unitQty: l.unitQty, useQty: l.useQty, base: l.base })),
+    costItems: readAll_('costItems').map(c => ({ code: c.code, name: c.name, spec: c.spec, unit: c.unit, price: c.price, currency: c.currency, cat: c.cat })) };
+}
 function saveCostCalc_(u, p) {
   needBuy_(u); const c = calcSettings_();
   ['fx', 'm1', 'm2'].forEach(k => { if (p[k] !== undefined) { const v = Number(p[k]); if (!(v > 0)) throw new Error('匯率與倍率要大於 0。'); c[k] = v; } });

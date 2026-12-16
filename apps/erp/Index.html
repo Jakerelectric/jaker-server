@@ -1536,6 +1536,7 @@ nav.tabs [data-tab].g-off{display:none}
           <button class="btn sm" data-dx="costprobe">成本健檢：欄位探查</button>
           <button class="btn sm primary" data-dx="costcheck">成本健檢（Excel）</button>
           <button class="btn sm" data-dx="route">BOM／途程探查</button>
+          <button class="btn sm primary" data-dx="bomsync">鼎新 BOM 同步試算（Excel）</button>
           <button class="btn sm" id="dxDl" hidden>下載結果</button>
           <button class="btn sm primary" id="dxDlX" hidden>下載 Excel</button>
         </div>
@@ -2478,7 +2479,7 @@ document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", 
   try {
     const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/run"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: S.token, tool }) });
     const j = await r.json(); if (!j.ok && !j.text) throw new Error(j.error || ("HTTP " + r.status));
-    DX_LAST = { name: "dingxin-" + tool + "-" + today() + ".txt", text: j.text || "", xlsx: j.xlsx || "", xname: "鼎新成本健檢-" + today() + ".xlsx" };
+    DX_LAST = { name: "dingxin-" + tool + "-" + today() + ".txt", text: j.text || "", xlsx: j.xlsx || "", xname: (tool === "bomsync" ? "鼎新BOM同步試算-" : "鼎新成本健檢-") + today() + ".xlsx" };
     $("dxOut").hidden = false; $("dxOut").textContent = DX_LAST.text; $("dxDl").hidden = !DX_LAST.text; $("dxDlX").hidden = !DX_LAST.xlsx;
     msg("dxMsg", j.error ? "執行有錯誤：" + j.error : "完成（" + b.textContent + "）。", j.error ? "err" : "ok");
   } catch (e) { msg("dxMsg", e.message, "err"); }
