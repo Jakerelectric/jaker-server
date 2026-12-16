@@ -1120,7 +1120,7 @@ nav.tabs [data-tab].g-off{display:none}
   <!-- 資材：BOM 成本（業務、採購看得到；採購修改） -->
   <section id="tab-bomc" hidden>
     <div class="sec-head"><h2>BOM 成本</h2>
-      <div class="tools"><div class="seg" id="bcTax" title="委外（生產外包）工序的金額要不要含 5% 營業稅"><button data-t="incl" aria-pressed="true">外包含稅</button><button data-t="ex" aria-pressed="false">外包未稅</button></div><div class="seg" id="bcMode"><button aria-pressed="true" data-m="a">成本分析</button><button aria-pressed="false" data-m="b">BOM 明細</button><button aria-pressed="false" data-m="c">成本資料庫</button><button aria-pressed="false" data-m="d">金屬價格</button></div></div>
+      <div class="tools"><div class="seg" id="bcMode"><button aria-pressed="true" data-m="a">成本分析</button><button aria-pressed="false" data-m="b">BOM 明細</button><button aria-pressed="false" data-m="c">成本資料庫</button><button aria-pressed="false" data-m="d">金屬價格</button></div></div>
     </div>
     <p class="muted" style="margin-top:-8px" id="bcIntro">每個成品攤平到 1 單位的材料、工錢（生產）、委外加工用量，乘上成本資料庫的單價得出估算成本。單價有修改紀錄，選不同日期就是那天的成本。只有業務和採購看得到；採購可以修改。</p>
     <div id="bcMsg"></div>
@@ -1130,6 +1130,7 @@ nav.tabs [data-tab].g-off{display:none}
         <input id="bcAQ" type="search" placeholder="搜尋品號、名稱" style="max-width:220px">
         <label class="row" style="font-size:13px;gap:6px">估算日期<input id="bcDate" type="date" style="width:auto"></label>
         <label class="row" style="font-size:13px;gap:6px">和這天比較<input id="bcCmp" type="date" style="width:auto"></label>
+        <div class="seg bc-tax" title="委外（生產外包）工序的金額要不要含 5% 營業稅；只影響生產外包工序"><button data-t="incl" aria-pressed="true">外包含稅</button><button data-t="ex" aria-pressed="false">外包未稅</button></div>
         <span class="muted" id="bcCalcTxt" style="font-size:13px"></span><button type="button" class="btn sm" id="bcCalcEdit" data-bcbuy hidden>修改</button>
         <span style="flex:1"></span>
         <button type="button" class="btn" id="bcImport" data-bcbuy hidden>從 Excel 匯入</button>
@@ -1145,6 +1146,7 @@ nav.tabs [data-tab].g-off{display:none}
       <div class="row" style="gap:10px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
         <input id="bcPar" list="bcParList" placeholder="輸入或選擇成品品號" style="max-width:260px"><datalist id="bcParList"></datalist>
         <label class="row" style="font-size:13px;gap:6px">估算日期<input id="bcDateB" type="date" style="width:auto"></label>
+        <div class="seg bc-tax" title="委外（生產外包）工序的金額要不要含 5% 營業稅；只影響生產外包工序"><button data-t="incl" aria-pressed="true">外包含稅</button><button data-t="ex" aria-pressed="false">外包未稅</button></div>
         <span style="flex:1"></span>
         <button type="button" class="btn" id="bcLogBtn">修改紀錄</button>
         <button type="button" class="btn" id="bcBExcel">匯出 Excel</button>
@@ -6322,8 +6324,8 @@ function bcRender(){
   if (!BC.d) return;
   if (BC.mode === "a") renderBcA(); if (BC.mode === "b") renderBcB(); if (BC.mode === "c") renderBcC(); if (BC.mode === "d") renderBcD();
 }
-function bcTaxPaint(){ const v = localStorage.getItem("bc.tax") || "incl"; $("bcTax").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === v)); }
-$("bcTax").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { try{ localStorage.setItem("bc.tax", b.dataset.t); }catch(e){} bcTaxPaint(); bcRender(); }));
+function bcTaxPaint(){ let v = "incl"; try{ v = localStorage.getItem("bc.tax") || "incl"; }catch(e){} document.querySelectorAll(".bc-tax button").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === v)); }
+document.querySelectorAll(".bc-tax button").forEach(b => b.addEventListener("click", () => { try{ localStorage.setItem("bc.tax", b.dataset.t); }catch(e){} bcTaxPaint(); bcRender(); }));
 bcTaxPaint();
 $("bcMode").querySelectorAll("button").forEach(b => b.addEventListener("click", async () => { if (BC.edit && !(await ask("BOM 還沒儲存，確定離開？"))) return; BC.edit = null; BC.mode = b.dataset.m; msg("bcMsg",""); bcRender(); }));
 /** 成本項目：成本資料庫優先，沒有就用庫存品號 */
@@ -6351,7 +6353,7 @@ const bcName = par => bcHead(par).name || bcItem(par)?.name || itemByCode(par)?.
 const bcFees = par => (BC.d.bomFees || []).filter(f => f.parent === par).sort((a,b) => a.seq - b.seq);
 function bcFeePrice(f, date){ const A = BC.logBy[("fee:" + f.id).toLowerCase()] || []; const L = A.filter(x => String(x.effDate) <= date); if (L.length) return Number(L[L.length-1].newCost) || 0;
   if (A.length){ const e = A.slice().sort((a,b) => String(a.effDate).localeCompare(String(b.effDate)))[0]; return Number(e.oldCost) || 0; } return Number(f.price) || 0; }
-const bcTaxIncl = () => (localStorage.getItem("bc.tax") || "incl") === "incl";
+const bcTaxIncl = () => { try{ return (localStorage.getItem("bc.tax") || "incl") === "incl"; }catch(e){ return true; } };
 function bcCost(par, date, lines, feeList){
   const tot = { 貴重材料:0, 材料:0, 生產:0, 生產外包:0, 其他:0 }; const miss = [];
   const L = (lines || bcLines(par)).map(l => { const p = bcPrice(l.code, date); const c = p.c || {};
@@ -6374,14 +6376,14 @@ function bcSumRows(){
 }
 function renderBcA(){
   const c = BC.d.calc, cmp = $("bcCmp").value;
-  $("bcCalcTxt").textContent = `美金匯率 ${c.fx}${Object.entries(c.rates || {}).map(([k, v]) => `、${k} ${v}`).join("")}｜${c.n2} ×${c.m2}`;
-  $("bcAHead").innerHTML = `<tr><th>成品品號</th><th>名稱</th>${BC_CATS.map(k => `<th class="r">${k}</th>`).join("")}<th class="r">總成本</th>${cmp ? `<th class="r">${esc(cmp)}<span class="sub">差異</span></th>` : ""}<th class="r">${esc(c.n2)}</th></tr>`;
+  $("bcCalcTxt").textContent = `匯率：美金 ${c.fx}${Object.entries(c.rates || {}).map(([k, v]) => `、${k} ${v}`).join("")}`;
+  $("bcAHead").innerHTML = `<tr><th>成品品號</th><th>名稱</th>${BC_CATS.map(k => `<th class="r">${k}${k === "生產外包" ? (bcTaxIncl() ? "（含稅）" : "（未稅）") : ""}</th>`).join("")}<th class="r">總成本</th>${cmp ? `<th class="r">${esc(cmp)}<span class="sub">差異</span></th>` : ""}</tr>`;
   const R = bcSumRows();
   $("bcARows").innerHTML = R.map(r => `<tr data-bcp="${esc(r.p)}" class="click"><td class="mono">${esc(r.p)}${(() => { const n = new Set(r.lines.filter(l => recentChg(l.code)).map(l => l.code)).size; return n ? ` <span class="rc-tag" title="這個成品有 ${n} 項材料單價最近調整過">近期調價 ${n}</span>` : ""; })()}${r.miss.length ? ` <span class="chip low" title="沒有單價：${esc(r.miss.join("、"))}">缺 ${r.miss.length}</span>` : ""}</td><td>${esc(r.name)}</td>
     ${BC_CATS.map(k => `<td class="r num">${r.tot[k] ? fmt(r.tot[k], 2) : '<span class="muted">0</span>'}<span class="sub">${pct(r.tot[k], r.total)}</span></td>`).join("")}
     <td class="r num"><b>${fmt(r.total, 2)}</b>${r.tot.其他 ? `<span class="sub" title="成本資料庫沒有分類的項目">含未分類 ${fmt(r.tot.其他,2)}</span>` : ""}</td>
     ${cmp ? `<td class="r num">${fmt(r.cmp, 2)}<span class="sub" style="color:${r.total > r.cmp ? "var(--danger,#b42318)" : "var(--ok,#067647)"}">${r.total === r.cmp ? "—" : (r.total > r.cmp ? "+" : "") + fmt(r.total - r.cmp, 2) + (r.cmp ? `（${((r.total / r.cmp - 1) * 100).toFixed(1)}%）` : "")}</span></td>` : ""}
-    <td class="r num">${fmt(r.p2, 2)}</td></tr>`).join("")
+    </tr>`).join("")
     || `<tr><td colspan="12"><div class="empty">${BC.d.bom.length ? "沒有符合的成品。" : "還沒有 BOM。" + (bcCan() ? "按「從 Excel 匯入」匯入現有的成本資料庫與 BOM，或到「BOM 明細」新增。" : "")}</div></td></tr>`;
   $("bcARows").querySelectorAll("[data-bcp]").forEach(tr => tr.addEventListener("click", () => { BC.par = tr.dataset.bcp; $("bcPar").value = BC.par; $("bcDateB").value = $("bcDate").value; BC.mode = "b"; bcRender(); }));
   $("bcAStat").textContent = `${R.length} 個成品，單價以 ${$("bcDate").value} 當天為準` + (BC.d.costItems.length ? `；成本資料庫 ${BC.d.costItems.length} 項` : "");
@@ -6398,10 +6400,10 @@ $("bcAExcel").addEventListener("click", async () => {
   const R = bcSumRows(), c = BC.d.calc, d = $("bcDate").value;
   const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("成本分析", { views:[{ state:"frozen", ySplit:2 }], pageSetup:{ paperSize:9, orientation:"landscape", fitToPage:true, fitToWidth:1, fitToHeight:0 } });
   ws.addRow([`BOM 成本分析（單價日期 ${d}）`]).font = { bold:true, size:13 };
-  const H = ["項次","成品品號","名稱","貴重材料","貴重占比","材料","材料占比","生產","生產占比","生產外包","外包占比","總成本",`${c.n2}（總成本÷${c.fx}×${c.m2}）`];
+  const H = ["項次","成品品號","名稱","貴重材料","貴重占比","材料","材料占比","生產","生產占比", bcTaxIncl() ? "生產外包(含稅)" : "生產外包(未稅)","外包占比","總成本"];
   xlHead(ws, ws.addRow(H));
-  R.forEach((r, i) => ws.addRow([i+1, r.p, r.name, r.tot.貴重材料, r.total ? r.tot.貴重材料/r.total : 0, r.tot.材料, r.total ? r.tot.材料/r.total : 0, r.tot.生產, r.total ? r.tot.生產/r.total : 0, r.tot.生產外包, r.total ? r.tot.生產外包/r.total : 0, r.total, r.p2]));
-  [4,6,8,10,12,13].forEach(n => ws.getColumn(n).numFmt = "#,##0.00"); [5,7,9,11].forEach(n => ws.getColumn(n).numFmt = "0.0%");
+  R.forEach((r, i) => ws.addRow([i+1, r.p, r.name, r.tot.貴重材料, r.total ? r.tot.貴重材料/r.total : 0, r.tot.材料, r.total ? r.tot.材料/r.total : 0, r.tot.生產, r.total ? r.tot.生產/r.total : 0, r.tot.生產外包, r.total ? r.tot.生產外包/r.total : 0, r.total]));
+  [4,6,8,10,12].forEach(n => ws.getColumn(n).numFmt = "#,##0.00"); [5,7,9,11].forEach(n => ws.getColumn(n).numFmt = "0.0%");
   ws.columns.forEach((col, i) => col.width = [6,16,24,11,9,10,9,10,9,10,9,12,20][i]);
   // 每個成品一個分頁，和原本的 Excel 一樣
   R.forEach(r => { const s = wb.addWorksheet(String(r.p).replace(/[\\/?*\[\]:]/g, "_").slice(0, 31));
@@ -6452,7 +6454,7 @@ function renderBcB(){
       ? `<tr><td class="num">${i+1}</td><td><select data-bf="${i}" data-k="kind" style="width:auto"><option ${f.kind !== "生產外包" ? "selected" : ""}>生產</option><option ${f.kind === "生產外包" ? "selected" : ""}>生產外包</option></select></td>${fcell(i, "name", f.name, 180)}${fcell(i, "procName", f.procName, 90)}${fcell(i, "vendor", f.vendor, 100)}${fcell(i, "srcItem", f.srcItem, 120)}${fcell(i, "qty", f.qty, 70, "number")}${fcell(i, "price", f.price, 90, "number")}
          <td class="r num">${fmt(f.amt, 2)}</td>${fcell(i, "note", f.note, 140)}<td><button type="button" class="btn sm" data-bfx="${i}" title="刪除這個工序">✕</button></td></tr>`
       : `<tr><td class="num">${i+1}</td><td><span class="chip ${f.kind === "生產外包" ? "adj" : "wh"}">${esc(f.kind)}</span></td><td>${esc(f.name)}</td><td>${esc(f.procName || f.proc || "")}</td><td>${esc(f.vendor || "")}</td><td class="mono" style="font-size:12px">${esc(f.srcItem || "")}</td>
-         <td class="r num">${fmt(f.qty, 4)}</td><td class="r num"><div class="${recentCls("FEE:" + f.id)}">${fmt(f.unit, 4)}</div></td><td class="r num">${fmt(f.amt, 2)}</td><td style="font-size:12px">${esc(f.note || "")}</td></tr>`).join("")
+         <td class="r num">${fmt(f.qty, 4)}</td><td class="r num"><div class="${recentCls("FEE:" + f.id)}">${fmt(f.unit, 4)}</div></td><td class="r num">${fmt(f.amt, 2)}${f.kind === "生產外包" && Number(f.tax) ? `<span class="sub">${tx ? "未稅 " + fmt((Number(f.qty)||0) * f.unit, 2) : "含稅 " + fmt((Number(f.qty)||0) * f.unit * (1 + Number(f.tax)), 2)}</span>` : ""}</td><td style="font-size:12px">${esc(f.note || "")}</td></tr>`).join("")
       || `<tr><td colspan="${ed ? 11 : 10}"><div class="empty" style="padding:8px">沒有製造費用。</div></td></tr>`)
     + `</tbody><tfoot><tr><td colspan="8" class="r"><b>製造費用合計</b></td><td class="r num"><b>${fmt(feeTot, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr><tr><td colspan="8" class="r"><b>總成本</b></td><td class="r num"><b>${fmt(r.total, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr></tfoot></table></div>`;
   if (ed) html += `<div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><button type="button" class="btn" id="bfAdd">＋ 新增工序</button><label class="f" style="margin:0">單價變更生效日<input type="date" id="bfEff" value="${esc(ed.feeEff || today())}" style="width:150px"></label><span class="muted" style="font-size:12px">改了單價會留修改紀錄，選不同日期看成本時用當時的單價。</span></div>`;
