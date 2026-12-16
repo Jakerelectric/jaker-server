@@ -220,6 +220,30 @@ module.exports = function payrollApi(h) {
       audit(c.me.id, '薪資加減項', S(a.emp_id) + ' ' + ym, manual);
       return api.payrollCompute(c, { ym, emp_id: S(a.emp_id) });
     },
+    /** 加減項批次匯入：Excel 每列一個工號、每欄一個項目（加班費、點心、借支…）。
+        同名的項目會被新的金額取代，其他手動加減項保留；匯完整個月重算一次。 */
+    async payslipManualImport(c, a) {
+      need(c);
+      const ym = okYm(a.ym), run = await one('SELECT status FROM hr_payroll WHERE ym=?', [ym]);
+      if (!run) fail('這個月還沒試算，請先按「試算薪資」。');
+      if (run.status === '已發布') fail('這個月已經發布，要修改請先「取消發布」。');
+      const cols = (Array.isArray(a.cols) ? a.cols : []).map(x => ({ name: clip(x.name, 40), kind: x.kind === 'deduct' ? 'deduct' : 'earn' })).filter(x => x.name);
+      if (!cols.length) fail('沒有要匯入的欄位。');
+      const names = new Set(cols.map(x => x.name)), rows = Array.isArray(a.rows) ? a.rows.slice(0, 2000) : [];
+      let people = 0, lines = 0; const unknown = [];
+      for (const r of rows) {
+        const id = S(r.emp_id).toUpperCase(); if (!id) continue;
+        const slip = await one('SELECT emp_id, manual FROM hr_payslips WHERE ym=? AND UPPER(emp_id)=?', [ym, id]);
+        if (!slip) { unknown.push(id); continue; }
+        const keep = JSON.parse(slip.manual || '[]').filter(m => !names.has(m.name));
+        const add = cols.map((col, i) => ({ name: col.name, kind: col.kind, amount: Math.round(num((r.amounts || [])[i]) * 100) / 100, note: '匯入' })).filter(m => m.amount);
+        await sql('UPDATE hr_payslips SET manual=? WHERE ym=? AND emp_id=?', [JSON.stringify(keep.concat(add).slice(0, 40)), ym, slip.emp_id]);
+        people++; lines += add.length;
+      }
+      audit(c.me.id, '匯入薪資加減項', ym + '，' + people + ' 人、' + lines + ' 筆', cols.map(x => x.name).join('、'));
+      await api.payrollCompute(c, { ym });
+      return { people, lines, unknown };
+    },
     async payrollPublish(c, a) {
       need(c);
       const ym = okYm(a.ym), run = await one('SELECT * FROM hr_payroll WHERE ym=?', [ym]); if (!run) fail('這個月還沒試算。');

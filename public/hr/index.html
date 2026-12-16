@@ -630,6 +630,46 @@ function payImport(d, after) {
     };
   });
 }
+/* 加減項批次匯入：每列工號、每欄一個項目（加班費、點心、借支、事假…），每欄選加項／扣項／不匯入 */
+function manualImport(ym, after) {
+  modal('<h3>匯入加減項（' + esc(ym) + '）</h3><p class="mute">上傳 Excel：每一列要有<b>工號</b>，其他每一欄是一個項目（例如加班費、點心、加班獎金、借支、事假扣款），金額填正數。每一欄選「加項」「扣項」或「不匯入」。同名的項目會被這次的金額取代，其他手動加的項目保留；匯完會整個月重算。</p>' +
+    '<label class="f"><span>Excel 檔</span><input type="file" id="mf" accept=".xlsx,.xls,.csv"></label><div id="mm"></div>' +
+    '<div class="row" style="margin-top:12px"><button class="btn p" id="mgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', (box, close) => {
+    let head = [], rows = [], idCol = -1, nameCol = -1, kind = {};
+    const DED = /借支|扣|事假|病假|曠|遲到|所得|罰/;
+    const nums = r => head.map((h, i) => { const x = Number(String(r[i] == null ? '' : r[i]).replace(/,/g, '')); return isFinite(x) ? x : 0; });
+    const show = () => {
+      const cols = head.map((h, i) => ({ h, i })).filter(x => x.i !== idCol && x.i !== nameCol && x.h);
+      const use = cols.filter(x => kind[x.i] && kind[x.i] !== 'skip');
+      const data = rows.filter(r => String(r[idCol] || '').trim());
+      const tot = i => data.reduce((t, r) => t + (nums(r)[i] || 0), 0);
+      $('#mgo', box).disabled = !use.length || !data.length;
+      box._go = () => ({ cols: use.map(x => ({ name: x.h, kind: kind[x.i] })), rows: data.map(r => { const n = nums(r); return { emp_id: String(r[idCol]).trim(), amounts: use.map(x => n[x.i]) }; }) });
+      $('#mm', box).innerHTML = '<h3>欄位（' + data.length + ' 人）</h3><div class="tw"><table><tr><th>Excel 欄位</th><th>加／扣</th><th class="r">合計</th></tr>' + cols.map(x => '<tr><td>' + esc(x.h) + '</td><td><select data-k="' + x.i + '" style="width:auto">' + opt([{ v: 'earn', t: '加項' }, { v: 'deduct', t: '扣項' }, { v: 'skip', t: '不匯入' }], kind[x.i] || 'skip') + '</select></td><td class="r">' + money(Math.round(tot(x.i))) + '</td></tr>').join('') + '</table></div>';
+    };
+    box.addEventListener('change', e => { if (e.target.dataset.k != null) { kind[e.target.dataset.k] = e.target.value; show(); } });
+    $('#mf', box).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { cellDates: true });
+        const t = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+        const hi = t.findIndex(r => r.some(c => /工號|員工編號/.test(String(c))));
+        if (hi < 0) throw new Error('找不到「工號」那一列標題。');
+        head = t[hi].map(c => String(c).replace(/\s+/g, '')); rows = t.slice(hi + 1);
+        idCol = head.findIndex(h => /^工號$|員工編號/.test(h)); nameCol = head.findIndex(h => /^姓名$/.test(h));
+        kind = {}; head.forEach((h, i) => { if (i !== idCol && i !== nameCol && h) kind[i] = rows.some(r => Number(String(r[i]).replace(/,/g, ''))) ? (DED.test(h) ? 'deduct' : 'earn') : 'skip'; });
+        show();
+      } catch (err) { toast(err.message, true); }
+    };
+    $('#mgo', box).onclick = async () => {
+      const d = box._go(); if (!confirm('匯入 ' + d.rows.length + ' 人、' + d.cols.length + ' 個項目到 ' + ym + '？')) return;
+      $('#mgo', box).disabled = true;
+      try { const r = await api('payslipManualImport', Object.assign({ ym }, d)); close();
+        toast('已匯入 ' + r.people + ' 人、' + r.lines + ' 筆' + (r.unknown.length ? '；略過 ' + r.unknown.length + ' 個工號（系統沒有或沒有薪資設定）：' + r.unknown.slice(0, 8).join('、') : '')); after(); }
+      catch (err) { toast(err.message, true); $('#mgo', box).disabled = false; }
+    };
+  });
+}
 function groupBy(a, k) { const o = {}; a.forEach(x => (o[x[k] || '其他'] = o[x[k] || '其他'] || []).push(x)); return o; }
 function formModal(title, inner, save, after) {
   modal('<h3>' + esc(title) + '</h3><form>' + inner + '<div class="row" style="margin-top:12px"><button class="btn p">儲存</button><button type="button" class="btn" data-close>取消</button></div></form>', (box, close) => {
@@ -1081,13 +1121,14 @@ VIEWS.pay = async m => {
     const sum = k => g.rows.reduce((t, r) => t + Number(r[k] || 0), 0);
     m.innerHTML = head + '<div class="card"><h2>每月薪資<span class="sp"></span><input type="month" id="ym" value="' + esc(PAY_YM) + '" style="width:auto">' + (g.run ? statusTag(pub ? '已發布' : '草稿') : '<span class="tag">還沒試算</span>') + '</h2>' +
       '<div class="row" style="margin-bottom:10px">' + (!pub ? '<button class="btn p" id="calc">' + (g.run ? '重新試算' : '試算薪資') + '</button>' : '') + (g.run && !pub ? '<input type="date" id="pd" style="width:auto" value="' + esc(d10(g.run.pay_date)) + '" title="發薪日"><button class="btn ok" id="pubb">發布（同仁就看得到）</button>' : '') +
-      (pub ? '<button class="btn bad" id="unpub">取消發布</button>' : '') + (g.rows.length ? '<button class="btn" id="csv">下載 CSV</button>' : '') + '</div>' +
+      (pub ? '<button class="btn bad" id="unpub">取消發布</button>' : '') + (g.run && !pub ? '<button class="btn" id="mimp">匯入加減項</button>' : '') + (g.rows.length ? '<button class="btn" id="csv">下載 CSV</button>' : '') + '</div>' +
       '<p class="note">試算會抓：每人薪資設定、當月已確認的加班（領加班費）、已核准的無薪／半薪假。生產獎金、獎金減項等請點「加減項」手動加。重新試算會保留手動加減項。' + (pub ? '已發布的月份要修改，請先取消發布。' : '') + '</p>' +
       (g.noSetting.length && g.run ? '<p class="warnline">⚠ 這些人還沒有薪資設定，沒有算進來：' + g.noSetting.map(esc).join('、') + '</p>' : '') +
       (g.rows.length ? '<div class="tw"><table><tr><th>工號</th><th>姓名</th><th>單位</th><th class="r">應發</th><th class="r">應扣</th><th class="r">實發</th><th></th></tr>' + g.rows.map(r => '<tr><td>' + esc(r.emp_id) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.unit) + '</td><td class="r">' + money(r.gross) + '</td><td class="r">' + money(r.deduct) + '</td><td class="r"><b>' + money(r.net) + '</b></td><td class="row"><button class="btn s" data-see="' + esc(r.emp_id) + '">明細</button>' + (!pub ? '<button class="btn s" data-man="' + esc(r.emp_id) + '">加減項' + (r.manualCount ? '（' + r.manualCount + '）' : '') + '</button>' : '') + '</td></tr>').join('') +
         '<tr><th colspan="3">合計 ' + g.rows.length + ' 人</th><th class="r">' + money(sum('gross')) + '</th><th class="r">' + money(sum('deduct')) + '</th><th class="r">' + money(sum('net')) + '</th><th></th></tr></table></div>' : '') + '</div>';
     $('#ym').onchange = e => { PAY_YM = e.target.value; re(); };
     if ($('#calc')) $('#calc').onclick = async () => { await run('payrollCompute', { ym: PAY_YM }, '已試算'); re(); };
+    if ($('#mimp')) $('#mimp').onclick = () => manualImport(PAY_YM, re);
     if ($('#pubb')) $('#pubb').onclick = async () => { if (!confirm('發布 ' + PAY_YM + ' 薪資？發布後同仁就能看到自己的薪資條。')) return; await run('payrollPublish', { ym: PAY_YM, pay_date: $('#pd').value }, '已發布'); re(); };
     if ($('#unpub')) $('#unpub').onclick = async () => { if (!confirm('取消發布後同仁暫時看不到這個月的薪資條，確定？')) return; await run('payrollPublish', { ym: PAY_YM, undo: true }, '已取消發布'); re(); };
     if ($('#csv')) $('#csv').onclick = async () => { const r = await run('payrollExport', { ym: PAY_YM }); downloadCsv('薪資-' + r.ym + '.csv', [['工號', '姓名', '單位'].concat(r.cols, ['應發', '應扣', '實發'])].concat(r.rows.map(x => [x.emp_id, x.name, x.unit].concat(r.cols.map(k => x.by[k] || ''), [x.gross, x.deduct, x.net])))); };
