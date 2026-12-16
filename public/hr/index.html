@@ -4,13 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>傑克電機｜人資系統</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/hr/static/brand/icon-32.png">
+<link rel="apple-touch-icon" href="/hr/static/brand/icon-180.png">
+<meta name="theme-color" content="#0064F3">
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2933;--sub:#616e7c;--mute:#616e7c;--line:#e4e7eb;--brand:#1f4e79;--pri:#1f4e79;--soft:#e8f0f8;--pri2:#e8f0f8;--lock:#f3f4f6;--warn:#b45309;--ok:#2f7d4f;--red:#b42318;--bad:#b42318;--r:10px}
+@font-face{font-family:"Oswald";src:url(/hr/static/brand/Oswald-Medium.ttf) format("truetype");font-weight:500 700;font-display:swap}
+:root{--bg:#f4f6fa;--card:#fff;--ink:#1a2332;--sub:#5b6878;--mute:#5b6878;--line:#e2e6ee;--brand:#0064F3;--brand2:#0050c4;--pri:#0064F3;--soft:#e8f1fe;--pri2:#e8f1fe;--lock:#f3f4f6;--warn:#b45309;--ok:#2f7d4f;--red:#b42318;--bad:#b42318;--r:10px}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;line-height:1.6}
 a{color:var(--brand)}button,input,select,textarea{font:inherit}
-header{background:var(--brand);color:#fff;padding:14px max(18px,calc((100% - 980px)/2 + 14px))}
-header h1{margin:0;font-size:18px}header p{margin:2px 0 0;font-size:13px;opacity:.85}
+/* 品牌頁首：傑克藍底＋白色 LOGO｜系統名稱（品牌規範：單色藍、Oswald 英文字） */
+header{background:linear-gradient(100deg,var(--brand) 0%,var(--brand2) 100%);color:#fff;padding:12px max(18px,calc((100% - 980px)/2 + 14px));display:flex;align-items:center;gap:16px;position:relative;overflow:hidden}
+header::after{content:"";position:absolute;right:-40px;top:-50px;width:220px;height:220px;background:url(/hr/static/brand/mark-white.png) center/contain no-repeat;opacity:.07;pointer-events:none}
+header .lg{height:40px;width:auto;display:block}header .mk{display:none;height:34px;width:34px}
+header .sep{width:1px;align-self:stretch;background:rgba(255,255,255,.35);margin:2px 0}
+header .tt h1{margin:0;font-size:18px;letter-spacing:1px;line-height:1.3}header .tt .en{font-family:Oswald,sans-serif;font-size:11px;letter-spacing:3px;opacity:.8}
+header p{margin:0 0 0 auto;font-size:12px;opacity:.8;text-align:right;max-width:340px}
+.foot{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--sub);font-size:12px;padding:18px 0 26px}.foot img{height:18px;opacity:.55}.foot .en{font-family:Oswald,sans-serif;letter-spacing:1.5px}
+.brandlogin{display:block;width:min(300px,80%);margin:4px auto 14px}
+.big,.stat .num{font-family:Oswald,"Noto Sans TC",sans-serif;letter-spacing:.5px}
+@media (max-width:760px){header .lg,header .sep{display:none}header .mk{display:block}header p{display:none}}
 .wrap{max-width:980px;margin:0 auto;padding:14px}
 .bar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .bar .lb{font-size:13px;color:var(--sub)}.bar .me{font-weight:600}
@@ -167,6 +180,9 @@ const opt = (list, val, blank) => (blank !== undefined ? '<option value="">' + e
 const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
 
 /* ---------------- 登入 ---------------- */
+const HDR = () => '<header><img class="lg" src="/hr/static/brand/logo-white.png" alt="傑克電機股份有限公司 JAKER ELECTRIC CO., LTD."><img class="mk" src="/hr/static/brand/mark-white.png" alt="傑克電機"><span class="sep"></span>' +
+  '<div class="tt"><h1>人資系統</h1><div class="en">HUMAN RESOURCES</div></div><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header>';
+const FOOT = '<div class="foot"><img src="/hr/static/brand/mark.png" alt=""><span>傑克電機股份有限公司</span><span class="en">JAKER ELECTRIC CO., LTD.</span></div>';
 function showLogin(mode, pre) {
   mode = mode || 'login'; pre = pre || {};
   const tabs = [['login', '登入'], ['setup', '第一次使用'], ['apply', '申請帳號']];
@@ -190,9 +206,9 @@ function showLogin(mode, pre) {
       '<label class="f"><span>設定密碼（至少 6 個字）</span><input type="password" name="pin" autocomplete="new-password" required></label>' +
       '<label class="f"><span>再輸入一次</span><input type="password" name="pin2" autocomplete="new-password" required></label><button class="btn p" style="width:100%">送出申請</button>'
   };
-  $('#app').innerHTML = '<header><h1>傑克電機｜人資系統</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="login card" style="max-width:420px">' +
+  $('#app').innerHTML = HDR() + '<div class="wrap"><div class="login card" style="max-width:420px"><img class="brandlogin" src="/hr/static/brand/logo.png" alt="傑克電機股份有限公司">' +
     '<div class="tabs" style="margin-top:0">' + tabs.map(([k, t]) => '<button type="button" class="tab' + (k === mode ? ' on' : '') + '" data-m="' + k + '">' + t + '</button>').join('') + '</div>' +
-    '<form id="lf">' + body[mode] + '</form></div></div>';
+    '<form id="lf">' + body[mode] + '</form></div></div>' + FOOT;
   document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => showLogin(x.dataset.m, { empId: ($('#lf [name=empId]') || {}).value }));
   $('#lf').onsubmit = async e => {
     e.preventDefault(); const f = formData(e.target), b = e.target.querySelector('.btn.p');
@@ -221,8 +237,8 @@ async function boot() {
   if (!TOKEN) return showLogin();
   try { ME = await api('me'); } catch (e) { return; }
   if (!document.cookie.includes('jk_t=')) setToken(TOKEN);
-  $('#app').innerHTML = '<header><h1>傑克電機｜人資系統</h1><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header><div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
-    (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<button type="button" class="bell" id="bell" title="通知">🔔<span id="bn"></span></button><a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>';
+  $('#app').innerHTML = HDR() + '<div class="wrap"><div class="bar"><span class="lb">目前登入身分</span><span class="me">' + esc(ME.name) + '（' + esc(ME.id) + '）</span>' +
+    (ME.roles.length ? ME.roles.map(r => '<span class="role">' + esc(r) + '</span>').join('') : '<span class="role">' + (ME.isManager ? '主管' : '同仁') + '</span>') + '<button type="button" class="bell" id="bell" title="通知">🔔<span id="bn"></span></button><a href="#" id="lo" class="out">登出</a></div><nav class="nav" id="nav"></nav><main id="main"></main></div>' + FOOT;
   $('#lo').onclick = e => { e.preventDefault(); fetch('/hr/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) }).catch(() => {}); setToken(''); showLogin(); };
   $('#bell').onclick = showNotices; bellCount();
   if (!window._bellT) window._bellT = setInterval(() => { if (!document.hidden && TOKEN) refreshMe(); }, 120000);   // 每 2 分鐘更新通知數
