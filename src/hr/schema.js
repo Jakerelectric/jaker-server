@@ -139,7 +139,8 @@ const TABLES = {
     ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['item_code', 'VARCHAR(20) NOT NULL', '薪資項目'], ['amount', D, '每月金額'], ['effective_on', 'DATE NOT NULL', '生效日']],
     idx: ['emp_id,item_code,effective_on'] },
   hr_payroll: { name: '每月薪資', cols: [
-    ['ym', 'VARCHAR(7) NOT NULL', '年月'], ['status', V(10), '草稿／已發布'], ['pay_date', DT, '發薪日'], ['note', V(500), '備註'], ['published_at', TS, '發布時間'], ['published_by', ID, '發布人']],
+    ['ym', 'VARCHAR(7) NOT NULL', '年月'], ['status', V(10), '草稿／已發布'], ['pay_date', DT, '發薪日'], ['note', V(500), '備註'], ['published_at', TS, '發布時間'], ['published_by', ID, '發布人'],
+    ['trial', 'TINYINT NOT NULL DEFAULT 0', '試行（同仁看得到，但標示實際發放以紙本為準）']],
     idx: ['unique:ym'] },
   hr_payslips: { name: '薪資條', cols: [
     ['ym', 'VARCHAR(7) NOT NULL', '年月'], ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['lines', T, '明細（JSON）'], ['manual', T, '手動加減項（JSON）'],

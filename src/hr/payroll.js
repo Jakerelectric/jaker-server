@@ -16,7 +16,7 @@ const RATE = { wd134: 4 / 3, wd167: 5 / 3, rd134: 4 / 3, rd167: 5 / 3, rd267: 8 
 const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return ym + '-' + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0'); };
 
 module.exports = function payrollApi(h) {
-  const { sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, audit } = h;
+  const { sql, one, fail, S, num, clip, dateOrNull, nowStr, todayStr, audit, notify } = h;
   const canPay = c => c.admin || c.gm || c.roles.has('薪資管理');
   const need = c => { if (!canPay(c)) fail('只有薪資管理人員可以使用。'); };
   const okYm = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(S(v)) ? S(v) : fail('月份格式不對（例如 2026-12）。');
@@ -86,13 +86,24 @@ module.exports = function payrollApi(h) {
   const api = {
     /* ===== 本人 ===== */
     async mySlips(c) {
-      const rows = await sql("SELECT s.ym, s.gross, s.deduct, s.net, p.pay_date FROM hr_payslips s JOIN hr_payroll p ON p.ym=s.ym WHERE s.emp_id=? AND p.status='已發布' ORDER BY s.ym DESC LIMIT 36", [c.me.id]);
+      const rows = await sql("SELECT s.ym, s.gross, s.deduct, s.net, p.pay_date, p.trial FROM hr_payslips s JOIN hr_payroll p ON p.ym=s.ym WHERE s.emp_id=? AND p.status='已發布' ORDER BY s.ym DESC LIMIT 36", [c.me.id]);
       return { rows, canPay: canPay(c) };
+    },
+    /** 同仁對自己的薪資條回報問題：通知薪資管理、人資主管、總經理、系統管理員 */
+    async slipFeedback(c, a) {
+      const ym = okYm(a.ym), text = clip(a.text, 500); if (!S(text)) fail('請寫一下哪裡有問題。');
+      const s = await one("SELECT s.net FROM hr_payslips s JOIN hr_payroll p ON p.ym=s.ym WHERE s.ym=? AND s.emp_id=? AND p.status='已發布'", [ym, c.me.id]);
+      if (!s) fail('找不到這個月的薪資條。');
+      const to = await sql("SELECT DISTINCT emp_id FROM hr_roles WHERE role IN ('薪資管理','人資主管','總經理','系統管理員')");
+      const e = c.org.emp(c.me.id) || {};
+      for (const r of to) if (r.emp_id !== c.me.id) await notify(r.emp_id, '薪資條問題回報：' + (e.name || c.me.id) + '（' + ym + '）', text, '#pay');
+      audit(c.me.id, '回報薪資條問題', ym, text);
+      return { sent: to.length };
     },
     async mySlip(c, a) {
       const ym = okYm(a.ym), empId = S(a.emp_id) && S(a.emp_id) !== c.me.id ? S(a.emp_id) : c.me.id;
       if (empId !== c.me.id) need(c);
-      const s = await one('SELECT s.*, p.status AS run_status, p.pay_date FROM hr_payslips s JOIN hr_payroll p ON p.ym=s.ym WHERE s.ym=? AND s.emp_id=?', [ym, empId]);
+      const s = await one('SELECT s.*, p.status AS run_status, p.pay_date, p.trial FROM hr_payslips s JOIN hr_payroll p ON p.ym=s.ym WHERE s.ym=? AND s.emp_id=?', [ym, empId]);
       if (!s || (empId === c.me.id && s.run_status !== '已發布' && !canPay(c))) fail('這個月的薪資條還沒發布。');
       const e = c.org.emp(empId) || {}, u = c.org.units.get(e.unit_code);
       if (empId !== c.me.id) audit(c.me.id, '查看薪資條', empId + ' ' + ym);
@@ -236,7 +247,7 @@ module.exports = function payrollApi(h) {
         const slip = await one('SELECT emp_id, manual FROM hr_payslips WHERE ym=? AND UPPER(emp_id)=?', [ym, id]);
         if (!slip) { unknown.push(id); continue; }
         const keep = JSON.parse(slip.manual || '[]').filter(m => !names.has(m.name));
-        const add = cols.map((col, i) => ({ name: col.name, kind: col.kind, amount: Math.round(num((r.amounts || [])[i]) * 100) / 100, note: '匯入' })).filter(m => m.amount);
+        const add = cols.map((col, i) => ({ name: col.name, kind: col.kind, amount: Math.round(num((r.amounts || [])[i]) * 100) / 100, note: '' })).filter(m => m.amount);
         await sql('UPDATE hr_payslips SET manual=? WHERE ym=? AND emp_id=?', [JSON.stringify(keep.concat(add).slice(0, 40)), ym, slip.emp_id]);
         people++; lines += add.length;
       }
@@ -248,7 +259,7 @@ module.exports = function payrollApi(h) {
       need(c);
       const ym = okYm(a.ym), run = await one('SELECT * FROM hr_payroll WHERE ym=?', [ym]); if (!run) fail('這個月還沒試算。');
       if (a.undo) { await sql("UPDATE hr_payroll SET status='草稿', published_at=NULL, updated_at=?, updated_by=? WHERE ym=?", [nowStr(), c.me.id, ym]); audit(c.me.id, '取消發布薪資', ym); }
-      else { await sql("UPDATE hr_payroll SET status='已發布', pay_date=?, published_at=?, published_by=?, updated_at=? WHERE ym=?", [dateOrNull(a.pay_date) || run.pay_date || null, nowStr(), c.me.id, nowStr(), ym]); audit(c.me.id, '發布薪資', ym); }
+      else { await sql("UPDATE hr_payroll SET status='已發布', pay_date=?, trial=?, published_at=?, published_by=?, updated_at=? WHERE ym=?", [dateOrNull(a.pay_date) || run.pay_date || null, a.trial ? 1 : 0, nowStr(), c.me.id, nowStr(), ym]); audit(c.me.id, a.trial ? '發布薪資（試行）' : '發布薪資', ym); }
       return api.payrollGet(c, { ym });
     },
     async payrollExport(c, a) {

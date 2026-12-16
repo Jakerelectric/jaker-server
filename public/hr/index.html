@@ -674,7 +674,7 @@ function groupBy(a, k) { const o = {}; a.forEach(x => (o[x[k] || '其他'] = o[x
 function formModal(title, inner, save, after) {
   modal('<h3>' + esc(title) + '</h3><form>' + inner + '<div class="row" style="margin-top:12px"><button class="btn p">儲存</button><button type="button" class="btn" data-close>取消</button></div></form>', (box, close) => {
     box.querySelector('form').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('.btn.p'); b.disabled = true;
-      try { await save(formData(e.target), e.target); close(); toast('已儲存'); after && after(); } catch (err) { toast(err.message, true); b.disabled = false; } };
+      try { const r = await save(formData(e.target), e.target); close(); toast((r && r._toast) || '已儲存'); after && after(); } catch (err) { toast(err.message, true); b.disabled = false; } };
   });
 }
 function annForm(a, after, publishers) {
@@ -1097,7 +1097,8 @@ VIEWS.expview = async (m, arg) => {
 let PAY_TAB = 'mine', PAY_YM = '';
 function slipHtml(s) {
   const side = k => s.lines.filter(l => l.kind === k).map(l => '<tr><td>' + esc(l.name) + (l.note ? '<div class="note">' + esc(l.note) + '</div>' : '') + '</td><td class="r">' + money(l.amount) + '</td></tr>').join('');
-  return '<div class="head" style="margin-bottom:6px"><div><div class="name">' + esc(s.ym.replace('-', ' 年 ')) + ' 月薪資條</div><div class="mute">' + esc(s.name || '') + '　' + esc(s.unit || '') + (s.pay_date ? '　發薪日 ' + esc(d10(s.pay_date)) : '') + '</div></div></div>' +
+  return (Number(s.trial) ? '<div class="warnline" style="margin-bottom:10px;padding:8px 10px;background:#fff8e1;border-radius:8px">⚠ 這是<b>試行</b>的電子薪資條，請幫忙核對跟紙本是否一致；<b>實際發放金額以紙本薪資單為準</b>。發現不一樣請按下方「回報問題」。</div>' : '') +
+    '<div class="head" style="margin-bottom:6px"><div><div class="name">' + esc(s.ym.replace('-', ' 年 ')) + ' 月薪資條' + (Number(s.trial) ? ' <span class="tag">試行</span>' : '') + '</div><div class="mute">' + esc(s.name || '') + '　' + esc(s.unit || '') + (s.pay_date ? '　發薪日 ' + esc(d10(s.pay_date)) : '') + '</div></div></div>' +
     '<div class="cols"><div><h3>應發</h3><table>' + side('earn') + '<tr><th>合計</th><td class="r"><b>' + money(s.gross) + '</b></td></tr></table></div><div><h3>應扣</h3><table>' + side('deduct') + '<tr><th>合計</th><td class="r"><b>' + money(s.deduct) + '</b></td></tr></table></div></div>' +
     '<div class="purpose" style="margin-top:10px"><div class="k">實發金額</div><span class="big">$' + money(s.net) + '</span></div>' + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') +
     '<p class="note">時薪 ' + esc(s.hourly) + ' 元（計入時薪基數的項目合計 ÷ 240），加班費與請假扣款依此計算。對薪資有疑問請洽人資。</p>';
@@ -1110,8 +1111,10 @@ VIEWS.pay = async m => {
   m.onclick = e => { const k = e.target.dataset.pt; if (k) { PAY_TAB = k; re(); } };
   if (PAY_TAB === 'mine' || !my.canPay) {
     m.innerHTML = head + '<div class="card"><h2>我的薪資條<span class="sp"></span><span class="who">只有你自己、薪資管理人員看得到</span></h2>' + (my.rows.length ? '<div class="tw"><table><tr><th>月份</th><th class="r">應發</th><th class="r">應扣</th><th class="r">實發</th><th>發薪日</th><th></th></tr>' +
-      my.rows.map(r => '<tr><td>' + esc(r.ym) + '</td><td class="r">' + money(r.gross) + '</td><td class="r">' + money(r.deduct) + '</td><td class="r"><b>' + money(r.net) + '</b></td><td>' + esc(d10(r.pay_date)) + '</td><td><button class="btn s" data-ym="' + esc(r.ym) + '">看明細</button></td></tr>').join('') + '</table></div>' : '<div class="empty">還沒有發布的薪資條</div>') + '</div><div id="slip"></div>';
-    m.querySelectorAll('[data-ym]').forEach(b => b.onclick = async () => { const s = await run('mySlip', { ym: b.dataset.ym }); $('#slip').innerHTML = '<div class="card">' + slipHtml(s) + '</div>'; $('#slip').scrollIntoView({ behavior: 'smooth' }); });
+      my.rows.map(r => '<tr><td>' + esc(r.ym) + (Number(r.trial) ? ' <span class="tag">試行</span>' : '') + '</td><td class="r">' + money(r.gross) + '</td><td class="r">' + money(r.deduct) + '</td><td class="r"><b>' + money(r.net) + '</b></td><td>' + esc(d10(r.pay_date)) + '</td><td><button class="btn s" data-ym="' + esc(r.ym) + '">看明細</button></td></tr>').join('') + '</table></div>' : '<div class="empty">還沒有發布的薪資條</div>') + '</div><div id="slip"></div>';
+    m.querySelectorAll('[data-ym]').forEach(b => b.onclick = async () => { const s = await run('mySlip', { ym: b.dataset.ym }); $('#slip').innerHTML = '<div class="card">' + slipHtml(s) + '<div class="row"><button class="btn" id="sfb">回報問題</button></div></div>'; $('#slip').scrollIntoView({ behavior: 'smooth' });
+      $('#sfb').onclick = () => formModal('回報 ' + s.ym + ' 薪資條問題', '<p class="mute">寫下哪一項、跟紙本差多少，例如「加班費少了 1,200」。會通知人資和薪資管理人員。</p><label class="f"><span>問題說明</span><textarea name="text" rows="4" required></textarea></label>',
+        v => api('slipFeedback', { ym: s.ym, text: v.text }).then(() => ({ _toast: '已送出，人資會跟你確認' })), null); });
     return;
   }
   if (PAY_TAB === 'run') {
@@ -1119,8 +1122,8 @@ VIEWS.pay = async m => {
     if (!PAY_YM) PAY_YM = (lst.runs[0] && lst.runs[0].status === '草稿' ? lst.runs[0].ym : ME.today.slice(0, 7));
     const g = await api('payrollGet', { ym: PAY_YM }), pub = g.run && g.run.status === '已發布';
     const sum = k => g.rows.reduce((t, r) => t + Number(r[k] || 0), 0);
-    m.innerHTML = head + '<div class="card"><h2>每月薪資<span class="sp"></span><input type="month" id="ym" value="' + esc(PAY_YM) + '" style="width:auto">' + (g.run ? statusTag(pub ? '已發布' : '草稿') : '<span class="tag">還沒試算</span>') + '</h2>' +
-      '<div class="row" style="margin-bottom:10px">' + (!pub ? '<button class="btn p" id="calc">' + (g.run ? '重新試算' : '試算薪資') + '</button>' : '') + (g.run && !pub ? '<input type="date" id="pd" style="width:auto" value="' + esc(d10(g.run.pay_date)) + '" title="發薪日"><button class="btn ok" id="pubb">發布（同仁就看得到）</button>' : '') +
+    m.innerHTML = head + '<div class="card"><h2>每月薪資<span class="sp"></span><input type="month" id="ym" value="' + esc(PAY_YM) + '" style="width:auto">' + (g.run ? statusTag(pub ? '已發布' : '草稿') + (pub && Number(g.run.trial) ? ' <span class="tag">試行</span>' : '') : '<span class="tag">還沒試算</span>') + '</h2>' +
+      '<div class="row" style="margin-bottom:10px">' + (!pub ? '<button class="btn p" id="calc">' + (g.run ? '重新試算' : '試算薪資') + '</button>' : '') + (g.run && !pub ? '<input type="date" id="pd" style="width:auto" value="' + esc(d10(g.run.pay_date)) + '" title="發薪日"><label title="同仁看得到，但薪資條會標示「試行，實際發放以紙本為準」，並可以回報問題"><input type="checkbox" id="ptrial" checked> 試行</label><button class="btn ok" id="pubb">發布（同仁就看得到）</button>' : '') +
       (pub ? '<button class="btn bad" id="unpub">取消發布</button>' : '') + (g.run && !pub ? '<button class="btn" id="mimp">匯入加減項</button>' : '') + (g.rows.length ? '<button class="btn" id="csv">下載 CSV</button>' : '') + '</div>' +
       '<p class="note">試算會抓：每人薪資設定、當月已確認的加班（領加班費）、已核准的無薪／半薪假。生產獎金、獎金減項等請點「加減項」手動加。重新試算會保留手動加減項。' + (pub ? '已發布的月份要修改，請先取消發布。' : '') + '</p>' +
       (g.noSetting.length && g.run ? '<p class="warnline">⚠ 這些人還沒有薪資設定，沒有算進來：' + g.noSetting.map(esc).join('、') + '</p>' : '') +
@@ -1129,7 +1132,7 @@ VIEWS.pay = async m => {
     $('#ym').onchange = e => { PAY_YM = e.target.value; re(); };
     if ($('#calc')) $('#calc').onclick = async () => { await run('payrollCompute', { ym: PAY_YM }, '已試算'); re(); };
     if ($('#mimp')) $('#mimp').onclick = () => manualImport(PAY_YM, re);
-    if ($('#pubb')) $('#pubb').onclick = async () => { if (!confirm('發布 ' + PAY_YM + ' 薪資？發布後同仁就能看到自己的薪資條。')) return; await run('payrollPublish', { ym: PAY_YM, pay_date: $('#pd').value }, '已發布'); re(); };
+    if ($('#pubb')) $('#pubb').onclick = async () => { const tr = $('#ptrial').checked; if (!confirm('發布 ' + PAY_YM + ' 薪資' + (tr ? '（試行：薪資條會標示實際發放以紙本為準）' : '') + '？發布後同仁就能看到自己的薪資條。')) return; await run('payrollPublish', { ym: PAY_YM, pay_date: $('#pd').value, trial: tr }, '已發布'); re(); };
     if ($('#unpub')) $('#unpub').onclick = async () => { if (!confirm('取消發布後同仁暫時看不到這個月的薪資條，確定？')) return; await run('payrollPublish', { ym: PAY_YM, undo: true }, '已取消發布'); re(); };
     if ($('#csv')) $('#csv').onclick = async () => { const r = await run('payrollExport', { ym: PAY_YM }); downloadCsv('薪資-' + r.ym + '.csv', [['工號', '姓名', '單位'].concat(r.cols, ['應發', '應扣', '實發'])].concat(r.rows.map(x => [x.emp_id, x.name, x.unit].concat(r.cols.map(k => x.by[k] || ''), [x.gross, x.deduct, x.net])))); };
     m.querySelectorAll('[data-see]').forEach(b => b.onclick = async () => { const s = await run('mySlip', { ym: PAY_YM, emp_id: b.dataset.see }); modal(slipHtml(s) + '<button class="btn" data-close>關閉</button>'); });
