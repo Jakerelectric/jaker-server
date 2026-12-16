@@ -105,6 +105,7 @@ textarea{font-family:var(--f-mono);font-size:12px;min-height:140px}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
 .empty strong{display:block;color:var(--fg);font-size:16px;margin-bottom:6px}
 .empty ol{display:inline-block;text-align:left;margin:12px 0 0;padding-left:20px}
+#baDlg[open]{display:flex!important}#baTbl th{position:sticky;top:0;background:var(--surface);z-index:1}#baTbl td{vertical-align:top}#baTbl .ba-act{min-width:220px;max-width:340px;white-space:normal}#baTbl .ba-warn{min-width:160px;max-width:240px;white-space:normal}
 dialog{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:6px;padding:20px;width:min(760px,calc(100vw - 32px))}
 dialog::backdrop{background:rgba(10,15,30,.5)}
 .notice{font-size:12px;color:var(--muted);margin-top:8px}
@@ -1542,9 +1543,9 @@ nav.tabs [data-tab].g-off{display:none}
           <button class="btn sm primary" id="dxDlX" hidden>下載 Excel</button>
         </div>
         <div id="dxMsg"></div>
-        <dialog id="baDlg" style="max-width:1100px;width:96vw"><h3 style="margin-top:0">套用鼎新 BOM（BOM 成本）</h3>
+        <dialog id="baDlg" style="width:calc(100vw - 24px);max-width:none;height:calc(100vh - 24px);max-height:none;display:none;flex-direction:column;padding:16px"><h3 style="margin-top:0">套用鼎新 BOM（BOM 成本）</h3>
           <p class="muted" style="font-size:13px" id="baInfo"></p>
-          <div class="tbl-wrap" style="max-height:60vh"><table style="font-size:13px"><thead><tr><th title="勾＝材料改用鼎新展開；不勾＝材料保留系統（工序照樣轉入）">用鼎新材料</th><th>成品</th><th>處理</th><th>注意</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
+          <div class="tbl-wrap" style="flex:1;min-height:0;overflow:auto"><table id="baTbl" style="font-size:13px;width:100%"><thead><tr><th title="勾＝材料改用鼎新展開；不勾＝材料保留系統（工序照樣轉入）">用鼎新材料</th><th>成品</th><th>處理</th><th>注意</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
           <div id="baMsg"></div>
           <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><span class="muted" style="font-size:12px;margin-right:auto">預設不勾：鼎新展開停在半成品（鼎新 BOM 不完整），或成本變化超過 ±10%。刪除重複、改名、工序轉入不受勾選影響。</span><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
@@ -2508,7 +2509,7 @@ function baRender(){ const j = BA.j, R = j.data.rows, dry = j.data.dry;
   $("baRows").innerHTML = R.map(r => { const a = aft(r), d = a - (r.before || 0); const on = dry ? BA.sel[r.to] : !r.kept;
     const warn = [ (r.inc || []).length ? "鼎新停在半成品 " + r.inc.join("、") + "（鼎新沒往下建 BOM）" : "", r.has && r.to && Math.abs(baPct(r)) > 0.1 ? "用鼎新材料成本 " + (baPct(r) > 0 ? "+" : "") + Math.round(baPct(r) * 100) + "%" : "" ].filter(Boolean).join("；");
     const act = r.has && dry ? String(r.action).replace(/材料(改用鼎新|保留系統)[^；]*/, on ? "材料改用鼎新（" + (r.kept ? r.matsAlt : r.mats) + " 項）" : "材料保留系統（" + (r.kept ? r.mats : r.matsAlt) + " 項）") : r.action;
-    return `<tr${warn ? ' style="background:rgba(245,158,11,.14);box-shadow:inset 4px 0 0 #f59e0b"' : ""}><td style="text-align:center">${r.to && r.has ? `<input type="checkbox" data-ba="${esc(r.to)}"${on ? " checked" : ""}${dry ? "" : " disabled"}>` : ""}</td><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td style="font-size:12px">${esc(act)}</td><td style="font-size:12px;color:var(--bad)">${esc(warn)}</td><td class="r num">${r.to && r.has && dry ? (on === !r.kept ? r.mats : r.matsAlt) : (r.mats ?? "")}</td><td class="r num">${r.fees ?? ""}</td>
+    return `<tr${warn ? ' style="background:rgba(245,158,11,.14);box-shadow:inset 4px 0 0 #f59e0b"' : ""}><td style="text-align:center">${r.to && r.has ? `<input type="checkbox" data-ba="${esc(r.to)}"${on ? " checked" : ""}${dry ? "" : " disabled"}>` : ""}</td><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td class="ba-act" style="font-size:12px">${esc(act)}</td><td class="ba-warn" style="font-size:12px;color:var(--bad)">${esc(warn)}</td><td class="r num">${r.to && r.has && dry ? (on === !r.kept ? r.mats : r.matsAlt) : (r.mats ?? "")}</td><td class="r num">${r.fees ?? ""}</td>
       <td class="r num">${fmt(r.before || 0, 2)}</td><td class="r num">${r.to ? fmt(a, 2) + (Math.abs(d) > 0.005 ? `<span class="sub" style="color:${d > 0 ? "var(--bad)" : "var(--ok)"}">${d > 0 ? "+" : ""}${fmt(d, 2)}</span>` : "") : "—"}</td>
       <td class="mono" style="font-size:11px">${on || !r.has ? esc((r.missing || []).join("、")) : ""}</td></tr>`; }).join(""); }
 $("baRows").addEventListener("change", e => { const c = e.target.closest("[data-ba]"); if (!c || !BA) return; BA.sel[c.dataset.ba] = c.checked; baRender(); });
