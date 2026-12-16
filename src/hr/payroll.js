@@ -78,7 +78,7 @@ module.exports = function payrollApi(h) {
       if (d) lines.push({ name: l.name + '扣款', kind: 'deduct', amount: round(d), note: hrs + ' 小時' + (l.paid === '半薪' ? '，半薪' : '') });
     }
     // 手動加減項
-    for (const m of (manual || [])) if (S(m.name) && num(m.amount)) lines.push({ name: clip(m.name, 40), kind: m.kind === 'deduct' ? 'deduct' : 'earn', amount: round(num(m.amount)), note: clip(m.note, 100), manual: true });
+    for (const m of (manual || [])) if (S(m.name) && round(num(m.amount))) lines.push({ name: clip(m.name, 40), kind: m.kind === 'deduct' ? 'deduct' : 'earn', amount: round(num(m.amount)), note: clip(m.note, 100), manual: true });
     const gross = lines.filter(l => l.kind === 'earn').reduce((s, l) => s + l.amount, 0), ded = lines.filter(l => l.kind === 'deduct').reduce((s, l) => s + l.amount, 0);
     return { lines, gross, deduct: ded, net: gross - ded, hourly, days, ot: t };
   }
