@@ -336,7 +336,7 @@ nav.tabs [data-tab].g-off{display:none}
   <button role="tab" data-tab="matq" data-g="mat" data-vis="mat">報價回覆<span class="count" id="mqCount" hidden>0</span></button>
   <button role="tab" data-tab="po" data-g="mat" data-vis="wh,mat,plan">待進料</button>
   <button role="tab" data-tab="lm" data-g="mat" data-vis="wh,mat,plan,prod">位置對照</button>
-  <button role="tab" data-tab="qr" data-g="mat" data-vis="qc,wh,plan">測試報告</button>
+  <button role="tab" data-tab="qr" data-g="mat" data-vis="qc,wh,plan,sales">測試報告</button>
   <button role="tab" data-tab="cost" data-g="mat" data-vis="mat">材料單價</button>
   <button role="tab" data-tab="bomc" data-g="mat" data-vis="mat,sales">BOM 成本</button>
   <button role="tab" data-tab="ops" data-g="set" data-vis="prod,plan">代碼設定<span class="count" id="opsCount" hidden>0</span></button>
@@ -698,12 +698,12 @@ nav.tabs [data-tab].g-off{display:none}
   <!-- 測試報告：掛在入庫那一筆（批號）上，品管上傳、更新 -->
   <section id="tab-qr" hidden>
     <div class="sec-head"><h2>測試報告</h2>
-      <div class="tools"><input id="qrQ" type="search" placeholder="搜尋品號、品名、批號、製令、單號" style="width:240px">
+      <div class="tools"><input id="qrQ" type="search" placeholder="搜尋品號、品名、批號、製令、單號、報告檔名" style="width:260px">
         <select id="qrPurpose" style="width:auto"><option value="">全部入庫</option><option>生產入庫</option><option>採購入庫</option><option>託外加工入庫</option><option>客戶退回</option></select>
         <label class="row" style="gap:4px;font-size:13px">從<input id="qrFrom" type="date" style="width:auto"></label>
         <select id="qrHas" style="width:auto"><option value="">全部</option><option value="no">還沒有報告</option><option value="yes">已有報告</option></select>
         <button class="btn" id="qrReload">重新整理</button></div></div>
-    <p class="muted" style="font-size:13px;margin:-4px 0 10px">測試報告跟著入庫的批號：同批號的出庫紀錄也看得到同一份報告。檔案可放 PDF、圖片、Excel，每個 10MB 以內。</p>
+    <p class="muted" style="font-size:13px;margin:-4px 0 10px">測試報告跟著入庫的批號：同批號的出庫紀錄也看得到同一份報告。檔案可放 PDF、圖片、Excel，每個 10MB 以內。同一批再上傳同檔名的報告會取代舊的；內容完全一樣的檔案，不同批會共用同一份。點檔名開啟、按 ⬇ 下載。</p>
     <div id="qrMsg"></div>
     <div class="tbl-wrap"><table>
       <thead><tr><th>入庫日</th><th>品號 / 品名</th><th class="r">數量</th><th>庫別</th><th>批號</th><th>製令 / 工單 / 單號</th><th>測試報告</th><th></th></tr></thead>
@@ -2413,6 +2413,8 @@ function repBtn(t){ const src = repSrc(t); if (!src && !(t.type === "out" && t.l
   const n = src ? repFiles(src).length : 0; if (!n && !canRep()) return "";
   return `<button type="button" class="btn sm" data-trep="${esc(t.id)}" style="margin-top:4px">${n ? `📄 測試報告（${n}）` : "＋ 測試報告"}</button>`; }
 let TRP = null;
+const repDl = f => String(f.url || "") + (String(f.url || "").includes("?") ? "&" : "?") + "dl=1";
+function repDlAll(files){ files.forEach((f, i) => setTimeout(() => { const a = document.createElement("a"); a.href = repDl(f); a.download = f.name || "report"; document.body.appendChild(a); a.click(); a.remove(); }, i * 600)); }
 async function openTR(id){
   msg("rptMsg", ""); $("rpFiles").innerHTML = `<p class="muted">載入中…</p>`; $("rpDlg").showModal();
   try{ TRP = await call("txnReport", { id }); renderTR(); }catch(e){ msg("rptMsg", e.message, "err"); }
@@ -2423,9 +2425,12 @@ function renderTR(){
     + (t.lotNo ? `<br>批號 <span class="mono">${esc(t.lotNo)}</span>` : "") + (t.moNo || t.woNo ? `　製令／工單 ${esc([t.moNo, t.woNo].filter(Boolean).join(" / "))}` : "");
   $("rpNo").value = t.report || ""; $("rpNo").disabled = !ed; $("rpNoSave").hidden = !ed; $("rpAdd").hidden = !ed;
   $("rpFiles").innerHTML = t.files.length ? t.files.map(f => `<div class="row" style="gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)">
-      <a href="${esc(f.url)}" target="_blank" rel="noopener" style="flex:1">📄 ${esc(f.name)}</a><span class="muted" style="font-size:12px">${esc(f.by||"")} ${esc(f.at||"")}</span>
+      <a href="${esc(f.url)}" target="_blank" rel="noopener" style="flex:1">📄 ${esc(f.name)}</a><span class="muted" style="font-size:12px">${esc(f.by||"")} ${esc(f.at||"")}${f.shared ? "・與其他批共用" : ""}</span>
+      <a class="btn sm" href="${esc(repDl(f))}" download="${esc(f.name)}" title="下載 ${esc(f.name)}">⬇ 下載</a>
       ${ed ? `<button type="button" class="btn sm" data-rpdel="${esc(f.id)}">刪除</button>` : ""}</div>`).join("")
     : `<p class="muted" style="font-size:13px;margin:0">這批還沒有測試報告。</p>`;
+  if (t.files.length > 1) $("rpFiles").innerHTML += `<div style="margin-top:8px"><button type="button" class="btn sm" id="rpDlAll">⬇ 全部下載（${t.files.length} 份）</button></div>`;
+  $("rpDlAll")?.addEventListener("click", () => repDlAll(t.files));
   $("rpFiles").querySelectorAll("[data-rpdel]").forEach(b => b.addEventListener("click", async () => {
     if (!(await ask("刪除這份測試報告？"))) return;
     await trSave({ files: TRP.files.filter(f => f.id !== b.dataset.rpdel) }, "已刪除。"); }));
@@ -2454,8 +2459,8 @@ function renderQR(){
     <td><span class="mono">${esc(t.itemCode)}</span><span class="sub">${esc(t.itemName||"")}${t.spec ? " " + esc(t.spec) : ""}</span></td>
     <td class="r num">${fmt(t.qty,2)} ${esc(t.unit||"")}</td><td>${esc(whLabel(t.whCode))}</td><td class="mono">${esc(t.lotNo||"—")}</td>
     <td class="mono" style="font-size:12px">${esc([t.moNo, t.woNo, t.ref].filter(Boolean).join(" / ") || "—")}</td>
-    <td>${t.files.length ? `<span class="chip in">${t.files.length} 份</span>` : '<span class="chip low">還沒有</span>'}${t.report ? `<span class="sub">${esc(t.report)}</span>` : ""}</td>
-    <td><button type="button" class="btn sm${t.files.length ? "" : " primary"}" data-qr="${esc(t.id)}">${t.files.length ? "查看／更新" : "上傳報告"}</button></td></tr>`).join("")
+    <td>${t.files.length ? t.files.map(f => `<div style="font-size:12px;white-space:nowrap"><a href="${esc(f.url)}" target="_blank" rel="noopener">📄 ${esc(f.name)}</a> <a href="${esc(repDl(f))}" download="${esc(f.name)}" title="下載" aria-label="下載 ${esc(f.name)}">⬇</a></div>`).join("") : '<span class="chip low">還沒有</span>'}${t.report ? `<span class="sub">報告編號 ${esc(t.report)}</span>` : ""}</td>
+    <td><button type="button" class="btn sm${t.files.length || !canRep() ? "" : " primary"}" data-qr="${esc(t.id)}">${t.files.length ? (canRep() ? "查看／更新" : "查看") : (canRep() ? "上傳報告" : "查看")}</button></td></tr>`).join("")
     || `<tr><td colspan="8" class="empty">沒有符合條件的入庫紀錄。</td></tr>`;
   $("qrRows").querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", () => openTR(b.dataset.qr)));
 }

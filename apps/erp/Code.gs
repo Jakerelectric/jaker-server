@@ -2805,15 +2805,17 @@ function reportTxn_(id) {
   if (t.typeLabel !== '入庫') throw new Error('測試報告要掛在入庫的那一筆（批號）上；這筆出庫沒有批號，找不到入庫紀錄。');
   return t;
 }
+/** 檔案內容的指紋（判斷是不是同一份檔案） */
+function repHash_(b64) { return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, Utilities.base64Decode(String(b64 || ''))).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join(''); }
 const reportOut_ = t => ({ id: t.id, date: t.date, purpose: t.purpose, itemCode: t.itemCode, itemName: t.itemName, spec: t.spec, unit: t.unit, qty: Number(t.qty) - Number(t.merged || 0),
   whCode: t.whCode, lotNo: t.lotNo || '', ref: t.ref || '', woNo: t.woNo || '', moNo: t.moNo || '', report: t.report || '', files: jsonArr_(t.reportFiles), filler: t.filler || '', dept: t.dept || '', pending: t.pending || '' });
 /** 入庫紀錄清單（給品管找要放報告的批）：預設近 90 天，可搜品號／品名／批號／製令／單號 */
 function txnReports_(u, p) {
-  if (!canReport_(u)) throw new Error('只有品管、倉庫、生管可以看測試報告清單。');
+  if (!canReport_(u) && !perms_(u).sales) throw new Error('只有品管、倉庫、生管、業務可以看測試報告清單。');
   const from = String(p.from || '') || Utilities.formatDate(new Date(Date.now() - 90 * 864e5), 'Asia/Taipei', 'yyyy-MM-dd');
   const q = String(p.q || '').trim().toLowerCase();
   return readAll_('txns').filter(t => t.typeLabel === '入庫' && String(t.date) >= from && (!p.purpose || t.purpose === p.purpose)
-      && (!q || [t.itemCode, t.itemName, t.spec, t.lotNo, t.ref, t.woNo, t.moNo, t.report].join(' ').toLowerCase().indexOf(q) >= 0))
+      && (!q || [t.itemCode, t.itemName, t.spec, t.lotNo, t.ref, t.woNo, t.moNo, t.report, jsonArr_(t.reportFiles).map(f => f.name).join(' ')].join(' ').toLowerCase().indexOf(q) >= 0))
     .sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, 500).map(reportOut_);
 }
 /** 讀或更新一批的測試報告：p.id（入庫或有批號的出庫）；p.files = 完整清單（舊的照舊、新的帶 b64、拿掉的就是刪除）；p.report = 報告編號（選填） */
@@ -2825,11 +2827,19 @@ function txnReport_(u, p) {
   if (p.files !== undefined) {
     const keep = [], neu = [];
     (p.files || []).forEach(f => { if (f && f.id) { const o = old.find(x => x.id === f.id); if (o) keep.push(o); } else if (f && f.b64) neu.push(f); });
-    const removed = old.filter(o => !keep.some(k => k.id === o.id));
+    const removed = old.filter(o => !keep.some(k => k.id === o.id) && !neu.some(f => String(f.name || '').trim().toLowerCase() === String(o.name || '').trim().toLowerCase()));
     if (removed.length && !(u.role === 'admin' || pm.qc) && removed.some(r => r.by && r.by !== u.name)) throw new Error('別人上傳的測試報告只有品管或管理員可以刪除。');
-    const saved = jsonArr_(saveFiles_(neu, '測試報告')).map(f => Object.assign(f, { by: u.name, at }));
+    // 同一批裡上傳同檔名的報告：取代舊的（只留最新一份）
+    const nm = x => String(x.name || '').trim().toLowerCase(); const replaced = [];
+    neu.forEach(f => { for (let i = keep.length - 1; i >= 0; i--) if (nm(keep[i]) === nm(f)) replaced.push(keep.splice(i, 1)[0]); });
+    // 內容完全一樣的檔案（別批已經上傳過）：共用同一份，不再另存
+    const byHash = {}; readAll_('txns').forEach(x => jsonArr_(x.reportFiles).forEach(f => { if (f.hash && !byHash[f.hash]) byHash[f.hash] = f; }));
+    const saved = neu.map(f => { const h = repHash_(f.b64); const ex = byHash[h];
+      const one = ex ? { id: ex.id, name: String(f.name || ex.name), url: ex.url, mime: ex.mime || f.mime || '' } : jsonArr_(saveFiles_([f], '測試報告'))[0];
+      byHash[h] = Object.assign(one, { hash: h, by: u.name, at, shared: ex ? '是' : '' }); return one; });
     t.reportFiles = JSON.stringify(keep.concat(saved));
-    if (saved.length) log.push('上傳測試報告 ' + saved.map(f => f.name).join('、'));
+    if (saved.length) log.push('上傳測試報告 ' + saved.map(f => f.name + (f.shared ? '（與其他批共用同一份）' : '')).join('、'));
+    if (replaced.length) log.push('同檔名取代舊檔 ' + replaced.map(f => f.name).join('、'));
     if (removed.length) log.push('刪除測試報告 ' + removed.map(f => f.name).join('、'));
   }
   if (p.report !== undefined && String(p.report).trim() !== String(t.report || '')) { log.push('報告編號 ' + (t.report || '（空）') + ' → ' + String(p.report).trim()); t.report = String(p.report).trim(); }
