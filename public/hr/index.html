@@ -1215,7 +1215,10 @@ VIEWS.admin = async m => {
   const purgeCard = d.isAdmin ? '<div class="card"><h2>永久刪除測試單<span class="sp"></span><span class="who">只有系統管理員看得到</span></h2>' +
     '<p class="note">只能刪除「已取消」（作廢過）的單：先用上面的「單據作廢」作廢，再到這裡勾選永久刪除。會一併刪掉簽核紀錄、明細、附件紀錄和相關通知，<b>刪除後畫面上找不回來</b>。刪除前系統會把整筆資料另存一份備份檔（主機 data\\purged 資料夾），附件檔案也留在主機上。</p>' +
     '<div class="row"><button class="btn" id="pload">列出已取消的單據</button></div><div id="plist"></div></div>' : '';
-  m.innerHTML = reqCard + voidCard + purgeCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。拆分服務後這裡只更新人資系統；還沒拆分時，專案、進銷存、人資會一起更新。</p></div>' : '') +
+  const empPurgeCard = d.isAdmin ? '<div class="card"><h2>永久刪除人員<span class="sp"></span><span class="who">只有系統管理員看得到；給「測試用」這類不該存在的帳號</span></h2>' +
+    '<p class="note">會刪掉這個人：人員資料、登入帳號、角色、他自己的所有單據（含簽核、明細）、便當、場地、薪資設定、通知。別人單據上他簽過的紀錄會保留。<b>真的員工離職請改狀態，不要刪除</b>；有薪資條的人系統不讓刪。刪除前會存一份備份檔（主機 data\\purged 資料夾），操作紀錄不刪。</p>' +
+    '<div class="row"><select id="epw" style="flex:1;min-width:220px">' + opt(d.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇要刪除的人') + '</select><button class="btn" id="epchk">檢查</button></div><div id="epres"></div></div>' : '';
+  m.innerHTML = reqCard + voidCard + purgeCard + empPurgeCard + (d.isAdmin ? '<div class="card"><h2>系統更新<span class="sp"></span><a class="btn s p" href="/hr/admin/update" target="_blank">開啟更新頁</a></h2><p class="note">程式推到 GitHub 後，在這裡按更新就會套用到主機，不用回到主機前面。拆分服務後這裡只更新人資系統；還沒拆分時，專案、進銷存、人資會一起更新。</p></div>' : '') +
     sigCard() +
     '<div class="card"><h2>系統角色</h2>' + (d.isAdmin ? '' : '<p class="mute">只有系統管理員可以修改。</p>') + '<div class="tw"><table>' + d.roleNames.map(r => '<tr><th>' + esc(r) + '</th><td>' + (byRole[r] || []).map(x => '<span class="tag pri">' + esc(x.name || x.emp_id) + (d.isAdmin ? ' <a href="#" data-rr="' + esc(x.emp_id + '|' + r) + '">✕</a>' : '') + '</span> ').join('') + '</td><td>' + (d.isAdmin ? '<select data-ra="' + esc(r) + '" style="width:auto">' + staffOpt + '</select>' : '') + '</td></tr>').join('') + '</table></div>' +
     '<p class="mute">總經理：所有單據最後一關、看得到所有人。人資：看得到所有人員資料與請假。總務、財務：處理出差單收件與付款，看不到別人的人事資料。</p></div>' +
@@ -1260,6 +1263,16 @@ VIEWS.admin = async m => {
             close(); toast('已永久刪除 ' + r.deleted.length + ' 張（備份：' + r.backup + '）'); pload(); }; }); };
     };
     $('#pload').onclick = pload;
+    $('#epchk').onclick = async () => { const id = $('#epw').value, box = $('#epres'); if (!id) { toast('請先選人', true); return; }
+      try { const r = await api('empPurgeInfo', { emp_id: id });
+        const li = o => Object.entries(o).filter(([, v]) => v).map(([k, v]) => '<li>' + esc(k) + '：' + v + '</li>').join('');
+        box.innerHTML = '<div class="side" style="margin-top:8px"><b>' + esc(r.name) + '（' + esc(r.emp_id) + '）</b> <span class="tag">' + esc(r.status || '') + '</span>' +
+          '<ul>' + (li(r.docs) || '<li>沒有單據</li>') + li(r.other) + '</ul>' +
+          (r.block.length ? '<div class="warnline">不能刪除：<br>' + r.block.map(esc).join('<br>') + '</div>'
+            : '<p class="warnline">刪除後在系統裡找不回來。確定要刪，請輸入姓名「' + esc(r.name) + '」。</p><div class="row"><input type="text" id="epcf" placeholder="' + esc(r.name) + '" style="flex:1"><button class="btn bad" id="epgo">永久刪除這個人</button></div>') + '</div>';
+        const go = $('#epgo'); if (go) go.onclick = async () => { const x = await run('empPurge', { emp_id: r.emp_id, confirm: $('#epcf').value.trim() });
+          toast('已刪除 ' + x.name + '（單據 ' + x.docs + ' 張，備份：' + x.backup + '）'); re(); };
+      } catch (e) { box.innerHTML = '<div class="warnline" style="margin-top:8px">' + esc(e.message) + '</div>'; } };
     const pv = new URLSearchParams(location.hash.split('?')[1] || '').get('void'); if (pv) { vno.value = pv; vfind(); vno.scrollIntoView({ block: 'center' }); }
   }
   m.onclick = async e => {

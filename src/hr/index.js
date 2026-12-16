@@ -303,6 +303,83 @@ async function setupHr(app, { cfg, ROOT, log }) {
       return { deleted: dump.docs.map(x => x.doc.no), backup: path.basename(fn) };
     },
 
+    /* ===== 永久刪除人員（系統管理員）：給「測試用」這類不該存在的帳號用。
+       會刪掉這個人自己的所有單據、簽核、帳號、登入、通知、便當、場地、薪資設定等；別人單據上「曾經由他簽過」的紀錄保留（歷史不改），
+       有薪資條的人不能刪（真的員工請改成離職）。刪除前整份資料另存 JSON 備查；操作紀錄不刪。 ===== */
+    async empPurgeInfo(c, a) {
+      if (!c.admin) fail('只有系統管理員可以刪除人員。');
+      const id = S(a.emp_id).toUpperCase();
+      const e = await one('SELECT * FROM hr_employees WHERE UPPER(emp_id)=?', [id]); if (!e) fail('找不到這個工號。');
+      if (e.emp_id.toUpperCase() === String(c.me.id).toUpperCase()) fail('不能刪除自己。');
+      const n = async (q, p) => Number(((await one(q, p)) || {}).n || 0);
+      const docs = {};
+      for (const [t, d] of Object.entries(DOC)) docs[d.label] = await n('SELECT COUNT(*) n FROM `' + d.table + '` WHERE emp_id=?', [e.emp_id]);
+      const block = [];
+      const slips = await n('SELECT COUNT(*) n FROM hr_payslips WHERE emp_id=?', [e.emp_id]);
+      if (slips) block.push('有 ' + slips + ' 張薪資條，真的員工請改成「離職」，不要刪除。');
+      const waiting = await sql("SELECT doc_type, doc_no FROM hr_approvals WHERE approver_id=? AND result='待簽'", [e.emp_id]);
+      for (const w of waiting) { const d = DOC[w.doc_type] && await one('SELECT emp_id FROM `' + DOC[w.doc_type].table + '` WHERE no=?', [w.doc_no]);
+        if (d && d.emp_id !== e.emp_id) block.push((DOC[w.doc_type] || {}).label + ' ' + w.doc_no + ' 正在等他簽核，請先作廢或改簽核人。'); }
+      const prPays = await sql('SELECT p.no FROM hr_payments p JOIN hr_purchases r ON r.no=p.pr_no WHERE r.emp_id=? AND p.emp_id<>?', [e.emp_id, e.emp_id]);
+      if (prPays.length) block.push('他的請購單被別人拿去請款（' + prPays.map(x => x.no).join('、') + '），請先處理那些請款單。');
+      return { emp_id: e.emp_id, name: e.name, status: e.status, docs, block,
+        other: { '下屬（直屬主管是他）': await n('SELECT COUNT(*) n FROM hr_employees WHERE supervisor_id=?', [e.emp_id]),
+          '單位主管': await n('SELECT COUNT(*) n FROM hr_units WHERE manager_id=?', [e.emp_id]),
+          '別人單據上他簽過的紀錄（保留）': await n("SELECT COUNT(*) n FROM hr_approvals WHERE approver_id=? AND result<>'待簽'", [e.emp_id]),
+          '登入帳號': await n('SELECT COUNT(*) n FROM hr_accounts WHERE emp_id=?', [e.emp_id]),
+          '系統角色': await n('SELECT COUNT(*) n FROM hr_roles WHERE emp_id=?', [e.emp_id]),
+          '便當登記': await n('SELECT COUNT(*) n FROM hr_meal_orders WHERE emp_id=?', [e.emp_id]),
+          '場地預約': await n('SELECT COUNT(*) n FROM hr_room_bookings WHERE emp_id=?', [e.emp_id]),
+          '薪資設定': await n('SELECT COUNT(*) n FROM hr_emp_pay WHERE emp_id=?', [e.emp_id]),
+          '通知': await n('SELECT COUNT(*) n FROM hr_notices WHERE emp_id=?', [e.emp_id]) } };
+    },
+    async empPurge(c, a) {
+      const info = await API.empPurgeInfo(c, a);
+      if (info.block.length) fail(info.block.join('\n'));
+      if (S(a.confirm).replace(/\s/g, '') !== String(info.name).replace(/\s/g, '')) fail('請輸入這個人的姓名「' + info.name + '」確認。');
+      const id = info.emp_id, by = (q, p) => sql(q, p);
+      const ITEMS = { pr: ['hr_purchase_items', 'pr_no'], pay: ['hr_payment_items', 'pay_no'], trip: ['hr_trip_items', 'trip_no'] };
+      const dump = { purged_at: nowStr(), by: c.me.id, emp_id: id, tables: {}, docs: [] };
+      const keep = async (t, q, p) => { const rows = await sql(q, p); if (rows.length) dump.tables[t] = (dump.tables[t] || []).concat(rows); return rows; };
+      // 1. 他自己的單據（任何狀態）連同明細、簽核、附件紀錄、通知
+      for (const [t, d] of Object.entries(DOC)) {
+        for (const doc of await sql('SELECT * FROM `' + d.table + '` WHERE emp_id=?', [id])) {
+          dump.docs.push({ doc_type: t, doc, items: ITEMS[t] ? await sql('SELECT * FROM `' + ITEMS[t][0] + '` WHERE `' + ITEMS[t][1] + '`=?', [doc.no]) : [],
+            approvals: await sql('SELECT * FROM hr_approvals WHERE doc_type=? AND doc_no=?', [t, doc.no]),
+            doc_files: await sql('SELECT * FROM hr_doc_files WHERE doc_type=? AND doc_no=?', [t, doc.no]) });
+        }
+      }
+      // 2. 他自己的其他資料
+      const own = ['hr_roles', 'hr_job_descriptions', 'hr_leave_adjustments', 'hr_reviews', 'hr_signatures', 'hr_announcement_reads', 'hr_meal_orders',
+        'hr_room_bookings', 'hr_notices', 'hr_emp_pay', 'hr_accounts', 'hr_sessions'];
+      for (const t of own) await keep(t, 'SELECT * FROM `' + t + '` WHERE emp_id=?', [id]);
+      await keep('hr_relatives', 'SELECT * FROM hr_relatives WHERE emp_id=? OR relative_id=?', [id, id]);
+      await keep('hr_account_requests', 'SELECT * FROM hr_account_requests WHERE emp_id=? OR final_emp_id=?', [id, id]);
+      await keep('hr_employees', 'SELECT * FROM hr_employees WHERE emp_id=?', [id]);
+      dump.refs = { subordinates: (await sql('SELECT emp_id FROM hr_employees WHERE supervisor_id=?', [id])).map(r => r.emp_id),
+        units: (await sql('SELECT * FROM hr_units WHERE manager_id=?', [id])).map(r => r.code || r.id) };
+      // 先存備份，存不了就不刪
+      const dir = path.join(cfg.dataDir, 'purged'); fs.mkdirSync(dir, { recursive: true });
+      const fn = path.join(dir, 'emp-' + id + '-' + nowStr().replace(/[-: ]/g, '').slice(0, 14) + '.json');
+      fs.writeFileSync(fn, JSON.stringify(dump, null, 1));
+      for (const x of dump.docs) {
+        const no = x.doc.no;
+        if (ITEMS[x.doc_type]) await by('DELETE FROM `' + ITEMS[x.doc_type][0] + '` WHERE `' + ITEMS[x.doc_type][1] + '`=?', [no]);
+        await by('DELETE FROM hr_approvals WHERE doc_type=? AND doc_no=?', [x.doc_type, no]);
+        await by('DELETE FROM hr_doc_files WHERE doc_type=? AND doc_no=?', [x.doc_type, no]);
+        await by("DELETE FROM hr_notices WHERE link=? OR (title LIKE ? AND link LIKE ?)", [DOC_LINK[x.doc_type] + no, '%' + no + '%', DOC_LINK[x.doc_type] + '%']);
+        await by('DELETE FROM `' + DOC[x.doc_type].table + '` WHERE no=?', [no]);
+      }
+      for (const t of own) await by('DELETE FROM `' + t + '` WHERE emp_id=?', [id]);
+      await by('DELETE FROM hr_relatives WHERE emp_id=? OR relative_id=?', [id, id]);
+      await by('DELETE FROM hr_account_requests WHERE emp_id=? OR final_emp_id=?', [id, id]);
+      await by('UPDATE hr_employees SET supervisor_id=NULL WHERE supervisor_id=?', [id]);
+      await by('UPDATE hr_units SET manager_id=NULL WHERE manager_id=?', [id]);
+      await by('DELETE FROM hr_employees WHERE emp_id=?', [id]);
+      audit(c.me.id, '永久刪除人員', id + ' ' + info.name, '單據 ' + dump.docs.length + ' 張｜備份：' + path.basename(fn));
+      return { emp_id: id, name: info.name, docs: dump.docs.length, backup: path.basename(fn) };
+    },
+
     /* ===== 個人通知 ===== */
     async notices(c) {
       const list = await sql('SELECT id, title, body, link, created_at, read_at FROM hr_notices WHERE emp_id=? ORDER BY id DESC LIMIT 50', [c.me.id]);
