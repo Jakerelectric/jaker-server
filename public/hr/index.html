@@ -120,6 +120,8 @@ mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
   .items td:has([data-k=name]),.items td:has([data-k=detail]),.items td:has([data-k=purpose]){grid-column:1/-1}
   .items td:last-child{grid-column:1/-1;text-align:right}
   .tw:has(.items){overflow:visible}}
+.ded{color:#b42318}
+th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.grp-tot{background:#eef2f8}
 </style>
 </head>
 <body>
@@ -1098,15 +1100,23 @@ VIEWS.pay = async m => {
   }
   if (PAY_TAB === 'emp') {
     const d = await api('empPayList'), earn = d.items.filter(i => i.kind === 'earn'), ded = d.items.filter(i => i.kind === 'deduct');
-    m.innerHTML = head + '<div class="card"><h2>每人薪資設定<span class="sp"></span><button class="btn s" id="ptpl">下載範本</button><button class="btn s p" id="pimp">匯入 Excel</button></h2><p class="note">目前生效的金額。調薪請填生效日，歷史會保留。大量建立或調薪可以用「匯入 Excel」。</p><input type="text" class="q" id="pq" placeholder="搜尋姓名、單位"><div class="tw"><table id="pt"></table></div></div>';
-    const draw = q => { $('#pt').innerHTML = '<tr><th>姓名</th><th>單位</th>' + d.items.map(i => '<th class="r">' + esc(i.name) + '</th>').join('') + '<th></th></tr>' + d.rows.filter(r => !q || (r.name + r.unit + r.emp_id).includes(q)).map(r => '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.unit) + '</td>' + d.items.map(i => '<td class="r">' + (r.amounts[i.code] ? money(r.amounts[i.code]) : '') + '</td>').join('') + '<td><button class="btn s" data-ep="' + esc(r.emp_id) + '">設定</button></td></tr>').join(''); };
+    m.innerHTML = head + '<div class="card"><h2>每人薪資設定<span class="sp"></span><button class="btn s" id="ptpl">下載範本</button><button class="btn s p" id="pimp">匯入 Excel</button></h2><p class="note">目前生效的每月固定金額。<b class="ded">紅字「−」是扣款</b>（勞保、健保、勞退自提、所得稅等，會從薪水扣掉）。「實領」是固定項目算出來的，實際薪資條還會加上加班費、扣掉請假，要到「每月薪資」試算。調薪請填生效日，歷史會保留。</p><input type="text" class="q" id="pq" placeholder="搜尋姓名、單位"><div class="tw"><table id="pt"></table></div></div>';
+    // 加項、扣款分兩組顯示：扣款用紅字加「−」，最後算出每月固定的應領、應扣、實領（不含加班、請假等每月變動）
+    const sum = (r, its) => its.reduce((t, i) => t + (Number(r.amounts[i.code]) || 0), 0);
+    const draw = q => { $('#pt').innerHTML = '<tr><th rowspan="2">姓名</th><th rowspan="2">單位</th><th colspan="' + earn.length + '" class="grp-earn">加項（發給同仁）</th><th colspan="' + ded.length + '" class="grp-ded">扣款（從薪水扣掉）</th><th colspan="3" class="grp-tot">每月固定合計</th><th rowspan="2"></th></tr>' +
+      '<tr>' + earn.map(i => '<th class="r grp-earn">' + esc(i.name) + '</th>').join('') + ded.map(i => '<th class="r grp-ded">' + esc(i.name) + '</th>').join('') + '<th class="r grp-tot">應領</th><th class="r grp-tot">應扣</th><th class="r grp-tot">實領</th></tr>' +
+      d.rows.filter(r => !q || (r.name + r.unit + r.emp_id).includes(q)).map(r => { const g = sum(r, earn), x = sum(r, ded);
+        return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.unit) + '</td>' + earn.map(i => '<td class="r">' + (r.amounts[i.code] ? money(r.amounts[i.code]) : '') + '</td>').join('') +
+          ded.map(i => '<td class="r ded">' + (r.amounts[i.code] ? '−' + money(r.amounts[i.code]) : '') + '</td>').join('') +
+          '<td class="r">' + (g ? money(g) : '') + '</td><td class="r ded">' + (x ? '−' + money(x) : '') + '</td><td class="r"><b>' + (g || x ? money(g - x) : '') + '</b></td>' +
+          '<td><button class="btn s" data-ep="' + esc(r.emp_id) + '">設定</button></td></tr>'; }).join(''); };
     draw(''); $('#pq').oninput = e => draw(e.target.value.trim());
     $('#ptpl').onclick = () => downloadCsv('薪資設定範本.csv', [['工號', '姓名'].concat(d.items.map(i => i.name))].concat(d.rows.map(r => [r.emp_id, r.name].concat(d.items.map(i => r.amounts[i.code] || '')))));
     $('#pimp').onclick = () => payImport(d, re);
     m.addEventListener('click', async e => { const id = e.target.dataset.ep; if (!id) return; const g = await run('empPayGet', { emp_id: id });
       const inp = i => '<label class="f"><span>' + esc(i.name) + '</span><input type="number" name="' + esc(i.code) + '" value="' + esc(g.current[i.code] == null ? '' : g.current[i.code]) + '"></label>';
-      formModal('薪資設定：' + g.emp.name, '<label class="f"><span>生效日（新到職填到職日；調薪填從哪天開始）</span><input type="date" name="_eff" value="' + esc(ME.today) + '" required></label><h3>加項（每月）</h3><div class="fg">' + earn.map(inp).join('') + '</div><h3>扣項（照勞保局、健保署繳費單填）</h3><div class="fg">' + ded.map(inp).join('') + '</div>' +
-        (g.history.length ? '<h3>異動紀錄</h3><div class="tw" style="max-height:180px;overflow:auto"><table>' + g.history.map(h => '<tr><td>' + esc(d10(h.effective_on)) + '</td><td>' + esc((d.items.find(i => i.code === h.item_code) || {}).name || h.item_code) + '</td><td class="r">' + money(h.amount) + '</td><td class="mute">' + esc(h.by_name || '') + '</td></tr>').join('') + '</table></div>' : ''),
+      formModal('薪資設定：' + g.emp.name, '<label class="f"><span>生效日（新到職填到職日；調薪填從哪天開始）</span><input type="date" name="_eff" value="' + esc(ME.today) + '" required></label><h3>加項（每月發給同仁）</h3><div class="fg">' + earn.map(inp).join('') + '</div><h3 class="ded">扣款（從薪水扣掉，填正數；照勞保局、健保署繳費單填）</h3><div class="fg">' + ded.map(inp).join('') + '</div>' +
+        (g.history.length ? '<h3>異動紀錄</h3><div class="tw" style="max-height:180px;overflow:auto"><table>' + g.history.map(h => '<tr><td>' + esc(d10(h.effective_on)) + '</td><td>' + esc((d.items.find(i => i.code === h.item_code) || {}).name || h.item_code) + '</td><td class="r' + (ded.some(i => i.code === h.item_code) ? ' ded">−' : '">') + money(h.amount) + '</td><td class="mute">' + esc(h.by_name || '') + '</td></tr>').join('') + '</table></div>' : ''),
         v => { const eff = v._eff; delete v._eff; return api('empPaySave', { emp_id: id, effective_on: eff, amounts: v }); }, re); });
     return;
   }
