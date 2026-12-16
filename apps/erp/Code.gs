@@ -122,6 +122,9 @@ const F = {
   // 待確認盤點：先存下實盤數量、不動庫存，倉庫確認後才調整（lines = [{code,n,note,loc}]）
   countDrafts:[['id','編號','s'],['date','盤點日','d'],['whCode','庫別','s'],['title','名稱','s'],['source','資料來源','s'],['lines','明細JSON','s'],['status','狀態(待確認/已確認/作廢)','s'],
           ['byName','建立人','s'],['byId','建立人ID','s'],['ts','建立時間','n'],['doneBy','確認人','s'],['doneAt','確認時間','s'],['note','備註','s']],
+  // BOM 製造費用（各工序）：kind＝生產（廠內）／生產外包（委外）；price 一律存未稅單價，tax＝稅率（委外 0.05、廠內 0），含稅＝price×(1+tax)；改單價會記在 costLog（品號 FEE:id）
+  bomFees:[['parent','成品品號','s'],['id','編號','s'],['seq','順序','n'],['kind','類別(生產/生產外包)','s'],['name','工序名稱','s'],['proc','製程代號','s'],['procName','製程名稱','s'],
+          ['vendor','線別／廠商','s'],['srcItem','對應半成品品號','s'],['qty','用量','n'],['price','未稅單價','n'],['tax','稅率','n'],['note','備註','s']],
   ordPlan:[['orderNo','訂單單號','s'],['lid','明細ID','s'],['planDate','生管回覆交期','d'],['note','生管備註','s'],['by','回覆人','s'],['byId','回覆人ID','s'],['at','回覆時間','s']],
   ordMsgs:[['id','編號','s'],['orderNo','訂單單號','s'],['lid','明細ID(空白=整張)','s'],['from','發出單位(業務/生管)','s'],['type','類別','s'],['oldDate','原交期','d'],['newDate','新交期','d'],
           ['text','內容','s'],['by','發出人','s'],['byId','發出人ID','s'],['ts','建立時間','n'],['at','時間','s'],['readBy','已讀人','s'],['readAt','已讀時間','s']],
@@ -130,7 +133,7 @@ const F = {
           ['qty','採購數量','n'],['recvQty','已進貨','n'],['leftQty','未進貨','n'],['dueDate','預交日','d'],['vendor','廠商','s'],['woNo','製令單號','s']]
 };
 F.mosDone = F.mos.slice();
-const TAB = { countDrafts:'待確認盤點', mosDone:'已完工製令', moMats:'製令用料', ordPlan:'訂單交期回覆', ordMsgs:'訂單交期溝通', dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
+const TAB = { bomFees:'BOM製造費用', countDrafts:'待確認盤點', mosDone:'已完工製令', moMats:'製令用料', ordPlan:'訂單交期回覆', ordMsgs:'訂單交期溝通', dxStock:'鼎新庫存', userApps:'帳號申請', mos:'製令', moOps:'製令製程', pos:'採購單', poLines:'採購單身', users:'帳號', whs:'庫別', items:'品號', stock:'庫存', txns:'異動紀錄', counts:'盤點紀錄', packings:'PackingList', consignees:'收件人',
   quotes:'報價單', quoteLines:'報價單身', orders:'訂單', orderLines:'訂單單身', wos:'工單', woMats:'工單用料', sales:'銷貨單', salesLines:'銷貨單身', repacks:'包裝紀錄', pallets:'棧板', invoices:'Invoice', bills:'結帳單', payments:'收款', customers:'客戶', costLog:'單價紀錄', costItems:'成本資料庫', bom:'BOM', bomHeads:'BOM表頭', bomLog:'BOM修改紀錄', metalPrices:'金屬價格', ops:'製程', settings:'設定', mails:'寄信紀錄', woOps:'工單製程', woOut:'委外紀錄', woReports:'報工紀錄', woDefects:'前站不良' };
 const TYPE_LABEL = { in:'入庫', out:'出庫', xfer:'調撥', adj:'調整' };
 const LABEL_TYPE = { '入庫':'in', '出庫':'out', '調撥':'xfer', '調整':'adj' };
@@ -2202,7 +2205,9 @@ function bomCtx_() {
   const log = {}; readAll_('costLog').forEach(x => (log[String(x.itemCode).toLowerCase()] = log[String(x.itemCode).toLowerCase()] || []).push(x));
   Object.keys(log).forEach(k => log[k].sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true })));
   const bom = {}; readAll_('bom').forEach(l => (bom[l.parent] = bom[l.parent] || []).push(l));
-  BOMC_CACHE_ = { ci, it, log, bom, calc: calcSettings_() }; return BOMC_CACHE_;
+  const fees = {}; readAll_('bomFees').forEach(f => (fees[f.parent] = fees[f.parent] || []).push(f));
+  readAll_('bomFees').forEach(f => { if (!bom[f.parent]) bom[f.parent] = []; });
+  BOMC_CACHE_ = { ci, it, log, bom, fees, calc: calcSettings_() }; return BOMC_CACHE_;
 }
 function bomParents_() { return bomCtx_().bom; }
 /** 某日的單價（換成台幣）；邏輯和網頁上的 bcPrice 相同 */
@@ -2214,8 +2219,15 @@ function priceOn_(code, d) {
   else { v = Number(c ? c.price : it.cost) || 0; cur = c ? (c.currency || 'TWD') : 'TWD'; }
   if (cur === 'TWD') return v; const r = cur === 'USD' ? Number(C.calc.fx) : Number((C.calc.rates || {})[cur]); return r ? v * r : 0;
 }
+/** 製造費用某日的未稅單價：FEE:id 的修改紀錄（生效日 ≤ 該日的最後一筆），沒有紀錄用目前單價 */
+function feePriceOn_(f, d) { const A = bomCtx_().log[('fee:' + f.id).toLowerCase()] || []; const L = A.filter(x => String(x.effDate) <= d);
+  if (L.length) return Number(L[L.length - 1].newCost) || 0;
+  if (A.length) { const e = A.slice().sort((a, b) => String(a.effDate).localeCompare(String(b.effDate)))[0]; return Number(e.oldCost) || 0; }   // 生效日之前：用第一次修改前的單價
+  return Number(f.price) || 0; }
 function bomCostOn_(parent, d) {
-  return (bomCtx_().bom[parent] || []).reduce((s, l) => s + (Number(l.useQty) || 0) * (l.base === '' || l.base == null ? 1 : Number(l.base)) * priceOn_(l.code, d), 0);
+  const C = bomCtx_();
+  return (C.bom[parent] || []).reduce((s, l) => s + (Number(l.useQty) || 0) * (l.base === '' || l.base == null ? 1 : Number(l.base)) * priceOn_(l.code, d), 0)
+    + (C.fees[parent] || []).reduce((s, f) => s + (Number(f.qty) || 0) * feePriceOn_(f, d) * (1 + (Number(f.tax) || 0)), 0);   // 品號單位成本用含稅
 }
 /** 把有 BOM 的品號的單位成本更新成今天的 BOM 估算成本 */
 function syncBomCosts_() {
@@ -2239,8 +2251,73 @@ function calcSettings_() { let c = {}; try { c = JSON.parse(setting_('costCalc')
 function costLoad_(u) {
   needCost_(u);
   return { costItems: readAll_('costItems').map(noRow_), bom: readAll_('bom').map(noRow_), bomHeads: readAll_('bomHeads').map(noRow_),
-    bomLog: readAll_('bomLog').slice(-800).map(noRow_), metal: readAll_('metalPrices').map(noRow_), calc: calcSettings_(),
+    bomFees: readAll_('bomFees').map(noRow_), bomLog: readAll_('bomLog').slice(-800).map(noRow_), metal: readAll_('metalPrices').map(noRow_), calc: calcSettings_(),
     costLog: readAll_('costLog').map(noRow_), canEdit: perms_(u).buy };
+}
+/** 套用鼎新 BOM（伺服器端呼叫）：J＝dingxin-bom-sync.json；opt.dry 只試算。
+ *  1) 舊格式（少開頭 4）的成品：4 開頭的已有 BOM → 刪除舊的；系統有 4 開頭品號 → 改名；都沒有 → 保留
+ *  2) 系統 BOM 裡「生產／生產外包」的行 → 製造費用工序（外包單價 ÷1.05 存成未稅、稅率 5%；廠內照舊）；能對到鼎新途程就補製程、廠商；鼎新途程有、系統沒有的工序也加進來（委外帶鼎新單價、廠內 0）
+ *  3) 鼎新有 BOM 的成品：材料換成鼎新展開的結果；成本資料庫沒有的材料自動新增（單價空白） */
+function bomApplyDx_(J, opt) {
+  opt = opt || {}; const P = (J && J.parents) || {}; const at = nowStr_(); const by = opt.by || '鼎新同步';
+  const ci = {}; readAll_('costItems').forEach(x => ci[String(x.code).toLowerCase()] = x);
+  const items = {}; readAll_('items').forEach(x => items[String(x.code).toLowerCase()] = x);
+  let bom = readAll_('bom').map(noRow_), heads = readAll_('bomHeads').map(noRow_), fees = readAll_('bomFees').map(noRow_);
+  const parents = [...new Set(heads.map(h => h.parent).concat(bom.map(l => l.parent)))].filter(Boolean);
+  const before = {}; parents.forEach(p => before[p] = bomCostOn_(p, today_()));
+  const rows = []; const logs = []; const newCi = {};
+  // 1) 舊格式
+  const ren = {};
+  parents.filter(p => !/^\d/.test(p)).forEach(p => { const np = '4' + p;
+    if (parents.indexOf(np) >= 0) { ren[p] = null; rows.push({ parent: p, to: '', action: '刪除（與 ' + np + ' 重複）', before: before[p] }); }
+    else if (items[np.toLowerCase()]) { ren[p] = np; }
+    else rows.push({ parent: p, to: p, action: '保留（系統沒有 ' + np + '）', before: before[p] }); });
+  bom = bom.filter(l => ren[l.parent] !== null); heads = heads.filter(h => ren[h.parent] !== null); fees = fees.filter(f => ren[f.parent] !== null);
+  Object.keys(ren).forEach(p => { const np = ren[p]; if (!np) return; bom.forEach(l => { if (l.parent === p) l.parent = np; }); heads.forEach(h => { if (h.parent === p) h.parent = np; }); fees.forEach(f => { if (f.parent === p) f.parent = np; }); });
+  const cur = [...new Set(heads.map(h => h.parent).concat(bom.map(l => l.parent)))].filter(Boolean).sort();
+  const origOf = {}; Object.keys(ren).forEach(p => { if (ren[p]) origOf[ren[p]] = p; });
+  const r4 = v => Math.round(v * 1e4) / 1e4;
+  cur.forEach(p => {
+    const src = origOf[p] || p; const D = P[p] || P[src] || { has: false, mats: [], steps: [] };
+    const L = bom.filter(l => l.parent === p); const isFee = l => { const c = ci[String(l.code).toLowerCase()]; return c && (c.cat === '生產' || c.cat === '生產外包'); };
+    const feeLines = L.filter(isFee); const matLines = L.filter(l => !isFee(l));
+    const F = fees.filter(f => f.parent === p); let seq = F.length; let fromDx = 0, conv = 0;
+    // 2) 生產／生產外包 → 工序
+    feeLines.forEach(l => { const c = ci[String(l.code).toLowerCase()]; const q = (Number(l.useQty) || 0) * (l.base === '' || l.base == null ? 1 : Number(l.base));
+      const out = c.cat === '生產外包'; const pr = priceOn_(l.code, today_()); const st = (D.steps || []).filter(s => String(s.item).toLowerCase() === String(l.code).toLowerCase());
+      const s0 = st.find(s => (s.kind === '委外') === out) || st[0];
+      F.push({ parent: p, id: 'F' + (Date.now() + seq).toString(36) + seq, seq: ++seq, kind: c.cat, name: c.name || l.code, proc: s0 ? s0.proc : '', procName: s0 ? (s0.pn || '') : '', vendor: s0 ? (s0.line || '') : '',
+        srcItem: l.code, qty: r4(q), price: out ? r4(pr / 1.05) : r4(pr), tax: out ? 0.05 : 0, note: st.length > 1 ? '鼎新途程：' + st.map(s => s.pn + '(' + s.kind + ')').join('、') : '' }); conv++; });
+    // 鼎新途程有、系統沒有的工序
+    (D.steps || []).forEach(s => { if (F.some(f => String(f.srcItem).toLowerCase() === String(s.item).toLowerCase())) return;
+      if (String(s.item).toLowerCase() === String(src).toLowerCase() || String(s.item).toLowerCase() === String(p).toLowerCase()) { /* 成品本身的工序也加 */ }
+      F.push({ parent: p, id: 'F' + (Date.now() + seq).toString(36) + seq, seq: ++seq, kind: s.kind === '委外' ? '生產外包' : '生產', name: (s.itemName || s.item) + '－' + (s.pn || s.proc) + (s.note ? '（' + s.note + '）' : ''),
+        proc: s.proc || '', procName: s.pn || '', vendor: s.line || '', srcItem: s.item, qty: r4(s.mult || 1), price: s.price != null ? r4(s.price) : 0, tax: s.kind === '委外' ? 0.05 : 0, note: '鼎新途程新增' + (s.price == null ? '，請補金額' : '（委外單價 ' + s.priceDate + '）') }); fromDx++; });
+    // 3) 材料
+    let mats = matLines, matAct = '材料不變（鼎新沒有 BOM）';
+    if (D.has) { mats = (D.mats || []).map((m, i) => ({ parent: p, seq: i + 1, level: 1, virt: '', code: m.code, unitQty: m.qty, useQty: m.qty, base: 1, note: m.via && m.via !== '（成品直接用）' ? '經 ' + m.via : '' }));
+      (D.mats || []).forEach(m => { const k = String(m.code).toLowerCase(); if (!ci[k] && !items[k] && !newCi[k]) newCi[k] = { code: m.code, name: m.name || m.code, spec: m.spec || '', unit: m.unit || 'pcs', price: '', currency: 'TWD', cat: '材料', metal: '', priceDate: '', note: '鼎新 BOM 同步新增（請補單價）', active: '是', updatedAt: at }; });
+      matAct = '材料改用鼎新（' + matLines.length + ' → ' + mats.length + ' 項）'; }
+    else mats = matLines.map((l, i) => Object.assign({}, l, { seq: i + 1 }));
+    bom = bom.filter(l => l.parent !== p).concat(mats); fees = fees.filter(f => f.parent !== p).concat(F);
+    const r = rows.find(x => x.parent === (origOf[p] || p) && x.to === (origOf[p] || p));
+    const rec = { parent: src, to: p, action: (origOf[p] ? '改名為 ' + p + '；' : '') + matAct + '；工序 ' + conv + ' 筆轉入' + (fromDx ? '、鼎新新增 ' + fromDx + ' 筆' : ''), before: before[src] || 0,
+      mats: mats.length, fees: F.length, missing: mats.filter(m => { const k = String(m.code).toLowerCase(); const c = ci[k]; return newCi[k] || (c && (c.price === '' || c.price == null)); }).map(m => m.code) };
+    if (r) Object.assign(r, rec); else rows.push(rec);
+    logs.push({ at, parent: p, byName: by, summary: '套用鼎新 BOM：' + rec.action });
+  });
+  if (opt.dry) {   // 試算：算套用後的成本（臨時換掉快取）
+    const save = BOMC_CACHE_; const C = bomCtx_(); const tmp = Object.assign({}, C, { bom: {}, fees: {}, ci: Object.assign({}, C.ci) });
+    bom.forEach(l => (tmp.bom[l.parent] = tmp.bom[l.parent] || []).push(l)); fees.forEach(f => { (tmp.fees[f.parent] = tmp.fees[f.parent] || []).push(f); if (!tmp.bom[f.parent]) tmp.bom[f.parent] = []; });
+    Object.keys(newCi).forEach(k => tmp.ci[k] = newCi[k]); BOMC_CACHE_ = tmp;
+    rows.forEach(r => { if (r.to) r.after = bomCostOn_(r.to, today_()); }); BOMC_CACHE_ = save;
+    return { dry: true, rows, newCostItems: Object.values(newCi).map(x => x.code) };
+  }
+  writeAll_('bom', bom); writeAll_('bomHeads', heads.filter(h => h.parent).map(h => ren[h.parent] === null ? null : h).filter(Boolean)); writeAll_('bomFees', fees);
+  const nc = Object.values(newCi); if (nc.length) append_('costItems', nc);
+  append_('bomLog', logs.concat(rows.filter(r => !r.to).map(r => ({ at, parent: r.parent, byName: by, summary: '套用鼎新 BOM：' + r.action }))));
+  BOMC_CACHE_ = null; rows.forEach(r => { if (r.to) r.after = bomCostOn_(r.to, today_()); });
+  return { dry: false, rows, newCostItems: nc.map(x => x.code), synced: syncBomCosts_() };
 }
 /** 給「鼎新 BOM 同步試算」工具用（伺服器端呼叫，不對外）：BOM 成本裡的成品、我們的 BOM、成本資料庫 */
 function bomSyncInput_() {
@@ -2357,7 +2434,7 @@ function bomDiff_(old, lines) {
 function saveBom_(u, p) {
   needBuy_(u);
   const ciSet = {}; readAll_('costItems').forEach(x => ciSet[x.code.toLowerCase()] = 1); readAll_('items').forEach(x => ciSet[String(x.code).toLowerCase()] = 1);
-  const b = cleanBom_(p, ciSet); if (!b.lines.length) throw new Error('BOM 至少要有一行。');
+  const b = cleanBom_(p, ciSet); if (!b.lines.length && !(p.fees || []).length) throw new Error('BOM 至少要有一行材料或一筆製造費用。');
   const orig = String(p.origParent || '').trim();
   const all = readAll_('bom').map(noRow_), heads = readAll_('bomHeads').map(noRow_);
   if (b.parent !== orig && heads.some(h => h.parent.toLowerCase() === b.parent.toLowerCase())) throw new Error(b.parent + ' 已經有 BOM 了，請直接打開修改。');
@@ -2368,14 +2445,35 @@ function saveBom_(u, p) {
   const rec = Object.assign(h || {}, { parent: b.parent, name: b.name, note: b.note, updatedAt: nowStr_(), byName: u.name });
   if (!h) heads.push(rec); writeAll_('bomHeads', heads);
   let sum = bomDiff_(old, b.lines); if (orig && orig !== b.parent) sum = '品號 ' + orig + ' 改為 ' + b.parent + '；' + sum;
+  if (p.fees !== undefined) { const fs = saveFees_(u, orig || b.parent, b.parent, p.fees, p.feeEffDate); if (fs) sum = (sum ? sum + '；' : '') + fs; }
+  else if (orig && orig !== b.parent) { const F2 = readAll_('bomFees').map(noRow_); F2.forEach(f => { if (f.parent === orig) f.parent = b.parent; }); writeAll_('bomFees', F2); }
   if (p.copyFrom) sum = '從 ' + p.copyFrom + ' 複製；' + sum;
   if (sum) append_('bomLog', [{ at: nowStr_(), parent: b.parent, byName: u.name, summary: sum }]);
   return { parent: b.parent, count: b.lines.length, synced: syncBomCosts_() };
+}
+/** 存某個成品的製造費用（整份取代）；單價有變的記到 costLog（FEE:id，生效日 effDate） */
+function saveFees_(u, origPar, par, list, effDate) {
+  const all = readAll_('bomFees').map(noRow_); const old = all.filter(f => f.parent === origPar);
+  const eff = /^\d{4}-\d{2}-\d{2}$/.test(String(effDate || '')) ? String(effDate) : today_(); const at = nowStr_(); const logs = [];
+  const neu = (list || []).filter(f => String(f.name || '').trim()).map((f, i) => {
+    const kind = f.kind === '生產外包' ? '生產外包' : '生產'; const price = Number(f.price); const qty = f.qty === '' || f.qty == null ? 1 : Number(f.qty);
+    if (!(price >= 0)) throw new Error('製造費用「' + f.name + '」的單價不正確。'); if (!(qty >= 0)) throw new Error('製造費用「' + f.name + '」的用量不正確。');
+    const id = String(f.id || '') || ('F' + Date.now().toString(36) + i);
+    const o = old.find(x => x.id === id); if (o && Number(o.price) !== price) logs.push({ id: 'C' + Date.now() + i, itemCode: 'FEE:' + id, effDate: eff, oldCost: Number(o.price), newCost: price, currency: 'TWD', supplier: '', note: par + ' ' + f.name, byId: u.id, byName: u.name, at });
+    return { parent: par, id, seq: i + 1, kind, name: String(f.name).trim().slice(0, 80), proc: String(f.proc || '').trim(), procName: String(f.procName || '').trim(), vendor: String(f.vendor || '').trim().slice(0, 40),
+      srcItem: String(f.srcItem || '').trim(), qty, price, tax: f.tax === '' || f.tax == null ? (kind === '生產外包' ? 0.05 : 0) : Number(f.tax) || 0, note: String(f.note || '').trim().slice(0, 200) };
+  });
+  writeAll_('bomFees', all.filter(f => f.parent !== origPar && f.parent !== par).concat(neu)); if (logs.length) { append_('costLog', logs); COSTLOG_CACHE_ = null; }
+  const d = f => f.name + ' ' + f.qty + '×' + f.price; const ch = [];
+  neu.forEach(f => { const o = old.find(x => x.id === f.id); if (!o) ch.push('新增工序 ' + d(f)); else if (d(o) !== d(f) || o.kind !== f.kind) ch.push('工序 ' + d(o) + ' → ' + d(f)); });
+  old.forEach(o => { if (!neu.some(f => f.id === o.id)) ch.push('刪除工序 ' + o.name); });
+  return ch.join('；');
 }
 function deleteBom_(u, p) {
   needBuy_(u); const par = String(p.parent || '');
   writeAll_('bom', readAll_('bom').map(noRow_).filter(x => x.parent !== par));
   writeAll_('bomHeads', readAll_('bomHeads').map(noRow_).filter(x => x.parent !== par));
+  writeAll_('bomFees', readAll_('bomFees').map(noRow_).filter(x => x.parent !== par));
   append_('bomLog', [{ at: nowStr_(), parent: par, byName: u.name, summary: '刪除整份 BOM' }]); return true;
 }
 /** 匯入多個 BOM（Excel 每個成品一個分頁）；同品號的 BOM 整份取代 */

@@ -204,6 +204,19 @@ async function setupErp(app, { cfg, ROOT, log, serial }) {
     });
   });
 
+  // 套用鼎新 BOM（BOM 成本）：讀「鼎新 BOM 同步試算」產生的 JSON；dry＝只試算，確認後才寫入
+  app.post('/erp/dingxin/bomapply', express.json({ limit: '10kb' }), async (req, res) => {
+    const b = req.body || {}; let u = null;
+    try { u = await run('dxAuth', () => rt.call('session_', String(b.token || ''))); } catch (e) { u = null; }
+    if (!u || u.role !== 'admin') return res.status(403).json({ ok: false, error: '只有管理員可以套用鼎新 BOM。' });
+    const f = path.join(path.resolve(__dirname, '..'), 'data', 'dingxin-bom-sync.json'); let J;
+    try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs > 12 * 36e5) return res.json({ ok: false, error: '試算結果超過 12 小時，請先重新按「鼎新 BOM 同步試算」。' }); J = JSON.parse(fs.readFileSync(f, 'utf8')); }
+    catch (e) { return res.json({ ok: false, error: '還沒有試算結果，請先按「鼎新 BOM 同步試算」。' }); }
+    try { const r = await run('bomApply', () => rt.call('bomApplyDx_', J, { dry: b.dry !== false, by: u.name }));
+      log('進銷存 套用鼎新 BOM（' + u.name + '）' + (r.dry ? '試算' : '寫入') + ' ' + r.rows.length + ' 個成品'); res.json({ ok: true, data: r, at: J.at }); }
+    catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 300) }); }
+  });
+
   // 鼎新同步（製令＋採購單）：每天 18:00 自動一次，管理員也可在網頁按「立即同步」；只讀鼎新，系統裡這幾張表整批換成鼎新目前的資料
   const dingxin = require('./dingxin');
   let dxSyncing = null;

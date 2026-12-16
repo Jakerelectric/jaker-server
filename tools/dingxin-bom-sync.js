@@ -131,6 +131,11 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   add(S3, '工序清單', [18, 20, 6, 20, 22, 6, 8, 8, 14, 8, 14, 24, 12, 12, 14, 10, 16]);
   add(S4, '系統生產外包行', [18, 20, 20, 24, 10, 10, 10, 12, 6]);
   XLSX.writeFile(wb, XFILE);
+  // 給「套用鼎新 BOM」用：每個成品展開後的材料與工序（JSON）
+  const J = { at: new Date().toISOString(), parents: {} };
+  for (const p of parents) { const R = res[p]; J.parents[p] = { has: R.has, mats: Object.values(R.mats).map(m => ({ code: m.code, name: m.name, spec: m.spec, unit: m.unit, attr: m.attr, qty: m.qty, via: [...m.via].join('；') })),
+    steps: R.steps.map(s => ({ level: s.level, item: s.item, itemName: s.itemName, route: s.route, seq: s.seq, proc: s.proc, pn: s.pn, kind: s.kind, line: s.lineName || s.line, note: s.note, mult: s.mult, price: s.price, priceDate: s.priceDate, vendor: s.vendor })) }; }
+  fs.writeFileSync(path.join(DATA, 'dingxin-bom-sync.json'), JSON.stringify(J), 'utf8');
   await pool.close();
   log('Excel：' + XFILE);
   finish(0);

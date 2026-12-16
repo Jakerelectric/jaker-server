@@ -1119,7 +1119,7 @@ nav.tabs [data-tab].g-off{display:none}
   <!-- 資材：BOM 成本（業務、採購看得到；採購修改） -->
   <section id="tab-bomc" hidden>
     <div class="sec-head"><h2>BOM 成本</h2>
-      <div class="tools"><div class="seg" id="bcMode"><button aria-pressed="true" data-m="a">成本分析</button><button aria-pressed="false" data-m="b">BOM 明細</button><button aria-pressed="false" data-m="c">成本資料庫</button><button aria-pressed="false" data-m="d">金屬價格</button></div></div>
+      <div class="tools"><div class="seg" id="bcTax" title="委外（生產外包）工序的金額要不要含 5% 營業稅"><button data-t="incl" aria-pressed="true">外包含稅</button><button data-t="ex" aria-pressed="false">外包未稅</button></div><div class="seg" id="bcMode"><button aria-pressed="true" data-m="a">成本分析</button><button aria-pressed="false" data-m="b">BOM 明細</button><button aria-pressed="false" data-m="c">成本資料庫</button><button aria-pressed="false" data-m="d">金屬價格</button></div></div>
     </div>
     <p class="muted" style="margin-top:-8px" id="bcIntro">每個成品攤平到 1 單位的材料、工錢（生產）、委外加工用量，乘上成本資料庫的單價得出估算成本。單價有修改紀錄，選不同日期就是那天的成本。只有業務和採購看得到；採購可以修改。</p>
     <div id="bcMsg"></div>
@@ -1537,10 +1537,16 @@ nav.tabs [data-tab].g-off{display:none}
           <button class="btn sm primary" data-dx="costcheck">成本健檢（Excel）</button>
           <button class="btn sm" data-dx="route">BOM／途程探查</button>
           <button class="btn sm primary" data-dx="bomsync">鼎新 BOM 同步試算（Excel）</button>
+          <button class="btn sm" id="bomApplyBtn">套用鼎新 BOM…</button>
           <button class="btn sm" id="dxDl" hidden>下載結果</button>
           <button class="btn sm primary" id="dxDlX" hidden>下載 Excel</button>
         </div>
         <div id="dxMsg"></div>
+        <dialog id="baDlg" style="max-width:1100px;width:96vw"><h3 style="margin-top:0">套用鼎新 BOM（BOM 成本）</h3>
+          <p class="muted" style="font-size:13px" id="baInfo"></p>
+          <div class="tbl-wrap" style="max-height:60vh"><table style="font-size:13px"><thead><tr><th>成品</th><th>處理</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
+          <div id="baMsg"></div>
+          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
       </div>
     </div>
@@ -2485,6 +2491,20 @@ document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", 
   } catch (e) { msg("dxMsg", e.message, "err"); }
   finally { document.querySelectorAll("[data-dx]").forEach(x => x.disabled = false); }
 }));
+/* 套用鼎新 BOM：先試算、看對照表，確認後才寫入 */
+async function baCall(dry){ const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/bomapply"), { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ token:S.token, dry }) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
+function baRender(j){ const R = j.data.rows; const ch = R.filter(r => r.to && Math.abs((r.after || 0) - (r.before || 0)) > 0.005).length;
+  $("baInfo").textContent = `試算資料：${new Date(j.at).toLocaleString("zh-TW")}｜${R.length} 個成品，${R.filter(r => !r.to).length} 個刪除、成本有變的 ${ch} 個；成本資料庫新增 ${j.data.newCostItems.length} 項材料（單價空白，要補）。金額為今天的成本、外包含稅。` + (j.data.dry ? "" : "　✔ 已套用。");
+  $("baRows").innerHTML = R.map(r => { const d = (r.after || 0) - (r.before || 0);
+    return `<tr><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td style="font-size:12px">${esc(r.action)}</td><td class="r num">${r.mats ?? ""}</td><td class="r num">${r.fees ?? ""}</td>
+      <td class="r num">${fmt(r.before || 0, 2)}</td><td class="r num">${r.to ? fmt(r.after || 0, 2) + (Math.abs(d) > 0.005 ? `<span class="sub" style="color:${d > 0 ? "var(--bad)" : "var(--ok)"}">${d > 0 ? "+" : ""}${fmt(d, 2)}</span>` : "") : "—"}</td>
+      <td class="mono" style="font-size:11px">${esc((r.missing || []).join("、"))}</td></tr>`; }).join(""); }
+$("bomApplyBtn").addEventListener("click", async () => { msg("baMsg", ""); $("baRows").innerHTML = `<tr><td colspan="7" class="muted">試算中…</td></tr>`; $("baGo").hidden = true; $("baDlg").showModal();
+  try{ const j = await baCall(true); baRender(j); $("baGo").hidden = false; }catch(e){ $("baRows").innerHTML = ""; msg("baMsg", e.message, "err"); } });
+$("baGo").addEventListener("click", async () => { if (!(await ask("確定套用？BOM 成本的材料、製造費用會依上表更新，舊格式成品會刪除或改名（會留修改紀錄）。"))) return;
+  try{ const j = await busy(() => baCall(false)); baRender(j); $("baGo").hidden = true; BC.stale = true; flash("已套用鼎新 BOM。"); }catch(e){ msg("baMsg", e.message, "err"); } });
+$("baClose").addEventListener("click", () => $("baDlg").close());
 $("dxDlX").addEventListener("click", () => { const b = Uint8Array.from(atob(DX_LAST.xlsx), c => c.charCodeAt(0)); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = DX_LAST.xname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 $("dxDl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + DX_LAST.text], { type: "text/plain;charset=utf-8" })); a.download = DX_LAST.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 function renderRcpts(){
@@ -6261,6 +6281,9 @@ function bcRender(){
   if (!BC.d) return;
   if (BC.mode === "a") renderBcA(); if (BC.mode === "b") renderBcB(); if (BC.mode === "c") renderBcC(); if (BC.mode === "d") renderBcD();
 }
+function bcTaxPaint(){ const v = localStorage.getItem("bc.tax") || "incl"; $("bcTax").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === v)); }
+$("bcTax").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { try{ localStorage.setItem("bc.tax", b.dataset.t); }catch(e){} bcTaxPaint(); bcRender(); }));
+bcTaxPaint();
 $("bcMode").querySelectorAll("button").forEach(b => b.addEventListener("click", async () => { if (BC.edit && !(await ask("BOM 還沒儲存，確定離開？"))) return; BC.edit = null; BC.mode = b.dataset.m; msg("bcMsg",""); bcRender(); }));
 /** 成本項目：成本資料庫優先，沒有就用庫存品號 */
 function bcItem(code){ const k = String(code||"").toLowerCase(); const c = BC.ci[k]; if (c) return c;
@@ -6272,7 +6295,7 @@ function bcPrice(code, date){
   const P = L.filter(x => String(x.effDate) <= date);
   if (P.length){ v = Number(P[P.length-1].newCost); cur = P[P.length-1].currency || "TWD"; }
   else if (L.length){ const f = L.slice().sort((a,b) => String(a.effDate).localeCompare(String(b.effDate)))[0]; v = f.oldCost === "" || f.oldCost == null ? null : Number(f.oldCost); cur = f.currency || "TWD"; }
-  else { v = Number(c.price) || 0; cur = c.currency || (c.fromItems ? cpCurOf(c.code) : "TWD"); }
+  else { v = c.price === "" || c.price == null ? (c.fromItems ? 0 : null) : Number(c.price) || 0; cur = c.currency || (c.fromItems ? cpCurOf(c.code) : "TWD"); }
   const rate = bcRate(cur); const orig = v;
   if (v != null && cur !== "TWD") v = rate ? v * rate : null;
   return { v, cur, orig, noRate: !rate, c };
@@ -6283,19 +6306,26 @@ const bcOrig = l => l.cur && l.cur !== "TWD" && l.orig != null ? `${l.cur} ${fmt
 const bcLines = par => BC.d.bom.filter(l => l.parent === par).sort((a,b) => a.seq - b.seq);
 const bcHead = par => BC.d.bomHeads.find(h => h.parent === par) || { parent:par, name:"" };
 const bcName = par => bcHead(par).name || bcItem(par)?.name || itemByCode(par)?.name || "";
-function bcCost(par, date, lines){
+/** 製造費用（各工序）：某日的未稅單價（FEE:id 的修改紀錄），金額依「外包含稅／未稅」切換 */
+const bcFees = par => (BC.d.bomFees || []).filter(f => f.parent === par).sort((a,b) => a.seq - b.seq);
+function bcFeePrice(f, date){ const A = BC.logBy[("fee:" + f.id).toLowerCase()] || []; const L = A.filter(x => String(x.effDate) <= date); if (L.length) return Number(L[L.length-1].newCost) || 0;
+  if (A.length){ const e = A.slice().sort((a,b) => String(a.effDate).localeCompare(String(b.effDate)))[0]; return Number(e.oldCost) || 0; } return Number(f.price) || 0; }
+const bcTaxIncl = () => (localStorage.getItem("bc.tax") || "incl") === "incl";
+function bcCost(par, date, lines, feeList){
   const tot = { 貴重材料:0, 材料:0, 生產:0, 生產外包:0, 其他:0 }; const miss = [];
   const L = (lines || bcLines(par)).map(l => { const p = bcPrice(l.code, date); const c = p.c || {};
     const amt = p.v == null ? 0 : (Number(l.useQty)||0) * (l.base === "" || l.base == null ? 1 : Number(l.base)) * p.v;
     const cat = BC_CATS.includes(c.cat) ? c.cat : "其他"; tot[cat] += amt; if (p.v == null || p.missing) miss.push(l.code + (p.noRate && p.orig != null ? `（${p.cur} 沒有設定匯率）` : ""));
     return { ...l, c, price:p.v, cur:p.cur, orig:p.orig, amt, cat, missing:p.missing }; });
+  const FE = (feeList || bcFees(par)).map(f => { const unit = f.id && !feeList ? bcFeePrice(f, date) : Number(f.price) || 0; const k = f.kind === "生產外包" ? "生產外包" : "生產";
+    const mul = k === "生產外包" && bcTaxIncl() ? 1 + (Number(f.tax) || 0) : 1; const amt = (Number(f.qty) || 0) * unit * mul; tot[k] += amt; return { ...f, unit, unitShow: unit * mul, amt }; });
   const total = Object.values(tot).reduce((s,v) => s + v, 0);
-  return { lines:L, tot, total, miss };
+  return { lines:L, fees:FE, tot, total, miss };
 }
 const bcPrices = total => { const c = BC.d.calc; const usd = total / (Number(c.fx)||1); return { usd, p1: usd * c.m1, p2: usd * c.m2 }; };
 const pct = (v, t) => t ? (v / t * 100).toFixed(1) + "%" : "—";
 /* ---------- 成本分析 ---------- */
-function bcParents(){ const s = new Set(BC.d.bomHeads.map(h => h.parent)); BC.d.bom.forEach(l => s.add(l.parent)); return [...s].sort(); }
+function bcParents(){ const s = new Set(BC.d.bomHeads.map(h => h.parent)); BC.d.bom.forEach(l => s.add(l.parent)); (BC.d.bomFees || []).forEach(f => s.add(f.parent)); return [...s].sort(); }
 function bcSumRows(){
   const q = $("bcAQ").value.trim().toLowerCase(), d = $("bcDate").value || today(), cmp = $("bcCmp").value;
   return bcParents().filter(p => !q || [p, bcName(p)].some(v => String(v).toLowerCase().includes(q))).map(p => {
@@ -6351,7 +6381,7 @@ function renderBcB(){
   if (!par && !ed){ $("bcBBody").innerHTML = `<div class="empty">選一個成品品號看它的 BOM 與成本。</div>`; return; }
   const exists = bcParents().includes(par);
   if (!ed && !exists){ $("bcBBody").innerHTML = `<div class="empty">${esc(par)} 還沒有 BOM。${bcCan() ? "按「新增 BOM」建立。" : ""}</div>`; return; }
-  const r = bcCost(par, d, ed ? ed.lines : null); const h = ed || bcHead(par); const pr = bcPrices(r.total);
+  const r = bcCost(par, d, ed ? ed.lines : null, ed ? ed.fees : null); const h = ed || bcHead(par); const pr = bcPrices(r.total);
   const kpi = (l, v, s) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${s ? `<div class="kpi-s">${s}</div>` : ""}</div>`;
   let html = ed ? `<div class="panel" style="margin-bottom:12px"><div class="form-grid">
       <label class="f">成品品號<input id="beParent" value="${esc(ed.parent)}"></label><label class="f">名稱<input id="beName" value="${esc(ed.name||"")}"></label>
@@ -6370,7 +6400,21 @@ function renderBcB(){
        <td class="mono" style="padding-left:${8 + Math.max(0, (Number(l.level)||1) - 1) * 12}px">${l.c.code ? `<a href="#" data-bcci="${esc(l.code)}">${esc(l.code)}</a>` : esc(l.code)}${l.missing ? ' <span class="chip low">資料庫沒有</span>' : ""}</td>
        <td>${esc(l.c.name || "")}<span class="sub">${esc(l.c.spec ?? "")}</span>${l.note ? `<span class="sub" style="color:var(--warn)">${esc(l.note)}</span>` : ""}</td><td>${esc(l.c.unit || "")}</td><td class="r num">${fmt(l.unitQty, 6)}</td><td class="r num">${fmt(l.useQty, 6)}</td><td class="r num">${fmt(l.base, 4)}</td>
        <td class="r num"><div class="${recentCls(l.code)}">${l.price == null ? '<span class="chip low">未填</span>' : fmt(l.price, 4)}${bcOrig(l) ? `<span class="sub">${esc(bcOrig(l))}</span>` : ""}${recentTag(l.code)}</div></td><td class="r num">${fmt(l.amt, 2)}</td><td>${esc(l.c.cat || "")}</td></tr>`).join("");
-  html += `</tbody><tfoot><tr><td colspan="10" class="r"><b>合計</b></td><td class="r num"><b>${fmt(r.total, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr></tfoot></table></div>`;
+  const matTot = r.lines.reduce((s, l) => s + l.amt, 0), feeTot = r.fees.reduce((s, f) => s + f.amt, 0);
+  html += `</tbody><tfoot><tr><td colspan="10" class="r"><b>材料合計</b></td><td class="r num"><b>${fmt(matTot, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr></tfoot></table></div>`;
+  // 製造費用（各工序）
+  const tx = bcTaxIncl();
+  const fcell = (i, k, v, w, t) => `<td><input data-bf="${i}" data-k="${k}" value="${esc(v ?? "")}" ${t ? `type="${t}" step="any" min="0"` : ""} style="width:${w}px${t ? ";text-align:right" : ""}"></td>`;
+  html += `<h3 style="margin:18px 0 6px">製造費用（各工序）<span class="muted" style="font-size:13px;font-weight:400">　廠內＝生產、委外＝生產外包；單價存未稅，外包目前以${tx ? "含稅（×1.05）" : "未稅"}計算</span></h3>
+    <div class="tbl-wrap"><table class="bc-bom"><thead><tr><th>#</th><th>類別</th><th>工序名稱</th><th>製程</th><th>線別／廠商</th><th>對應半成品</th><th class="r">用量</th><th class="r">單價（未稅）</th><th class="r">${tx ? "金額（外包含稅）" : "金額（未稅）"}</th><th>備註</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>`
+    + (r.fees.map((f, i) => ed
+      ? `<tr><td class="num">${i+1}</td><td><select data-bf="${i}" data-k="kind" style="width:auto"><option ${f.kind !== "生產外包" ? "selected" : ""}>生產</option><option ${f.kind === "生產外包" ? "selected" : ""}>生產外包</option></select></td>${fcell(i, "name", f.name, 180)}${fcell(i, "procName", f.procName, 90)}${fcell(i, "vendor", f.vendor, 100)}${fcell(i, "srcItem", f.srcItem, 120)}${fcell(i, "qty", f.qty, 70, "number")}${fcell(i, "price", f.price, 90, "number")}
+         <td class="r num">${fmt(f.amt, 2)}</td>${fcell(i, "note", f.note, 140)}<td><button type="button" class="btn sm" data-bfx="${i}" title="刪除這個工序">✕</button></td></tr>`
+      : `<tr><td class="num">${i+1}</td><td><span class="chip ${f.kind === "生產外包" ? "adj" : "wh"}">${esc(f.kind)}</span></td><td>${esc(f.name)}</td><td>${esc(f.procName || f.proc || "")}</td><td>${esc(f.vendor || "")}</td><td class="mono" style="font-size:12px">${esc(f.srcItem || "")}</td>
+         <td class="r num">${fmt(f.qty, 4)}</td><td class="r num"><div class="${recentCls("FEE:" + f.id)}">${fmt(f.unit, 4)}</div></td><td class="r num">${fmt(f.amt, 2)}</td><td style="font-size:12px">${esc(f.note || "")}</td></tr>`).join("")
+      || `<tr><td colspan="${ed ? 11 : 10}"><div class="empty" style="padding:8px">沒有製造費用。</div></td></tr>`)
+    + `</tbody><tfoot><tr><td colspan="8" class="r"><b>製造費用合計</b></td><td class="r num"><b>${fmt(feeTot, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr><tr><td colspan="8" class="r"><b>總成本</b></td><td class="r num"><b>${fmt(r.total, 2)}</b></td><td colspan="${ed ? 2 : 1}"></td></tr></tfoot></table></div>`;
+  if (ed) html += `<div class="row" style="gap:8px;margin-top:8px;align-items:flex-end"><button type="button" class="btn" id="bfAdd">＋ 新增工序</button><label class="f" style="margin:0">單價變更生效日<input type="date" id="bfEff" value="${esc(ed.feeEff || today())}" style="width:150px"></label><span class="muted" style="font-size:12px">改了單價會留修改紀錄，選不同日期看成本時用當時的單價。</span></div>`;
   if (ed) html += `<div id="beMsg"></div><div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn" id="beAdd">＋ 新增一行</button>${ed.orig ? `<button type="button" class="btn danger" id="beDel">刪除這份 BOM</button>` : ""}<span style="flex:1"></span><button type="button" class="btn" id="beCancel">取消</button><button type="button" class="btn primary" id="beSave">儲存</button></div>
     <p class="muted" style="font-size:12px">價格 ＝ 使用量 × 子件基數 × 單價。單價、品名、分類來自成本資料庫，這裡不能改；要改單價請到「成本資料庫」。</p>`;
   $("bcBBody").innerHTML = html;
@@ -6385,25 +6429,32 @@ function renderBcB(){
   B.querySelectorAll("[data-bm]").forEach(b => b.addEventListener("click", () => { const i = +b.dataset.bm, j = i + +b.dataset.d; if (j < 0 || j >= ed.lines.length) return; syncHead(); [ed.lines[i], ed.lines[j]] = [ed.lines[j], ed.lines[i]]; renderBcB(); }));
   B.querySelectorAll("[data-bi]").forEach(b => b.addEventListener("click", () => { const i = +b.dataset.bi; syncHead(); ed.lines.splice(i + 1, 0, { level: ed.lines[i].level, virt:"", code:"", unitQty:1, useQty:1, base:1 }); renderBcB(); }));
   B.querySelectorAll("[data-bx]").forEach(b => b.addEventListener("click", () => { syncHead(); ed.lines.splice(+b.dataset.bx, 1); renderBcB(); }));
+  B.querySelectorAll("[data-bf]").forEach(el => el.addEventListener("change", () => { const f = ed.fees[el.dataset.bf], k = el.dataset.k;
+    f[k] = ["qty","price"].includes(k) ? (el.value === "" ? "" : Number(el.value)) : el.value; if (k === "kind") f.tax = el.value === "生產外包" ? 0.05 : 0; syncHead(); renderBcB(); }));
+  B.querySelectorAll("[data-bfx]").forEach(b => b.addEventListener("click", () => { syncHead(); ed.fees.splice(+b.dataset.bfx, 1); renderBcB(); }));
+  $("bfAdd").addEventListener("click", () => { syncHead(); ed.fees.push({ id:"", kind:"生產", name:"", procName:"", vendor:"", srcItem:"", qty:1, price:0, tax:0, note:"" }); renderBcB(); });
+  $("bfEff").addEventListener("change", () => ed.feeEff = $("bfEff").value);
   $("beAdd").addEventListener("click", () => { syncHead(); ed.lines.push({ level:1, virt:"", code:"", unitQty:1, useQty:1, base:1 }); renderBcB(); setTimeout(() => { const L = B.querySelectorAll('[data-k="code"]'); L[L.length-1]?.focus(); }, 0); });
   $("beCancel").addEventListener("click", () => { BC.edit = null; renderBcB(); });
   $("beDel")?.addEventListener("click", async e => { if (!confirmInline(e.target, `確定刪除 ${ed.orig} 的整份 BOM？`)) return;
     try{ await busy(() => call("deleteBom", { parent: ed.orig })); BC.edit = null; BC.par = ""; $("bcPar").value = ""; await bcReload(); flash("已刪除 BOM。"); renderBcB(); }catch(err){ msg("beMsg", err.message, "err"); } });
   $("beSave").addEventListener("click", async () => { syncHead();
     const lines = ed.lines.filter(l => String(l.code||"").trim()).map(l => ({ level:l.level, virt:l.virt, code:l.code, unitQty:l.unitQty, useQty:l.useQty, base:l.base, note:l.note || "" }));
-    try{ const r = await busy(() => call("saveBom", { parent:ed.parent, origParent:ed.orig || "", name:ed.name, note:ed.note, copyFrom:ed.copyFrom || "", lines }));
+    const fees = ed.fees.filter(f => String(f.name||"").trim()).map(f => ({ id:f.id || "", kind:f.kind, name:f.name, proc:f.proc || "", procName:f.procName || "", vendor:f.vendor || "", srcItem:f.srcItem || "", qty:f.qty, price:f.price, tax:f.tax, note:f.note || "" }));
+    try{ const r = await busy(() => call("saveBom", { parent:ed.parent, origParent:ed.orig || "", name:ed.name, note:ed.note, copyFrom:ed.copyFrom || "", lines, fees, feeEffDate: ed.feeEff || today() }));
       BC.edit = null; BC.par = r.parent; $("bcPar").value = r.parent; await bcReload(); flash(`已儲存 ${r.parent} 的 BOM（${r.count} 行），並留下修改紀錄。`); renderBcB(); }
     catch(err){ msg("beMsg", err.message, "err"); } });
 }
 $("bcPar").addEventListener("change", () => { BC.par = $("bcPar").value.trim(); renderBcB(); });
 $("bcDateB").addEventListener("change", renderBcB);
 const bcCloneLines = par => bcLines(par).map(l => ({ level:l.level, virt:l.virt, code:l.code, unitQty:l.unitQty, useQty:l.useQty, base:l.base, note:l.note }));
+const bcCloneFees = (par, keepId) => bcFees(par).map(f => ({ id: keepId ? f.id : "", kind:f.kind, name:f.name, proc:f.proc, procName:f.procName, vendor:f.vendor, srcItem:f.srcItem, qty:f.qty, price:f.price, tax:f.tax, note:f.note }));
 $("bcEditBtn").addEventListener("click", () => { const p = BC.par; if (!bcParents().includes(p)) return msg("bcMsg", "請先選一個已有 BOM 的成品。", "err"); msg("bcMsg","");
-  const h = bcHead(p); BC.edit = { orig:p, parent:p, name:h.name || bcName(p), note:h.note || "", lines:bcCloneLines(p) }; renderBcB(); });
+  const h = bcHead(p); BC.edit = { orig:p, parent:p, name:h.name || bcName(p), note:h.note || "", lines:bcCloneLines(p), fees:bcCloneFees(p, true) }; renderBcB(); });
 $("bcNew").addEventListener("click", () => { msg("bcMsg",""); const p = $("bcPar").value.trim(); const ex = bcParents().includes(p);
-  BC.edit = { orig:"", parent: ex ? "" : p, name: ex ? "" : (bcItem(p)?.name || itemByCode(p)?.name || ""), note:"", lines:[{ level:1, virt:"", code:"", unitQty:1, useQty:1, base:1 }] }; renderBcB(); });
+  BC.edit = { orig:"", parent: ex ? "" : p, name: ex ? "" : (bcItem(p)?.name || itemByCode(p)?.name || ""), note:"", lines:[{ level:1, virt:"", code:"", unitQty:1, useQty:1, base:1 }], fees:[] }; renderBcB(); });
 $("bcCopy").addEventListener("click", () => { const p = BC.par; if (!bcParents().includes(p)) return msg("bcMsg", "請先選要複製的 BOM。", "err"); msg("bcMsg","");
-  const h = bcHead(p); BC.edit = { orig:"", copyFrom:p, parent:"", name:h.name || bcName(p), note:"", lines:bcCloneLines(p) }; renderBcB(); flash(`已複製 ${p}，請填新的成品品號再儲存。`); });
+  const h = bcHead(p); BC.edit = { orig:"", copyFrom:p, parent:"", name:h.name || bcName(p), note:"", lines:bcCloneLines(p), fees:bcCloneFees(p, false) }; renderBcB(); flash(`已複製 ${p}，請填新的成品品號再儲存。`); });
 $("bcLogBtn").addEventListener("click", () => { const p = BC.par; const L = BC.d.bomLog.filter(x => !p || x.parent === p).slice().reverse();
   $("bcLogTitle").textContent = p ? `${p} 的修改紀錄` : "BOM 修改紀錄";
   $("bcLogRows").innerHTML = L.map(x => `<tr><td style="white-space:nowrap">${esc(x.at)}</td><td class="mono">${esc(x.parent)}</td><td>${esc(x.byName)}</td><td class="wrap-cell" style="font-size:13px">${esc(x.summary)}</td></tr>`).join("") || `<tr><td colspan="4"><div class="empty">沒有紀錄。</div></td></tr>`;
@@ -6415,6 +6466,8 @@ $("bcBExcel").addEventListener("click", async () => { const p = BC.par; if (!bcP
   s.addRow([p, bcName(p), "", `單價日期 ${d}`]).font = { bold:true, size:12 };
   xlHead(s, s.addRow(["項次","階層","虛擬","材料編號","品名","規格","單位","單位用量","使用量","子件基數","單價(台幣)","價格","分類","原幣單價"]));
   r.lines.forEach((l, i) => s.addRow([i+1, l.level, l.virt, l.code, l.c.name || "", l.c.spec ?? "", l.c.unit || "", l.unitQty, l.useQty, l.base, l.price, l.amt, l.c.cat || "", bcOrig(l)]));
+  if (r.fees.length){ s.addRow([]); xlHead(s, s.addRow(["#","類別","","工序名稱","製程","線別／廠商","對應半成品","","用量","","單價(未稅)", bcTaxIncl() ? "金額(外包含稅)" : "金額(未稅)","備註"]));
+    r.fees.forEach((f, i) => s.addRow([i+1, f.kind, "", f.name, f.procName || f.proc || "", f.vendor || "", f.srcItem || "", "", f.qty, "", f.unit, f.amt, f.note || ""])); }
   s.addRow([]); [...BC_CATS.map(k => [k, r.tot[k]]), ["總成本", r.total], [`換算美金/${c.fx}`, pr.usd], [`${c.n1}*${c.m1}`, pr.p1], [`${c.n2}*${c.m2}`, pr.p2]].forEach(([k, v]) => { const row = s.addRow(["","","","","","","","","","",k, v]); row.getCell(11).font = { bold:true }; });
   s.getColumn(11).numFmt = "#,##0.####"; s.getColumn(12).numFmt = "#,##0.00"; s.columns.forEach((col, i) => col.width = [6,6,6,18,24,24,6,9,9,9,14,11,10][i]);
   await xlSave(wb, `BOM_${p}_${ymd(d)}.xlsx`); });
