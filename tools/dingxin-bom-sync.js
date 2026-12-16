@@ -125,6 +125,9 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   log(`材料比對：相同 ${tot.same}、用量不同 ${tot.diff}、只在鼎新 ${tot.onlyDx}、只在系統 ${tot.onlyUs}`);
   log(`展開後工序：${tot.steps} 筆`);
   if (mcCols.length) { log('BOMMC 欄位（找版次用）：' + mcCols.join(', '));
+    const dist = {}; Object.values(MC).forEach(o => { const v = String(o.MC009 == null ? '' : o.MC009).trim() || '（空白）'; dist[v] = (dist[v] || 0) + 1; });
+    log('MC009（版次）分布：' + Object.entries(dist).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ×' + n).join('、'));
+    Object.values(MC).filter(o => String(o.MC009 || '').trim() && String(o.MC009).trim() !== '0000').slice(0, 5).forEach(o => log('  非 0000：' + o.MC001 + ' 版次 ' + o.MC009 + '（修改 ' + o.MODI_DATE + '）'));
     Object.values(MC).slice(0, 3).forEach(o => log('  範例 ' + o.MC001 + '：' + mcCols.filter(k => o[k] !== '' && o[k] != null && !/^(COMPANY|CREATOR|USR_GROUP|FLAG|MODIFIER)$/i.test(k)).map(k => k + '=' + String(o[k]).slice(0, 20)).join('；'))); }
   const wb = XLSX.utils.book_new();
   const note = [['鼎新 BOM 同步試算（只讀，沒有改任何資料）'], ['產生時間', new Date().toLocaleString('zh-TW')], ['範圍', '系統「BOM 成本」裡已有的成品，共 ' + parents.length + ' 個'], [],
@@ -142,7 +145,7 @@ const today = (() => { const d = new Date(Date.now() + 8 * 36e5); return d.toISO
   XLSX.writeFile(wb, XFILE);
   // 給「套用鼎新 BOM」用：每個成品展開後的材料與工序（JSON）
   const J = { at: new Date().toISOString(), parents: {}, attr: {}, mcCols };
-  const VERF = process.env.DINGXIN_BOM_VER_FIELD || '';
+  const VERF = process.env.DINGXIN_BOM_VER_FIELD || 'MC009';   // 鼎新 BOM 主件的版次（例：0000、0001）
   feeCodes.forEach(c => { const x = IT[K(c)]; J.attr[c] = x ? { attr: x.attr, name: x.name, spec: x.spec, unit: x.unit } : { attr: '', missing: true }; });
   for (const p of parents) { const R = res[p]; const mc = MC[K(p)] || null; J.parents[p] = { has: R.has, mc, ver: VERF && mc && mc[VERF] != null ? String(mc[VERF]).trim() : '', mats: Object.values(R.mats).map(m => ({ code: m.code, name: m.name, spec: m.spec, unit: m.unit, attr: m.attr, qty: m.qty, via: [...m.via].join('；') })),
     steps: R.steps.map(s => ({ level: s.level, item: s.item, itemName: s.itemName, route: s.route, seq: s.seq, proc: s.proc, pn: s.pn, kind: s.kind, line: s.lineName || s.line, note: s.note, mult: s.mult, price: s.price, priceDate: s.priceDate, vendor: s.vendor })) }; }
