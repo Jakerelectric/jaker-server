@@ -1544,9 +1544,9 @@ nav.tabs [data-tab].g-off{display:none}
         <div id="dxMsg"></div>
         <dialog id="baDlg" style="max-width:1100px;width:96vw"><h3 style="margin-top:0">套用鼎新 BOM（BOM 成本）</h3>
           <p class="muted" style="font-size:13px" id="baInfo"></p>
-          <div class="tbl-wrap" style="max-height:60vh"><table style="font-size:13px"><thead><tr><th>成品</th><th>處理</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
+          <div class="tbl-wrap" style="max-height:60vh"><table style="font-size:13px"><thead><tr><th title="勾＝材料改用鼎新展開；不勾＝材料保留系統（工序照樣轉入）">用鼎新材料</th><th>成品</th><th>處理</th><th>注意</th><th class="r">材料項數</th><th class="r">工序數</th><th class="r">套用前成本</th><th class="r">套用後成本</th><th>缺單價的材料</th></tr></thead><tbody id="baRows"></tbody></table></div>
           <div id="baMsg"></div>
-          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
+          <div class="row" style="gap:8px;justify-content:flex-end;margin-top:10px"><span class="muted" style="font-size:12px;margin-right:auto">預設不勾：鼎新展開停在半成品（鼎新 BOM 不完整），或成本變化超過 ±10%。刪除重複、改名、工序轉入不受勾選影響。</span><button class="btn" type="button" id="baClose">關閉</button><button class="btn primary" type="button" id="baGo" hidden>確認套用（會改 BOM 成本資料）</button></div></dialog>
         <pre id="dxOut" style="max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px;margin-top:8px" hidden></pre>
       </div>
     </div>
@@ -2492,18 +2492,30 @@ document.querySelectorAll("[data-dx]").forEach(b => b.addEventListener("click", 
   finally { document.querySelectorAll("[data-dx]").forEach(x => x.disabled = false); }
 }));
 /* 套用鼎新 BOM：先試算、看對照表，確認後才寫入 */
-async function baCall(dry){ const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/bomapply"), { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ token:S.token, dry }) });
+let BA = null;
+async function baCall(dry, keep){ const r = await fetch((ERP_API || "/erp/api").replace(/\/api$/, "/dingxin/bomapply"), { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ token:S.token, dry, keep: keep || [] }) });
   const j = await r.json(); if (!j.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
-function baRender(j){ const R = j.data.rows; const ch = R.filter(r => r.to && Math.abs((r.after || 0) - (r.before || 0)) > 0.005).length;
-  $("baInfo").textContent = `試算資料：${new Date(j.at).toLocaleString("zh-TW")}｜${R.length} 個成品，${R.filter(r => !r.to).length} 個刪除、成本有變的 ${ch} 個；成本資料庫新增 ${j.data.newCostItems.length} 項材料（單價空白，要補）。金額為今天的成本、外包含稅。` + (j.data.dry ? "" : "　✔ 已套用。");
-  $("baRows").innerHTML = R.map(r => { const d = (r.after || 0) - (r.before || 0);
-    return `<tr><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td style="font-size:12px">${esc(r.action)}</td><td class="r num">${r.mats ?? ""}</td><td class="r num">${r.fees ?? ""}</td>
-      <td class="r num">${fmt(r.before || 0, 2)}</td><td class="r num">${r.to ? fmt(r.after || 0, 2) + (Math.abs(d) > 0.005 ? `<span class="sub" style="color:${d > 0 ? "var(--bad)" : "var(--ok)"}">${d > 0 ? "+" : ""}${fmt(d, 2)}</span>` : "") : "—"}</td>
-      <td class="mono" style="font-size:11px">${esc((r.missing || []).join("、"))}</td></tr>`; }).join(""); }
-$("bomApplyBtn").addEventListener("click", async () => { msg("baMsg", ""); $("baRows").innerHTML = `<tr><td colspan="7" class="muted">試算中…</td></tr>`; $("baGo").hidden = true; $("baDlg").showModal();
-  try{ const j = await baCall(true); baRender(j); $("baGo").hidden = false; }catch(e){ $("baRows").innerHTML = ""; msg("baMsg", e.message, "err"); } });
+function baDx(r){ return r.kept ? r.afterAlt : r.after; }
+function baSys(r){ return r.kept ? r.after : (r.afterAlt ?? r.after); }
+function baPct(r){ if (baDx(r) == null) return 0; const b = r.before || 0, a = baDx(r) || 0; return b ? (a - b) / b : (a ? 1 : 0); }
+function baInit(j){ BA = { j, sel: {} }; j.data.rows.forEach(r => { if (r.to && r.has) BA.sel[r.to] = !(r.inc || []).length && Math.abs(baPct(r)) <= 0.1; }); baRender(); }
+function baKeep(){ return BA.j.data.rows.filter(r => r.to && r.has && !BA.sel[r.to]).map(r => r.to); }
+function baRender(){ const j = BA.j, R = j.data.rows, dry = j.data.dry;
+  const aft = r => !r.to ? 0 : dry && r.has ? (BA.sel[r.to] ? baDx(r) : baSys(r)) : (r.after || 0);
+  const nw = new Set(); R.forEach(r => { if (r.to && r.has && (dry ? BA.sel[r.to] : !r.kept)) (r.newMats || []).forEach(c => nw.add(c)); });
+  const ch = R.filter(r => r.to && Math.abs(aft(r) - (r.before || 0)) > 0.005).length; const nsel = R.filter(r => r.to && r.has && (dry ? BA.sel[r.to] : !r.kept)).length;
+  $("baInfo").textContent = `試算資料：${new Date(j.at).toLocaleString("zh-TW")}｜${R.length} 個成品，${R.filter(r => !r.to).length} 個刪除；鼎新有 BOM 的 ${R.filter(r => r.to && r.has).length} 個中，材料改用鼎新 ${nsel} 個；成本有變的 ${ch} 個；成本資料庫新增 ${nw.size} 項材料（單價空白，要補）${nw.size ? "：" + [...nw].join("、") : ""}。金額為今天的成本、外包含稅。` + (dry ? "" : "　✔ 已套用。");
+  $("baRows").innerHTML = R.map(r => { const a = aft(r), d = a - (r.before || 0); const on = dry ? BA.sel[r.to] : !r.kept;
+    const warn = [ (r.inc || []).length ? "鼎新停在半成品 " + r.inc.join("、") + "（鼎新沒往下建 BOM）" : "", r.has && r.to && Math.abs(baPct(r)) > 0.1 ? "用鼎新材料成本 " + (baPct(r) > 0 ? "+" : "") + Math.round(baPct(r) * 100) + "%" : "" ].filter(Boolean).join("；");
+    const act = r.has && dry ? String(r.action).replace(/材料(改用鼎新|保留系統)[^；]*/, on ? "材料改用鼎新（" + (r.kept ? r.matsAlt : r.mats) + " 項）" : "材料保留系統（" + (r.kept ? r.mats : r.matsAlt) + " 項）") : r.action;
+    return `<tr${warn ? ' style="background:#fff7e6"' : ""}><td style="text-align:center">${r.to && r.has ? `<input type="checkbox" data-ba="${esc(r.to)}"${on ? " checked" : ""}${dry ? "" : " disabled"}>` : ""}</td><td class="mono">${esc(r.parent)}${r.to && r.to !== r.parent ? ` → ${esc(r.to)}` : ""}</td><td style="font-size:12px">${esc(act)}</td><td style="font-size:12px;color:var(--bad)">${esc(warn)}</td><td class="r num">${r.to && r.has && dry ? (on === !r.kept ? r.mats : r.matsAlt) : (r.mats ?? "")}</td><td class="r num">${r.fees ?? ""}</td>
+      <td class="r num">${fmt(r.before || 0, 2)}</td><td class="r num">${r.to ? fmt(a, 2) + (Math.abs(d) > 0.005 ? `<span class="sub" style="color:${d > 0 ? "var(--bad)" : "var(--ok)"}">${d > 0 ? "+" : ""}${fmt(d, 2)}</span>` : "") : "—"}</td>
+      <td class="mono" style="font-size:11px">${on || !r.has ? esc((r.missing || []).join("、")) : ""}</td></tr>`; }).join(""); }
+$("baRows").addEventListener("change", e => { const c = e.target.closest("[data-ba]"); if (!c || !BA) return; BA.sel[c.dataset.ba] = c.checked; baRender(); });
+$("bomApplyBtn").addEventListener("click", async () => { msg("baMsg", ""); $("baRows").innerHTML = `<tr><td colspan="9" class="muted">試算中…</td></tr>`; $("baGo").hidden = true; $("baDlg").showModal();
+  try{ const j = await baCall(true); baInit(j); $("baGo").hidden = false; }catch(e){ $("baRows").innerHTML = ""; msg("baMsg", e.message, "err"); } });
 $("baGo").addEventListener("click", async () => { if (!(await ask("確定套用？BOM 成本的材料、製造費用會依上表更新，舊格式成品會刪除或改名（會留修改紀錄）。"))) return;
-  try{ const j = await busy(() => baCall(false)); baRender(j); $("baGo").hidden = true; BC.stale = true; flash("已套用鼎新 BOM。"); }catch(e){ msg("baMsg", e.message, "err"); } });
+  try{ const j = await busy(() => baCall(false, baKeep())); BA = { j, sel: {} }; baRender(); $("baGo").hidden = true; BC.stale = true; flash("已套用鼎新 BOM。"); }catch(e){ msg("baMsg", e.message, "err"); } });
 $("baClose").addEventListener("click", () => $("baDlg").close());
 $("dxDlX").addEventListener("click", () => { const b = Uint8Array.from(atob(DX_LAST.xlsx), c => c.charCodeAt(0)); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = DX_LAST.xname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
 $("dxDl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + DX_LAST.text], { type: "text/plain;charset=utf-8" })); a.download = DX_LAST.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });

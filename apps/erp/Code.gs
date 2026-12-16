@@ -2265,7 +2265,8 @@ function bomApplyDx_(J, opt) {
   let bom = readAll_('bom').map(noRow_), heads = readAll_('bomHeads').map(noRow_), fees = readAll_('bomFees').map(noRow_);
   const parents = [...new Set(heads.map(h => h.parent).concat(bom.map(l => l.parent)))].filter(Boolean);
   const before = {}; parents.forEach(p => before[p] = bomCostOn_(p, today_()));
-  const rows = []; const logs = []; const newCi = {};
+  const rows = []; const logs = []; const newCi = {}; const cand = {}; const alt = {};
+  const keep = {}; (opt.keep || []).forEach(k => keep[String(k).toLowerCase()] = 1);
   // 1) 舊格式
   const ren = {};
   parents.filter(p => !/^\d/.test(p)).forEach(p => { const np = '4' + p;
@@ -2294,14 +2295,17 @@ function bomApplyDx_(J, opt) {
       F.push({ parent: p, id: 'F' + (Date.now() + seq).toString(36) + seq, seq: ++seq, kind: s.kind === '委外' ? '生產外包' : '生產', name: (s.itemName || s.item) + '－' + (s.pn || s.proc) + (s.note ? '（' + s.note + '）' : ''),
         proc: s.proc || '', procName: s.pn || '', vendor: s.line || '', srcItem: s.item, qty: r4(s.mult || 1), price: s.price != null ? r4(s.price) : 0, tax: s.kind === '委外' ? 0.05 : 0, note: '鼎新途程新增' + (s.price == null ? '，請補金額' : '（委外單價 ' + s.priceDate + '）') }); fromDx++; });
     // 3) 材料
-    let mats = matLines, matAct = '材料不變（鼎新沒有 BOM）';
-    if (D.has) { mats = (D.mats || []).map((m, i) => ({ parent: p, seq: i + 1, level: 1, virt: '', code: m.code, unitQty: m.qty, useQty: m.qty, base: 1, note: m.via && m.via !== '（成品直接用）' ? '經 ' + m.via : '' }));
-      (D.mats || []).forEach(m => { const k = String(m.code).toLowerCase(); if (!ci[k] && !items[k] && !newCi[k]) newCi[k] = { code: m.code, name: m.name || m.code, spec: m.spec || '', unit: m.unit || 'pcs', price: '', currency: 'TWD', cat: '材料', metal: '', priceDate: '', note: '鼎新 BOM 同步新增（請補單價）', active: '是', updatedAt: at }; });
-      matAct = '材料改用鼎新（' + matLines.length + ' → ' + mats.length + ' 項）'; }
-    else mats = matLines.map((l, i) => Object.assign({}, l, { seq: i + 1 }));
+    const sysMats = matLines.map((l, i) => Object.assign({}, l, { seq: i + 1 }));
+    let mats = sysMats, matAct = '材料不變（鼎新沒有 BOM）', inc = [], newM = [];
+    if (D.has) { const dxMats = (D.mats || []).map((m, i) => ({ parent: p, seq: i + 1, level: 1, virt: '', code: m.code, unitQty: m.qty, useQty: m.qty, base: 1, note: m.via && m.via !== '（成品直接用）' ? '經 ' + m.via : '' }));
+      // 鼎新展開停在半成品（3 開頭、不是採購件、鼎新沒有再往下的 BOM）→ 鼎新 BOM 不完整
+      inc = (D.mats || []).filter(m => /^3/.test(String(m.code)) && m.attr && m.attr !== 'P' && String(m.code).toLowerCase() !== String(src).toLowerCase() && String(m.code).toLowerCase() !== String(p).toLowerCase()).map(m => m.code);
+      (D.mats || []).forEach(m => { const k = String(m.code).toLowerCase(); if (!ci[k] && !items[k]) { newM.push(m.code); cand[k] = cand[k] || { code: m.code, name: m.name || m.code, spec: m.spec || '', unit: m.unit || 'pcs', price: '', currency: 'TWD', cat: '材料', metal: '', priceDate: '', note: '鼎新 BOM 同步新增（請補單價）', active: '是', updatedAt: at }; } });
+      if (keep[String(p).toLowerCase()] || keep[String(src).toLowerCase()]) { matAct = '材料保留系統（' + sysMats.length + ' 項，不用鼎新）'; alt[p] = dxMats; }
+      else { mats = dxMats; alt[p] = sysMats; newM.forEach(c => newCi[c.toLowerCase()] = cand[c.toLowerCase()]); matAct = '材料改用鼎新（' + matLines.length + ' → ' + mats.length + ' 項）'; } }
     bom = bom.filter(l => l.parent !== p).concat(mats); fees = fees.filter(f => f.parent !== p).concat(F);
     const r = rows.find(x => x.parent === (origOf[p] || p) && x.to === (origOf[p] || p));
-    const rec = { parent: src, to: p, action: (origOf[p] ? '改名為 ' + p + '；' : '') + matAct + '；工序 ' + conv + ' 筆轉入' + (fromDx ? '、鼎新新增 ' + fromDx + ' 筆' : ''), before: before[src] || 0,
+    const rec = { parent: src, to: p, has: !!D.has, kept: !!(D.has && alt[p] && mats === sysMats), inc, newMats: newM, action: (origOf[p] ? '改名為 ' + p + '；' : '') + matAct + '；工序 ' + conv + ' 筆轉入' + (fromDx ? '、鼎新新增 ' + fromDx + ' 筆' : ''), before: before[src] || 0,
       mats: mats.length, fees: F.length, missing: mats.filter(m => { const k = String(m.code).toLowerCase(); const c = ci[k]; return newCi[k] || (c && (c.price === '' || c.price == null)); }).map(m => m.code) };
     if (r) Object.assign(r, rec); else rows.push(rec);
     logs.push({ at, parent: p, byName: by, summary: '套用鼎新 BOM：' + rec.action });
@@ -2310,7 +2314,11 @@ function bomApplyDx_(J, opt) {
     const save = BOMC_CACHE_; const C = bomCtx_(); const tmp = Object.assign({}, C, { bom: {}, fees: {}, ci: Object.assign({}, C.ci) });
     bom.forEach(l => (tmp.bom[l.parent] = tmp.bom[l.parent] || []).push(l)); fees.forEach(f => { (tmp.fees[f.parent] = tmp.fees[f.parent] || []).push(f); if (!tmp.bom[f.parent]) tmp.bom[f.parent] = []; });
     Object.keys(newCi).forEach(k => tmp.ci[k] = newCi[k]); BOMC_CACHE_ = tmp;
-    rows.forEach(r => { if (r.to) r.after = bomCostOn_(r.to, today_()); }); BOMC_CACHE_ = save;
+    rows.forEach(r => { if (r.to) r.after = bomCostOn_(r.to, today_()); });
+    // 另一種選擇（用鼎新／保留系統）的成本，讓畫面勾選時直接切換
+    Object.keys(cand).forEach(k => tmp.ci[k] = tmp.ci[k] || cand[k]);
+    rows.forEach(r => { if (!r.to || !alt[r.to]) return; const o = tmp.bom[r.to]; tmp.bom[r.to] = alt[r.to]; BOMC_CACHE_ = tmp; r.afterAlt = bomCostOn_(r.to, today_()); r.matsAlt = alt[r.to].length; tmp.bom[r.to] = o; });
+    BOMC_CACHE_ = save;
     return { dry: true, rows, newCostItems: Object.values(newCi).map(x => x.code) };
   }
   writeAll_('bom', bom); writeAll_('bomHeads', heads.filter(h => h.parent).map(h => ren[h.parent] === null ? null : h).filter(Boolean)); writeAll_('bomFees', fees);
