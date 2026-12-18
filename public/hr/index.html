@@ -135,10 +135,14 @@ mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
   .tw:has(.items){overflow:visible}}
 .ded{color:#b42318}
 th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.grp-tot{background:#eef2f8}
-.extg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.extc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}.exth{font-weight:700;color:var(--brand);border-bottom:2px solid var(--brand);padding-bottom:4px;margin-bottom:4px}
-.exts{font-size:12px;color:var(--sub);margin:8px 0 2px;font-weight:600}.extr{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px dashed var(--line)}.extr>span{flex:1}
-.extr b{font-family:Oswald,sans-serif;font-size:16px;letter-spacing:.5px;color:var(--ink)}.extr .btn{padding:0 6px}
+/* 分機表：像紙本一樣緊湊，部門卡片用「報紙欄」排列（不會留大空白），一行一人 */
+.extg{column-width:210px;column-gap:10px}
+.extc{break-inside:avoid;display:inline-block;width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 10px 4px;background:#fff;margin:0 0 10px}
+.exth{font-weight:700;font-size:14px;color:#fff;background:var(--brand);margin:-6px -10px 4px;padding:3px 10px;border-radius:7px 7px 0 0}
+.exts{font-size:11px;color:var(--brand);margin:5px 0 0;font-weight:700}
+.extr{display:flex;align-items:center;gap:4px;padding:1px 0;font-size:13.5px;line-height:1.5;border-bottom:1px dotted var(--line)}.extr:last-child{border-bottom:0}.extr>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.extr .mute{font-size:11.5px}
+.extr b{font-family:Oswald,sans-serif;font-size:14.5px;letter-spacing:.3px;color:var(--ink)}.extr .btn{padding:0 5px;font-size:11px;line-height:1.4}
+@media print{header,.bar,.nav,.tabs,.kb,#extq,.card h2 .btn,.foot{display:none!important}.extg{column-width:170px}}
 </style>
 </head>
 <body>
