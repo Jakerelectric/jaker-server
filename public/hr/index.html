@@ -143,6 +143,12 @@ th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.gr
 .extr{display:flex;align-items:center;gap:4px;padding:1px 0;font-size:13.5px;line-height:1.5;border-bottom:1px dotted var(--line)}.extr:last-child{border-bottom:0}.extr>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.extr .mute{font-size:11.5px}
 .extr b{font-family:Oswald,sans-serif;font-size:14.5px;letter-spacing:.3px;color:var(--ink)}.extr .btn{padding:0 5px;font-size:11px;line-height:1.4}
 @media print{header,.bar,.nav,.tabs,.kb,#extq,.card h2 .btn,.foot{display:none!important}.extg{column-width:170px}}
+.kj{cursor:pointer}.kj:hover{background:var(--soft)}
+.krd{display:flex;flex-direction:column;max-height:calc(100vh - 80px)}.krh{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--line)}.krh .sp{flex:1}
+.krb{display:flex;gap:14px;min-height:0;flex:1;margin-top:8px}.krt{width:200px;flex:none;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:13px}.krt a{display:block;padding:3px 4px;border-radius:4px;text-decoration:none}.krt a:hover{background:var(--soft)}
+.krx{flex:1;overflow:auto;padding-right:6px;line-height:1.8}.krx p{margin:0 0 8px}.krx p.kh{font-weight:700;color:var(--brand);margin-top:14px}.krx p.khit{background:#fffbea;border-left:3px solid #f5b400;padding-left:8px}
+.krx mark{background:#ffe066;padding:0 1px;border-radius:2px}.krx mark.cur{background:#ff9f1c;color:#000;outline:2px solid #ff9f1c}
+@media (max-width:700px){.krt{display:none}}
 </style>
 </head>
 <body>
@@ -288,11 +294,38 @@ VIEWS.kb = async m => {
     (r.results.length ? r.results.map(x => '<div class="kr"><div class="kt"><span class="tag">' + esc(x.category) + '</span> ' +
       (x.file_id ? '<a href="/hr/file/' + x.file_id + '" target="_blank">' + kbMark(x.title, r.marks || r.terms) + '</a>' : '<a href="#home">' + kbMark(x.title, r.marks || r.terms) + '</a>') +
       '<span class="mute">' + (x.version ? '　' + esc(x.version) : '') + (x.effective_on ? '　' + esc(d10(x.effective_on).replace(/-/g, '/')) + ' 生效' : '') + (x.publish_on ? '　' + esc(d10(x.publish_on).replace(/-/g, '/')) + ' 發布' : '') + '</span></div>' +
-      (x.snippets.length ? x.snippets.map(sn => '<div class="ks">' + (sn.section ? '<b>' + esc(sn.section) + '</b>　' : '') + kbMark(sn.text, r.marks || r.terms) + '</div>').join('') : '<div class="ks mute">' + (x.noText ? '名稱符合；這個檔案抽不到文字（可能是掃描檔或舊版 .doc），內文無法搜尋。' : '名稱符合') + '</div>') +
+      (x.snippets.length ? x.snippets.map(sn => '<div class="ks kj" data-kk="' + x.kind + '" data-ki="' + x.id + '" data-ks="' + esc(sn.text.replace(/…/g, '').slice(0, 40)) + '" title="在文件中看這一段">' + (sn.section ? '<b>' + esc(sn.section) + '</b>　' : '') + kbMark(sn.text, r.marks || r.terms) + '</div>').join('') : '<div class="ks mute">' + (x.noText ? '名稱符合；這個檔案抽不到文字（可能是掃描檔或舊版 .doc），內文無法搜尋。' : '名稱符合') + '</div>') +
+      (x.hits ? '<div class="row" style="margin-top:4px"><button class="btn s p" data-kk="' + x.kind + '" data-ki="' + x.id + '">📖 在文件中看全部 ' + x.hits + ' 處</button>' + (x.file_id ? '<a class="btn s" href="/hr/file/' + x.file_id + '" target="_blank">開啟原檔</a>' : '') + '</div>' : '') +
       '</div>').join('') : '<div class="empty">找不到「' + esc(q) + '」。' + (r.marks && r.marks.length > r.terms.length ? '（已一併查了：' + esc(r.marks.join('、')) + '）' : '') + '<br>可能是還沒有上傳相關的規章，或換個說法、減少關鍵字再查。<br>目前規章與表單共 ' + r.stats.docs + ' 份，其中 ' + r.stats.searchable + ' 份可以搜尋內文' + (r.stats.pending ? '、' + r.stats.pending + ' 份還在處理' : '') + '。</div>') +
-    '<p class="note">搜尋範圍：規章與表單（最新版，含 SOP）、目前公告與附件。Word（.docx）、PDF、Excel 的內文都搜得到；掃描成圖片的 PDF 和舊版 .doc 只能用名稱找到。</p></div>';
+    '<p class="note">搜尋範圍：規章與表單（最新版，含 SOP）、目前公告與附件。Word（.docx）、PDF、Excel 的內文都搜得到；掃描成圖片的 PDF 和舊版 .doc 只能用名稱找到。點摘錄或「在文件中看」，會直接打開全文並標出每一處。</p></div>';
   kbBind();
+  m.onclick = e => { const t = e.target.closest('[data-kk]'); if (t) kbReader(t.dataset.kk, +t.dataset.ki, r.marks || r.terms, t.dataset.ks || ''); };
 };
+/* 文件閱讀：全文標出所有關鍵字，上一處／下一處跳著看，左邊列出有提到的條文 */
+async function kbReader(kind, id, terms, at) {
+  const d = await api('kbRead', { kind, id }).catch(err => { toast(err.message, true); return null; }); if (!d) return;
+  const paras = String(d.text || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const isHead = x => /^(第\s*[一二三四五六七八九十百零〇\d]+\s*[條章節])/.test(x) || /^#{1,3}\s/.test(x) || (/^[一二三四五六七八九十]+、/.test(x) && x.length <= 16 && !/[。；：，]/.test(x));
+  const low = terms.map(w => String(w).toLowerCase()), hitP = x => low.some(w => x.toLowerCase().includes(w));
+  let sec = '', html = '', toc = [], n = 0;
+  paras.forEach((x, i) => { const h = isHead(x); if (h) sec = x.replace(/^#+\s*/, '').slice(0, 30);
+    const hit = hitP(x); if (hit && !toc.some(t => t.sec === sec)) toc.push({ sec: sec || '（開頭）', i });
+    const shown = x.replace(/^#+\s*/, '');
+    html += '<p id="kp' + i + '" class="' + (h ? 'kh' : '') + (hit ? ' khit' : '') + '">' + (hit ? kbMark(shown, terms) : esc(shown)) + '</p>'; });
+  modal('<div class="krd"><div class="krh"><div><span class="tag">' + esc(d.category || '') + '</span> <b>' + esc(d.title) + '</b>' + (d.version ? ' <span class="mute">' + esc(d.version) + '</span>' : '') + '</div><span class="sp"></span>' +
+    '<button class="btn s" id="kpv">◀ 上一處</button><span id="kpn" class="mute" style="min-width:60px;text-align:center"></span><button class="btn s" id="knx">下一處 ▶</button>' + (d.file_id ? '<a class="btn s" href="/hr/file/' + d.file_id + '" target="_blank">開啟原檔</a>' : '') + '<button class="btn s" data-close>關閉</button></div>' +
+    '<div class="krb">' + (toc.length > 1 ? '<div class="krt"><div class="mute" style="font-size:12px;margin-bottom:4px">有提到的地方</div>' + toc.map(t => '<a href="#" data-kp="' + t.i + '">' + esc(t.sec) + '</a>').join('') + '</div>' : '') +
+    '<div class="krx" id="krx">' + (html || '<p class="mute">這份文件抽不到文字。</p>') + '</div></div></div>', box => {
+    box.style.width = 'min(1100px,100%)';
+    const marks = Array.from(box.querySelectorAll('#krx mark')); let cur = -1;
+    const go = k => { if (!marks.length) return; cur = (k + marks.length) % marks.length; marks.forEach(x => x.classList.remove('cur')); marks[cur].classList.add('cur');
+      marks[cur].scrollIntoView({ block: 'center' }); $('#kpn', box).textContent = (cur + 1) + ' / ' + marks.length; };
+    $('#kpv', box).onclick = () => go(cur - 1); $('#knx', box).onclick = () => go(cur + 1);
+    box.addEventListener('click', e => { const a = e.target.closest('[data-kp]'); if (!a) return; e.preventDefault(); const p = box.querySelector('#kp' + a.dataset.kp); const k = marks.findIndex(x => p && p.contains(x)); if (k >= 0) go(k); else if (p) p.scrollIntoView({ block: 'start' }); });
+    let start = 0; if (at) { const pi = paras.findIndex(x => x.includes(at.slice(0, 20))); if (pi >= 0) { const p = box.querySelector('#kp' + pi), k = marks.findIndex(x => p.contains(x)); if (k >= 0) start = k; } }
+    setTimeout(() => go(start), 50);
+  });
+}
 
 /* ---------------- 行政：便當、場地（從行政服務搬過來） ---------------- */
 VIEWS.ga = async (m, arg) => {

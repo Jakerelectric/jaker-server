@@ -105,19 +105,20 @@ async function setupHr(app, { cfg, ROOT, log }) {
     const has = (s, w) => (KB.expand(w)).some(x => has1(s, x));
     const count1 = (s, w) => { s = String(s || '').toLowerCase(); let n = 0, i = 0; while ((i = s.indexOf(w, i)) >= 0 && n < 50) { n++; i += w.length; } return n; };
     const count = (s, w) => KB.expand(w).reduce((n, x) => n + count1(s, x) * (x === w ? 2 : 1), 0);   // 原本查的字權重高一點
+    const hitParas = txt => String(txt || '').split(/\n+/).filter(p => { const l = p.toLowerCase(); return allWords.some(w => l.includes(w)); }).length;   // 文件裡有幾段提到
     const docs = await sql('SELECT d.id, d.category, d.title, d.version, d.effective_on, d.file_id, f.name AS file_name, f.text_content AS txt FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1');
     for (const d of docs) {
       const head = d.title + ' ' + d.category;
       if (!terms.every(w => has(head, w) || has(d.txt, w))) continue;
       res.push({ kind: 'doc', id: d.id, category: d.category, title: d.title, version: d.version, effective_on: d.effective_on, file_id: d.file_id, file_name: d.file_name,
-        noText: d.txt == null || d.txt === '', score: terms.reduce((n, w) => n + (has(d.title, w) ? 20 : 0) + Math.min(count(d.txt, w), 10), 0), snippets: KB.snippets(d.txt, allWords, 3) });
+        noText: d.txt == null || d.txt === '', score: terms.reduce((n, w) => n + (has(d.title, w) ? 20 : 0) + Math.min(count(d.txt, w), 10), 0), snippets: KB.snippets(d.txt, allWords, 3), hits: hitParas(d.txt) });
     }
     const anns = await sql('SELECT a.id, a.title, a.body, a.publish_on, a.file_id, f.name AS file_name, f.text_content AS txt FROM hr_announcements a LEFT JOIN hr_files f ON f.id=a.file_id WHERE (a.publish_on IS NULL OR a.publish_on<=?) AND (a.expire_on IS NULL OR a.expire_on>=?)', [t, t]);
     for (const a of anns) {
       const all = (a.body || '') + '\n' + (a.txt || '');
       if (!terms.every(w => has(a.title, w) || has(all, w))) continue;
       res.push({ kind: 'ann', id: a.id, category: '公告', title: a.title, publish_on: a.publish_on, file_id: a.file_id, file_name: a.file_name,
-        score: terms.reduce((n, w) => n + (has(a.title, w) ? 20 : 0) + Math.min(count(all, w), 10), 0), snippets: KB.snippets(all, allWords, 3) });
+        score: terms.reduce((n, w) => n + (has(a.title, w) ? 20 : 0) + Math.min(count(all, w), 10), 0), snippets: KB.snippets(all, allWords, 3), hits: hitParas(all) });
     }
     res.sort((x, y) => y.score - x.score);
     const st = (await one("SELECT COUNT(*) AS n, SUM(f.text_content IS NOT NULL AND f.text_content<>'') AS ok, SUM(f.text_at IS NULL) AS wait FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1")) || {};
@@ -252,6 +253,14 @@ async function setupHr(app, { cfg, ROOT, log }) {
 
     /* ===== 知識查詢（搜尋規章、SOP、公告；之後接 AI 問答時，先用這個找出條文再交給 AI 整理） ===== */
     async kbSearch(c, a) { const q = S(a.q).slice(0, 100); if (!q) fail('請輸入要查的字。'); return kbSearch(q); },
+    /** 查詢結果「在文件中看」：回傳抽出來的全文（只限現行規章、公告），前端標出所有提到的位置 */
+    async kbRead(c, a) {
+      const id = num(a.id);
+      if (a.kind === 'ann') { const x = await one('SELECT a.title, a.body, a.publish_on, a.file_id, f.text_content AS txt FROM hr_announcements a LEFT JOIN hr_files f ON f.id=a.file_id WHERE a.id=?', [id]); if (!x) fail('找不到這則公告。');
+        return { title: x.title, category: '公告', file_id: x.file_id, text: [x.body, x.txt].filter(Boolean).join('\n') }; }
+      const d = await one('SELECT d.title, d.category, d.version, d.effective_on, d.file_id, f.text_content AS txt FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.id=?', [id]); if (!d) fail('找不到這份文件。');
+      return { title: d.title, category: d.category, version: d.version, effective_on: d.effective_on, file_id: d.file_id, text: d.txt || '' };
+    },
 
     /* ===== 永久刪除測試單（系統管理員）：只能刪「已取消」（作廢過）的單；刪之前整筆資料另存一份 JSON 備查 ===== */
     async docPurgeList(c) {
