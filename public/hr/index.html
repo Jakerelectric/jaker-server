@@ -1308,10 +1308,11 @@ VIEWS.admin = async m => {
   const staffOpt = opt(d.staff.map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), '', '選擇人員');
   const ar = await api('accountRequests').catch(() => ({ rows: [] }));
   const pend = ar.rows.filter(r => r.status === '待審');
-  const reqCard = '<div class="card"><h2>帳號申請' + (pend.length ? ' <span class="dot">' + pend.length + '</span>' : '') + '<span class="sp"></span><span class="who">人資資料裡沒有工號的人在登入頁送出的申請</span></h2>' +
+  const reqCard = '<div class="card"><h2>帳號申請' + (pend.length ? ' <span class="dot">' + pend.length + '</span>' : '') + '<span class="sp"></span><span class="who">人資資料裡沒有工號的人在登入頁送出的申請</span>' + (ar.rows.some(r => r.status === '駁回') ? '<button class="btn s" data-arclr="all">清除全部已駁回</button>' : '') + '</h2>' +
     (ar.rows.length ? '<div class="tw"><table><tr><th>申請時間</th><th>工號</th><th>姓名</th><th>部門・職稱</th><th>到職日</th><th>說明</th><th>狀態</th><th></th></tr>' + ar.rows.map(r => '<tr><td>' + esc(d16(r.created_at)) + '</td><td>' + esc(r.final_emp_id || r.emp_id || '（無）') + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.dept || '') + (r.title ? '・' + esc(r.title) : '') + '</td><td>' + esc(d10(r.join_date)) + '</td><td>' + esc(r.note || '') + (r.mobile ? '<div class="mute">' + esc(r.mobile) + '</div>' : '') + '</td><td>' +
       (r.status === '待審' ? '<span class="tag warn">待審</span>' : '<span class="tag ' + (r.status === '核准' ? 'ok' : 'bad') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.reviewer || '') + (r.result_note ? '：' + esc(r.result_note) : '') + '</div>') + '</td><td>' +
-      (r.status === '待審' ? '<button class="btn s ok" data-arok="' + r.id + '">核准</button> <button class="btn s bad" data-arno="' + r.id + '">駁回</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">目前沒有申請</div>') + '</div>';
+      (r.status === '待審' ? '<button class="btn s ok" data-arok="' + r.id + '">核准</button> <button class="btn s bad" data-arno="' + r.id + '">駁回</button>' : '<button class="btn s" data-arclr="' + r.id + '" title="從清單移除這筆紀錄（帳號不受影響）">清除</button>') + '</td></tr>').join('') + '</table></div>' +
+      '<p class="note">已處理的申請會在送出 60 天後自動不顯示；也可以按「清除」或「清除全部已駁回」手動移除。清除只是移除申請紀錄，已核准建立的帳號不受影響。</p>' : '<div class="empty">目前沒有申請</div>') + '</div>';
   const voidCard = d.isAdmin ? '<div class="card"><h2>單據作廢<span class="sp"></span><span class="who">只有系統管理員看得到；測試單、開錯的單用</span></h2>' +
     '<div class="row"><select id="vt" style="width:auto">' + opt([{ v: 'pr', t: '請購／需求單 PR' }, { v: 'pay', t: '請款單 PY' }, { v: 'leave', t: '請假單' }, { v: 'ot', t: '加班單' }, { v: 'trip', t: '出差單' }]) + '</select>' +
     '<input type="text" id="vno" placeholder="單號，例如 PR20261208001" style="flex:1;min-width:180px"><button class="btn" id="vfind">查詢</button></div><div id="vres"></div>' +
@@ -1390,6 +1391,8 @@ VIEWS.admin = async m => {
         '<label class="f"><span>直屬主管</span><select name="supervisor_id">' + opt(ar.staff.map(s => ({ v: s.emp_id, t: s.name })), '', '（依單位主管）') + '</select></label>' +
         '<label class="f"><span>職稱</span><input type="text" name="title" value="' + esc(r.title || '') + '"></label><label class="f"><span>到職日</span><input type="date" name="join_date" value="' + esc(d10(r.join_date)) + '"></label></div>' +
         '<label class="f"><span>備註（可不填）</span><input type="text" name="note"></label>' + (same.length ? '<label><input type="checkbox" name="new_person" value="1"> 同名但是不同人，另外建立</label>' : ''), v => api('accountDecide', Object.assign(v, { id: r.id, approve: true, new_person: !!v.new_person })), () => { refreshMe(); re(); }); return; }
+    if (ds.arclr) { if (!confirm(ds.arclr === 'all' ? '清除全部已駁回的帳號申請紀錄？' : '清除這筆申請紀錄？（帳號不受影響）')) return;
+      const x = await run('accountReqClear', ds.arclr === 'all' ? { all: true } : { id: +ds.arclr }); toast('已清除 ' + x.cleared + ' 筆'); refreshMe(); re(); return; }
     if (ds.arno) { const why = prompt('駁回原因（會留在紀錄裡）：'); if (why === null) return; await run('accountDecide', { id: +ds.arno, approve: false, note: why }, '已駁回'); refreshMe(); re(); return; }
     if (ds.rr) { e.preventDefault(); const [id, r] = ds.rr.split('|'); if (confirm('移除「' + r + '」角色？')) { await run('roleSet', { emp_id: id, role: r, on: false }, '已移除'); re(); } }
     if (e.target.id === 'sl') { const limits = Array.from(m.querySelectorAll('#lim tr[data-g]')).map(tr => { const o = { grade: +tr.dataset.g }; tr.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value); return o; }); await run('limitSave', { limits }, '已儲存'); re(); }

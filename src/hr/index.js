@@ -660,11 +660,21 @@ async function setupHr(app, { cfg, ROOT, log }) {
       return { rows: rows.map(r => Object.assign(r, { reviewer: r.reviewer_id ? (c.org.emp(r.reviewer_id) || {}).name : '' })),
         units: Array.from(c.org.units.values()).map(u => ({ code: u.code, name: u.name })), staff: Array.from(c.org.emps.values()).filter(e => e.status !== '離職').map(e => ({ emp_id: e.emp_id, name: e.name })) };
     },
+    /** 清除已處理的帳號申請（駁回／核准的紀錄）：id＝清一筆；all＝清掉全部已駁回。待審的不能清。操作紀錄會留。 */
+    async accountReqClear(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資或系統管理員可以清除。');
+      let n = 0;
+      if (a.all) n = (await sql("DELETE FROM hr_account_requests WHERE status='駁回'")).affectedRows || 0;
+      else { const r = await one('SELECT id, name, status FROM hr_account_requests WHERE id=?', [num(a.id)]); if (!r) fail('找不到這筆申請。');
+        if (r.status === '待審') fail('待審的申請請先核准或駁回。'); await sql('DELETE FROM hr_account_requests WHERE id=?', [r.id]); n = 1; }
+      audit(c.me.id, '清除帳號申請紀錄', a.all ? '全部已駁回' : String(a.id), { n });
+      return Object.assign(await API.accountRequests(c), { cleared: n });
+    },
     async accountDecide(c, a) {
       if (!(c.hr || c.admin)) fail('只有人資或系統管理員可以核准帳號。');
       const r = await one("SELECT * FROM hr_account_requests WHERE id=? AND status='待審'", [num(a.id)]); if (!r) fail('這筆申請已經處理過了。');
       if (!a.approve) {
-        await sql("UPDATE hr_account_requests SET status='駁回', reviewer_id=?, reviewed_at=?, result_note=?, updated_at=? WHERE id=?", [c.me.id, nowStr(), clip(a.note, 500) || null, nowStr(), r.id]);
+        await sql("UPDATE hr_account_requests SET status='駁回', pw_hash='', reviewer_id=?, reviewed_at=?, result_note=?, updated_at=? WHERE id=?", [c.me.id, nowStr(), clip(a.note, 500) || null, nowStr(), r.id]);   // 駁回後密碼雜湊用不到，清掉
         audit(c.me.id, '駁回帳號申請', r.name);
         return API.accountRequests(c);
       }
