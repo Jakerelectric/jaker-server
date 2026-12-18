@@ -671,6 +671,9 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const id = S(a.emp_id).toUpperCase(); if (!/^[A-Z0-9_-]{1,40}$/.test(id)) fail('請填工號（英文、數字）。');
       if (await one('SELECT emp_id FROM hr_accounts WHERE emp_id=?', [id])) fail('這個工號已經有帳號了。');
       const e = c.org.emp(id);
+      // 申請人工號打錯時，會多建一個同名的人：已有同名在職同仁、又不是同一個工號 → 要勾「確定是不同人」才建
+      if (!e && !a.new_person) { const nm = S(a.name || r.name).replace(/\s+/g, ''), same = Array.from(c.org.emps.values()).filter(x => x.status !== '離職' && S(x.name).replace(/\s+/g, '') === nm);
+        if (same.length) fail('系統裡已經有在職的「' + nm + '」（工號 ' + same.map(x => x.emp_id).join('、') + '）。如果是同一個人，工號請改成 ' + same[0].emp_id + '；確定是不同人才勾「同名但是不同人，另外建立」。'); }
       if (e) { if (a.supervisor_id || a.unit_code) await sql('UPDATE hr_employees SET unit_code=COALESCE(?,unit_code), supervisor_id=COALESCE(?,supervisor_id), updated_at=?, updated_by=? WHERE emp_id=?', [S(a.unit_code) || null, S(a.supervisor_id) || null, nowStr(), c.me.id, id]); }
       else await sql('INSERT INTO hr_employees (emp_id,name,unit_code,title,supervisor_id,join_date,mobile,status,admin_dept,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
         [id, clip(a.name || r.name, 60), S(a.unit_code) || null, clip(a.title || r.title, 60) || null, S(a.supervisor_id) || null, dateOrNull(a.join_date) || r.join_date || null, r.mobile, '在職', r.dept, nowStr(), nowStr(), c.me.id]);

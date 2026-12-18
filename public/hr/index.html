@@ -1382,12 +1382,14 @@ VIEWS.admin = async m => {
   m.onclick = async e => {
     const ds = e.target.dataset;
     if (ds.arok) { const r = ar.rows.find(x => x.id == ds.arok);
-      formModal('核准帳號：' + r.name, '<p class="mute">核准後會建立人員資料和登入帳號，申請人用工號和他自己設定的密碼登入。</p><div class="fg">' +
-        '<label class="f"><span>工號（必填）</span><input type="text" name="emp_id" value="' + esc(r.emp_id || '') + '" required></label><label class="f"><span>姓名</span><input type="text" name="name" value="' + esc(r.name) + '"></label>' +
+      const nm = String(r.name || '').replace(/\s+/g, ''), same = ar.staff.filter(s => String(s.name).replace(/\s+/g, '') === nm), hit = same.find(s => s.emp_id.toUpperCase() === String(r.emp_id || '').toUpperCase());
+      const warn = same.length && !hit ? '<p class="warnline" style="background:#fff8e1;padding:8px 10px;border-radius:8px">⚠ 系統裡已經有「' + esc(nm) + '」：' + same.map(s => esc(s.emp_id)).join('、') + '。申請填的工號是「' + esc(r.emp_id || '（沒填）') + '」，不一樣。<br>如果是同一個人，工號已經幫你改成 <b>' + esc(same[0].emp_id) + '</b>（他直接用「第一次使用」設定密碼就好，也可以駁回這筆）。</p>' : '';
+      formModal('核准帳號：' + r.name, '<p class="mute">核准後會建立人員資料和登入帳號，申請人用工號和他自己設定的密碼登入。</p>' + warn + '<div class="fg">' +
+        '<label class="f"><span>工號（必填）</span><input type="text" name="emp_id" value="' + esc(same.length && !hit ? same[0].emp_id : (r.emp_id || '')) + '" required></label><label class="f"><span>姓名</span><input type="text" name="name" value="' + esc(r.name) + '"></label>' +
         '<label class="f"><span>單位（申請填：' + esc(r.dept || '') + '）</span><select name="unit_code">' + opt(ar.units.map(u => ({ v: u.code, t: u.name })), '', '（之後再設）') + '</select></label>' +
         '<label class="f"><span>直屬主管</span><select name="supervisor_id">' + opt(ar.staff.map(s => ({ v: s.emp_id, t: s.name })), '', '（依單位主管）') + '</select></label>' +
         '<label class="f"><span>職稱</span><input type="text" name="title" value="' + esc(r.title || '') + '"></label><label class="f"><span>到職日</span><input type="date" name="join_date" value="' + esc(d10(r.join_date)) + '"></label></div>' +
-        '<label class="f"><span>備註（可不填）</span><input type="text" name="note"></label>', v => api('accountDecide', Object.assign(v, { id: r.id, approve: true })), () => { refreshMe(); re(); }); return; }
+        '<label class="f"><span>備註（可不填）</span><input type="text" name="note"></label>' + (same.length ? '<label><input type="checkbox" name="new_person" value="1"> 同名但是不同人，另外建立</label>' : ''), v => api('accountDecide', Object.assign(v, { id: r.id, approve: true, new_person: !!v.new_person })), () => { refreshMe(); re(); }); return; }
     if (ds.arno) { const why = prompt('駁回原因（會留在紀錄裡）：'); if (why === null) return; await run('accountDecide', { id: +ds.arno, approve: false, note: why }, '已駁回'); refreshMe(); re(); return; }
     if (ds.rr) { e.preventDefault(); const [id, r] = ds.rr.split('|'); if (confirm('移除「' + r + '」角色？')) { await run('roleSet', { emp_id: id, role: r, on: false }, '已移除'); re(); } }
     if (e.target.id === 'sl') { const limits = Array.from(m.querySelectorAll('#lim tr[data-g]')).map(tr => { const o = { grade: +tr.dataset.g }; tr.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value); return o; }); await run('limitSave', { limits }, '已儲存'); re(); }
