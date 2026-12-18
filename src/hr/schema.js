@@ -51,7 +51,8 @@ const TABLES = {
     idx: ['emp_id'] },
   hr_reviews: { name: '考績', cols: [
     ['emp_id', 'VARCHAR(40) NOT NULL', '員工編號'], ['period', 'VARCHAR(10) NOT NULL', '期別（例 2026Q1）'], ['score', D, '分數'], ['rank', V(4), '等第'],
-    ['comment', T, '主管意見'], ['improve', T, '改善建議'], ['self_note', T, '本人回饋'], ['reviewer_id', ID, '評核人'], ['status', V(10), '狀態']],
+    ['comment', T, '主管意見'], ['improve', T, '改善建議'], ['self_note', T, '本人回饋'], ['reviewer_id', ID, '評核人'], ['status', V(10), '狀態'],
+    ['score1', D, '直屬主管分數（占 80%）'], ['score2', D, '間接主管分數（占 20%）'], ['comment2', T, '間接主管意見'], ['reviewer2_id', ID, '間接主管']],
     idx: ['unique:emp_id,period', 'period'] },
   hr_trips: { name: '出差單', cols: [
     ['no', 'VARCHAR(20) NOT NULL', '單號'], ['kind', 'VARCHAR(20) NOT NULL', '種類（domestic／overseas_plan／overseas）'], ['emp_id', 'VARCHAR(40) NOT NULL', '申請人'],

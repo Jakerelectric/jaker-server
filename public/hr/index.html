@@ -153,6 +153,10 @@ th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.gr
 .dbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}.dchip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:3px 12px;cursor:pointer;font-size:13px;color:var(--ink)}.dchip small{color:var(--sub)}.dchip.on{background:var(--brand);border-color:var(--brand);color:#fff}.dchip.on small{color:#dbe8ff}
 tr.ugrp td{background:var(--soft);color:var(--brand);font-weight:700;font-size:13px;padding:4px 8px}.mt select.on{border-color:var(--brand);background:#eef5ff}
 .rvt textarea{min-height:34px;padding:4px 6px;font-size:13px}.rvt td{vertical-align:middle}.rvt .saved{border-color:var(--ok);background:#eefaf1}
+.rvg{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fafcff}.rvg summary{cursor:pointer;display:flex;align-items:center;gap:8px}.rvg summary .sp{flex:1}
+.rvgb{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:8px;font-size:13.5px}.rvgb h4{margin:4px 0;color:var(--brand)}.rvgb ul{margin:0;padding-left:18px}.rvgb li{margin:2px 0}
+.rvsc td{padding:2px 6px;border-bottom:1px dotted var(--line);font-size:13px}.rvsc td:first-child{width:40px;text-align:right;font-family:Oswald,sans-serif}
+.rvt input[type=number]{width:72px}
 </style>
 </head>
 <body>
@@ -333,37 +337,62 @@ async function kbReader(kind, id, terms, at) {
 
 /* ---------------- 考績：主管一次看自己底下所有人這一季的考績，直接填分數和意見 ---------------- */
 let RV_P = '';
+/* 考績說明（依公佈欄《薪資與獎金管理辦法》第五條） */
+const RV_GUIDE = '<details class="rvg" open><summary><b>考績怎麼打</b>（依《薪資與獎金管理辦法》）<span class="sp"></span><a href="#" id="rvdoc">看辦法原文</a></summary>' +
+  '<div class="rvgb"><div><h4>基本規則</h4><ul><li><b>每季考核一次</b>，季末由主管評分。</li><li><b>80 分＝符合標準與預期</b>，<b>100 分＝超出預期</b>。</li><li><b>分數要有數據佐證</b>：在「主管意見」寫出依據，例如產量、良率、出勤、交期、客訴、專案成果。</li>' +
+  '<li><b>考績分數＝直屬主管 80%＋間接主管 20%</b>。直屬主管先評；間接主管（直屬主管的主管）再評，兩個都有才算定案。沒有間接主管的人，就用直屬主管的分數。</li></ul></div>' +
+  '<div><h4>分數怎麼抓</h4><table class="rvsc"><tr><td><b>100</b></td><td>超出預期：明顯超過目標，有具體成果</td></tr><tr><td><b>90</b></td><td>部分項目超出預期</td></tr><tr><td><b>80</b></td><td>符合標準與預期（大多數人應落在這裡）</td></tr><tr><td><b>70</b></td><td>部分項目未達預期，需要改善</td></tr><tr><td><b>60</b></td><td>多項未達預期</td></tr><tr><td><b>&lt;60</b></td><td>當季獎金不發</td></tr></table><p class="mute" style="font-size:12px">中間的分數（例如 85、75）依佐證自行判斷。80 以外的分數，請一定要寫佐證。</p></div>' +
+  '<div><h4>分數會影響什麼</h4><ul><li><b>當季獎金</b>：個人實得＝滿分金額 × 考績分數 ÷ 100；<b>低於 60 分不發</b>，未發的差額併入年終。</li><li><b>年度調級</b>：每年依考核調整職級。</li><li>同仁可以在「我的資料」看到自己的考績和意見，並寫回饋。</li></ul></div></div></details>';
 VIEWS.review = async m => {
   const d = await api('reviewBoard', { period: RV_P }); RV_P = d.period;
-  const rk = s2 => s2 == null || s2 === '' ? '' : s2 >= 90 ? '優' : s2 >= 85 ? '甲' : s2 >= 75 ? '乙' : '丙';
-  const ptag = r => r ? '<span class="tag ' + (r === '優' ? 'ok' : r === '丙' ? 'bad' : 'pri') + '">' + r + '</span>' : '';
+  const pct = v => v == null ? '' : v < 60 ? '<span class="tag bad">不發</span>' : '<b>' + Math.round(v) + '%</b>';
+  const fmt = v => v == null ? '' : (Math.round(v * 10) / 10);
+  const fin = r => r.score1 == null ? null : r.hasInd && r.score2 != null ? Math.round((r.score1 * 0.8 + r.score2 * 0.2) * 10) / 10 : r.score1;
+  const stTag = r => r.score1 == null ? '<span class="tag">待直屬</span>' : r.hasInd && r.score2 == null ? '<span class="tag warn">待間接 ' + esc(r.indirect || '') + '</span>' : '<span class="tag ok">已定案</span>';
+  const needProof = r => r.score1 != null && r.score1 !== 80 && !String(r.comment || '').trim();
   const [y, q] = [Number(d.period.slice(0, 4)), Number(d.period.slice(5))], prev = q > 1 ? y + 'Q' + (q - 1) : (y - 1) + 'Q4', next = q < 4 ? y + 'Q' + (q + 1) : (y + 1) + 'Q1';
-  const db = deptBar('review', d.rows, d.myDept), editable = d.rows.filter(r => r.canEdit), done = editable.filter(r => r.score != null).length;
+  const db = deptBar('review', d.rows, d.myDept);
+  const mineD = d.rows.filter(r => r.role === 'direct'), mineI = d.rows.filter(r => r.role === 'indirect');
+  const todoD = mineD.filter(r => r.score1 == null).length, todoI = mineI.filter(r => r.score1 != null && r.score2 == null).length;
   let lastU = null;
-  m.innerHTML = '<div class="card"><h2>考績　' + y + ' 年第 ' + q + ' 季<span class="sp"></span><button class="btn s" data-per="' + prev + '">◀ 上一季</button><button class="btn s" data-per="' + next + '">下一季 ▶</button></h2>' +
-    '<div class="stats" style="margin-bottom:8px"><div class="stat"><div class="num">' + editable.length + '</div><div class="lb">我要評的人</div></div><div class="stat"><div class="num">' + done + '</div><div class="lb">已評</div></div><div class="stat' + (editable.length - done ? ' w' : '') + '"><div class="num">' + (editable.length - done) + '</div><div class="lb">還沒評</div></div>' +
-    (d.all ? '<div class="stat"><div class="num">' + d.rows.filter(r => r.score != null).length + ' / ' + d.rows.length + '</div><div class="lb">全公司已評</div></div>' : '') + '</div>' +
+  m.innerHTML = '<div class="card"><h2>考績　' + y + ' 年第 ' + q + ' 季<span class="sp"></span><button class="btn s" data-per="' + prev + '">◀ 上一季</button><button class="btn s" data-per="' + next + '">下一季 ▶</button></h2>' + RV_GUIDE +
+    '<div class="stats" style="margin:10px 0 8px"><div class="stat' + (todoD ? ' w' : '') + '"><div class="num">' + (mineD.length - todoD) + ' / ' + mineD.length + '</div><div class="lb">我是直屬主管（80%）已評</div></div>' +
+    '<div class="stat' + (todoI ? ' w' : '') + '"><div class="num">' + (mineI.filter(r => r.score2 != null).length) + ' / ' + mineI.length + '</div><div class="lb">我是間接主管（20%）已評' + (todoI ? '・' + todoI + ' 人等你' : '') + '</div></div>' +
+    (d.all ? '<div class="stat"><div class="num">' + d.rows.filter(r => fin(r) != null && (!r.hasInd || r.score2 != null)).length + ' / ' + d.rows.length + '</div><div class="lb">全公司已定案</div></div>' : '') + '</div>' +
     (d.rows.length > 15 ? db.html : '') +
-    '<div class="row" style="margin-bottom:6px"><input type="search" id="rvq" placeholder="找姓名（會找全部部門）" style="flex:1;min-width:140px"><label><input type="checkbox" id="rvtodo"> 只看還沒評的</label></div>' +
-    '<div class="tw"><table class="rvt"><tr><th>同仁</th><th style="width:90px">分數</th><th style="width:50px">等第</th><th>主管意見</th><th>改善建議</th><th>本人回饋</th></tr>' +
-    d.rows.map(r => { const g = r.dept + r.unit !== lastU ? '<tr class="ugrp" data-dept="' + esc(r.dept) + '"><td colspan="6">' + esc(r.dept === r.unit || !r.unit ? r.dept : r.dept + '／' + r.unit) + '</td></tr>' : ''; lastU = r.dept + r.unit;
-      return g + '<tr data-emp="' + esc(r.emp_id) + '" data-dept="' + esc(r.dept) + '" data-k="' + esc((r.name + ' ' + r.emp_id).toLowerCase()) + '" data-done="' + (r.score != null ? 1 : 0) + '"><td><a href="#person/' + encodeURIComponent(r.emp_id) + '">' + esc(r.name) + '</a> <span class="mute">' + esc(r.title || '') + '</span>' + (r.boss && !r.direct ? '<div class="mute" style="font-size:11px">直屬：' + esc(r.boss) + '</div>' : '') + '</td>' +
-        (r.canEdit ? '<td><input type="number" min="0" max="100" data-f="score" value="' + (r.score == null ? '' : r.score) + '" style="width:80px"></td><td data-rank>' + ptag(r.rank) + '</td><td><textarea data-f="comment" rows="1">' + esc(r.comment) + '</textarea></td><td><textarea data-f="improve" rows="1">' + esc(r.improve) + '</textarea></td>'
-          : '<td>' + (r.score == null ? '<span class="mute">未評</span>' : r.score) + '</td><td>' + ptag(r.rank) + '</td><td style="white-space:pre-wrap">' + esc(r.comment) + '</td><td style="white-space:pre-wrap">' + esc(r.improve) + '</td>') +
+    '<div class="row" style="margin-bottom:6px"><input type="search" id="rvq" placeholder="找姓名（會找全部部門）" style="flex:1;min-width:140px"><label><input type="checkbox" id="rvtodo"> 只看等我評的</label></div>' +
+    '<div class="tw"><table class="rvt"><tr><th>同仁</th><th style="width:82px">直屬主管<br><small>80%</small></th><th style="width:82px">間接主管<br><small>20%</small></th><th style="width:70px">考績</th><th style="width:60px">獎金</th><th>主管意見與佐證</th><th>改善建議</th><th>間接主管意見</th><th>本人回饋</th></tr>' +
+    d.rows.map(r => { const g = r.dept + r.unit !== lastU ? '<tr class="ugrp" data-dept="' + esc(r.dept) + '"><td colspan="9">' + esc(r.dept === r.unit || !r.unit ? r.dept : r.dept + '／' + r.unit) + '</td></tr>' : ''; lastU = r.dept + r.unit;
+      const D = r.role === 'direct', I = r.role === 'indirect', todo = D ? r.score1 == null : I ? (r.score1 != null && r.score2 == null) : false;
+      return g + '<tr data-emp="' + esc(r.emp_id) + '" data-dept="' + esc(r.dept) + '" data-k="' + esc((r.name + ' ' + r.emp_id).toLowerCase()) + '" data-todo="' + (todo ? 1 : 0) + '" data-role="' + r.role + '">' +
+        '<td><a href="#person/' + encodeURIComponent(r.emp_id) + '">' + esc(r.name) + '</a> <span class="mute">' + esc(r.title || '') + '</span><div class="mute" style="font-size:11px">直屬：' + esc(r.boss || '—') + (r.hasInd ? '・間接：' + esc(r.indirect) : '') + '</div></td>' +
+        '<td>' + (D ? '<input type="number" min="0" max="100" step="1" data-f="score" value="' + (r.score1 == null ? '' : r.score1) + '" placeholder="80">' : fmt(r.score1)) + '</td>' +
+        '<td>' + (I ? (r.score1 == null ? '<span class="mute" style="font-size:12px">等直屬先評</span>' : '<input type="number" min="0" max="100" step="1" data-f="score" value="' + (r.score2 == null ? '' : r.score2) + '" placeholder="80">') : r.hasInd ? fmt(r.score2) : '<span class="mute">—</span>') + '</td>' +
+        '<td data-fin>' + (fin(r) == null ? '' : '<b>' + fmt(fin(r)) + '</b>') + '<div>' + stTag(r) + '</div></td><td data-pct>' + pct(fin(r)) + '</td>' +
+        '<td>' + (D ? '<textarea data-f="comment" rows="1" placeholder="依據：產量、良率、出勤、交期…">' + esc(r.comment) + '</textarea>' : '<div style="white-space:pre-wrap">' + esc(r.comment) + '</div>') + '<div class="warnline" data-proof style="font-size:12px' + (needProof(r) ? '' : ';display:none') + '">80 分以外請寫佐證</div></td>' +
+        '<td>' + (D ? '<textarea data-f="improve" rows="1">' + esc(r.improve) + '</textarea>' : '<div style="white-space:pre-wrap">' + esc(r.improve) + '</div>') + '</td>' +
+        '<td>' + (I && r.score1 != null ? '<textarea data-f="comment2" rows="1">' + esc(r.comment2) + '</textarea>' : '<div style="white-space:pre-wrap">' + esc(r.comment2) + '</div>') + '</td>' +
         '<td class="mute" style="white-space:pre-wrap">' + esc(r.self_note || '') + '</td></tr>'; }).join('') + '</table></div>' +
-    '<p class="note">分數打完、離開欄位就會自動存（意見也一樣）。等第：90 分以上「優」、85–89「甲」、75–84「乙」、74 以下「丙」。只有直屬主管和上層主管能填；人資、總經理可以看全部的進度。同仁本人可以在「我的資料」看到自己的考績並寫回饋。</p></div>';
+    '<p class="note">分數、意見離開欄位就自動存。你是直屬主管的人填「直屬主管」欄，你是間接主管的人（直屬主管先評完後）填「間接主管」欄；更上層的主管、人資、總經理可以看進度。</p></div>';
   let dcur = db.cur;
   const flt = () => { const v = $('#rvq').value.trim().toLowerCase(), todo = $('#rvtodo').checked;
-    m.querySelectorAll('tr[data-emp]').forEach(tr => { tr.style.display = (v ? tr.dataset.k.includes(v) : (d.rows.length <= 15 || dcur === '全部' || tr.dataset.dept === dcur)) && (!todo || tr.dataset.done === '0') ? '' : 'none'; });
+    m.querySelectorAll('tr[data-emp]').forEach(tr => { tr.style.display = (v ? tr.dataset.k.includes(v) : (d.rows.length <= 15 || dcur === '全部' || tr.dataset.dept === dcur)) && (!todo || tr.dataset.todo === '1') ? '' : 'none'; });
     m.querySelectorAll('tr.ugrp').forEach(g => { let x = g.nextElementSibling, any = false; while (x && !x.classList.contains('ugrp')) { if (x.style.display !== 'none') any = true; x = x.nextElementSibling; } g.style.display = any ? '' : 'none'; }); };
   $('#rvq').oninput = flt; $('#rvtodo').onchange = flt;
   m.querySelectorAll('[data-dsel]').forEach(bt => bt.onclick = () => { dcur = bt.dataset.dsel; deptSet('review', dcur); m.querySelectorAll('[data-dsel]').forEach(x => x.classList.toggle('on', x === bt)); flt(); });
   m.querySelectorAll('[data-per]').forEach(bt => bt.onclick = () => { RV_P = bt.dataset.per; VIEWS.review(m); });
+  $('#rvdoc').onclick = async e => { e.preventDefault(); e.stopPropagation(); try { const r = await api('kbSearch', { q: '考績' }); const doc = r.results.find(x => /薪資與獎金/.test(x.title)) || r.results[0]; if (!doc) return toast('找不到辦法，請到規章與表單查看', true); kbReader(doc.kind, doc.id, ['考績'], ''); } catch (err) { toast(err.message, true); } };
   m.querySelectorAll('tr[data-emp] [data-f]').forEach(inp => inp.onchange = async () => {
     const tr = inp.closest('tr'), v = {}; tr.querySelectorAll('[data-f]').forEach(x => { v[x.dataset.f] = x.value; });
-    if (v.score !== '' && (Number(v.score) < 0 || Number(v.score) > 100)) { toast('分數要在 0 到 100', true); return; }
-    try { await api('reviewSave', { emp_id: tr.dataset.emp, period: d.period, score: v.score === '' ? null : v.score, comment: v.comment, improve: v.improve, quiet: true });
-      tr.querySelector('[data-rank]').innerHTML = ptag(rk(v.score === '' ? '' : Number(v.score))); tr.dataset.done = v.score === '' ? '0' : '1'; inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 900); toast('已存 ' + tr.querySelector('a').textContent);
+    if (v.score !== undefined && v.score !== '' && (Number(v.score) < 0 || Number(v.score) > 100)) { toast('分數要在 0 到 100', true); return; }
+    const r0 = d.rows.find(x => x.emp_id === tr.dataset.emp);
+    try { const res = await api('reviewSave', Object.assign({ emp_id: tr.dataset.emp, period: d.period, quiet: true, score: v.score === '' ? null : v.score }, tr.dataset.role === 'direct' ? { comment: v.comment, improve: v.improve } : { comment2: v.comment2 }));
+      if (tr.dataset.role === 'direct') { r0.score1 = v.score === '' ? null : Number(v.score); r0.comment = v.comment; } else { r0.score2 = v.score === '' ? null : Number(v.score); r0.comment2 = v.comment2; }
+      const fv = res.score == null ? null : Number(res.score);
+      tr.querySelector('[data-fin]').innerHTML = (fv == null ? '' : '<b>' + fmt(fv) + '</b>') + '<div>' + stTag(r0) + '</div>'; tr.querySelector('[data-pct]').innerHTML = pct(fv);
+      tr.querySelector('[data-proof]').style.display = needProof(r0) ? '' : 'none';
+      tr.dataset.todo = (tr.dataset.role === 'direct' ? r0.score1 == null : r0.score2 == null) ? '1' : '0';
+      inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 900); toast('已存 ' + tr.querySelector('a').textContent);
     } catch (e) { toast(e.message, true); } });
   flt();
 };
@@ -923,7 +952,7 @@ async function personView(m, id) {
     : '<div class="empty">還沒填到職日，無法計算特休</div>';
   const other = Object.entries(p.otherTypes);
   const lv = p.leaves.slice(0, 50).map(l => '<tr><td>' + esc(d10(l.start_at).replace(/-/g, '/')) + '</td><td>' + esc(l.type_name) + '</td><td>' + dd(l.hours) + '</td><td>' + statusTag(l.status) + (l.paper ? ' <span class="tag">紙本</span>' : '') + '</td><td><a href="/hr/print/leave/' + esc(l.no) + '" target="_blank">列印</a></td></tr>').join('');
-  const rv = p.reviews.map(r => '<tr><td>' + esc(r.period.replace('Q', ' 第') + (r.period.includes('Q') ? '季' : '')) + '</td><td>' + esc(r.score == null ? '' : r.score) + ' ' + (r.rank ? '<span class="tag ' + (r.rank === '優' ? 'ok' : r.rank === '丙' ? 'bad' : 'pri') + '">' + esc(r.rank) + '</span>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善建議：' + esc(r.improve) + '</div>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.self_note || '—') + '</td></tr>').join('');
+  const rv = p.reviews.map(r => '<tr><td>' + esc(r.period.replace('Q', ' 第') + (r.period.includes('Q') ? '季' : '')) + '</td><td>' + esc(r.score == null ? '' : Math.round(r.score * 10) / 10) + (r.score != null && r.score < 60 ? ' <span class="tag bad">獎金不發</span>' : '') + (r.score1 != null ? '<div class="mute" style="font-size:12px">直屬 ' + Number(r.score1) + (r.score2 != null ? '・間接 ' + Number(r.score2) : '') + '</div>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.comment || '') + (r.improve ? '<div class="mute">改善建議：' + esc(r.improve) + '</div>' : '') + (r.comment2 ? '<div class="mute">間接主管：' + esc(r.comment2) + '</div>' : '') + '</td><td style="white-space:pre-wrap">' + esc(r.self_note || '—') + '</td></tr>').join('');
   m.innerHTML = (p.rel !== 'self' ? '<div class="row" style="margin-bottom:8px"><a class="btn s" href="#people">‹ 回人員列表</a></div>' : '') +
     '<div class="card"><h2>基本資料<span class="sp"></span><span class="who">' + esc(RELNOTE[p.rel] || '') + '</span></h2>' + head + basic +
       (p.account ? '<div class="row" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><span class="mute">登入帳號：</span>' +
@@ -939,7 +968,7 @@ async function personView(m, id) {
       (p.relatives.length ? '<div class="tw"><table><tr><th>關係</th><th>姓名</th><th>單位</th><th>備註</th><th></th></tr>' + p.relatives.map(r => '<tr><td>' + esc(r.relation) + '</td><td><a href="#person/' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' + (r.status && r.status !== '在職' ? ' <span class="tag bad">' + esc(r.status) + '</span>' : '') + '</td><td>' + esc(r.unit) + '</td><td>' + esc(r.note || '') + '</td><td>' + (p.canEditRelatives ? '<button class="btn s bad" data-rmrel="' + esc(r.id) + '">移除</button>' : '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">沒有登記在職親屬</div>') +
       '<p class="note">設定一次就會雙向顯示；主管簽親屬的單時會看到提醒。</p></div>' : '') +
     '<div class="card"><h2>每季考績與主管意見<span class="sp"></span><span class="who">本人、主管、人資、總經理看得到</span>' + (p.canReview ? '<button class="btn s p" id="rvb">填考績</button>' : '') + (p.canSelfNote && p.reviews.length ? '<button class="btn s" id="rvs">寫本人回饋</button>' : '') + '</h2>' +
-      (rv ? '<div class="tw"><table><tr><th>季別</th><th>分數・等第</th><th>主管意見</th><th>本人回饋</th></tr>' + rv + '</table></div>' : '<div class="empty">沒有考績紀錄</div>') + '<p class="note">等第：90 分以上「優」、85–89「甲」、75–84「乙」、74 以下「丙」。</p></div>';
+      (rv ? '<div class="tw"><table><tr><th>季別</th><th>考績分數</th><th>主管意見</th><th>本人回饋</th></tr>' + rv + '</table></div>' : '<div class="empty">沒有考績紀錄</div>') + '<p class="note">依《薪資與獎金管理辦法》：每季考核一次，80 分＝符合標準與預期、100 分＝超出預期；考績＝直屬主管 80%＋間接主管 20%；低於 60 分當季獎金不發。主管可以到「📝 考績」頁一次評整個單位。</p></div>';
   const re = () => personView(m, e.emp_id);
   if ($('#pf')) $('#pf').onsubmit = async ev => { ev.preventDefault(); const v = formData(ev.target); v.photo = await fileToB64(ev.target._photo.files[0]); Object.assign(v, pick(e, CF.map(x => x[0]))); await run('personSave', v, '已儲存'); re(); };
   if ($('#cf')) $('#cf').onsubmit = async ev => { ev.preventDefault(); const v = Object.assign(all ? pick(e, ['emp_id', 'name', 'unit_code', 'title', 'grade', 'step', 'supervisor_id', 'join_date', 'leave_date', 'status']) : {}, formData(ev.target), { emp_id: e.emp_id });
@@ -955,7 +984,7 @@ async function personView(m, id) {
     v => api('relativeSave', Object.assign(v, { emp_id: e.emp_id })), re);
   m.onclick = async ev => { const rid = ev.target.dataset.rmrel; if (rid && confirm('移除這筆親屬關係？（雙方都會移除）')) { await run('relativeRemove', { emp_id: e.emp_id, relative_id: rid }, '已移除'); re(); } };
   const yq = () => { const d = new Date(), q = Math.floor(d.getMonth() / 3); return q === 0 ? (d.getFullYear() - 1) + 'Q4' : d.getFullYear() + 'Q' + q; };
-  if ($('#rvb')) $('#rvb').onclick = () => formModal('填考績：' + e.name, '<div class="fg"><label class="f"><span>季別</span><input type="text" name="period" value="' + yq() + '" placeholder="2026Q3"></label><label class="f"><span>分數（0–100）</span><input type="number" name="score"></label></div><label class="f"><span>主管意見</span><textarea name="comment"></textarea></label><label class="f"><span>改善建議</span><textarea name="improve"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
+  if ($('#rvb')) $('#rvb').onclick = () => formModal('填考績：' + e.name, '<div class="fg"><label class="f"><span>季別</span><input type="text" name="period" value="' + yq() + '" placeholder="2026Q3"></label><label class="f"><span>分數（0–100，80＝符合預期、100＝超出預期）</span><input type="number" name="score"></label></div><label class="f"><span>主管意見</span><textarea name="comment"></textarea></label><label class="f"><span>改善建議</span><textarea name="improve"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
   if ($('#rvs')) $('#rvs').onclick = () => formModal('本人回饋', '<label class="f"><span>季別</span><select name="period">' + opt(p.reviews.map(r => r.period)) + '</select></label><label class="f"><span>我的回饋</span><textarea name="self_note"></textarea></label>', v => api('reviewSave', Object.assign(v, { emp_id: e.emp_id })), re);
 }
 const dayBefore = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };

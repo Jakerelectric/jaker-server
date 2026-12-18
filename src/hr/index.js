@@ -558,7 +558,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       leaves.filter(l => l.status === '已核准' && !l.is_annual && String(l.start_at).startsWith(yr)).forEach(l => { otherTypes[l.type_name] = (otherTypes[l.type_name] || 0) + Number(l.hours || 0); });
       return {
         rel, canEditAll: c.hr || c.admin, canEditContact: rel === 'self' || c.hr || c.admin,
-        canReview: rel === 'boss' || (rel === 'gm' && c.org.chain(id).includes(c.me.id)), canSelfNote: rel === 'self',
+        canReview: c.org.chain(id).slice(0, 2).includes(c.me.id), canSelfNote: rel === 'self',
         emp: Object.assign({}, e, { unit: u ? u.name : (e.admin_dept || ''), boss_id: boss, boss_name: boss ? (c.org.emp(boss) || {}).name : '', roles: c.org.rolesOf(id) }),
         compHours: rel === 'self' || c.hr || c.admin || rel === 'boss' || rel === 'gm' ? await compBalance(id) : null,
         account: acct === undefined ? undefined : (acct ? { set: true, last_login_at: acct.last_login_at, pw_changed_at: acct.pw_changed_at, locked: !!(acct.locked_until && String(acct.locked_until) > nowStr()) } : { set: false }), canResetPw: c.hr || c.admin,
@@ -1014,31 +1014,44 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const by = new Map(rows.map(r => [r.emp_id, r]));
       const out = list.map(e => { const r = by.get(e.emp_id) || {}, u = c.org.units.get(e.unit_code), boss = c.org.bossOf(e.emp_id);
         return Object.assign({ emp_id: e.emp_id, name: e.name, title: e.title, unit: u ? u.name : '', usort: u ? Number(u.sort) || 0 : 0, boss: boss ? (c.org.emp(boss) || {}).name : '',
-          canEdit: c.org.chain(e.emp_id).includes(c.me.id), direct: boss === c.me.id,
+          canEdit: c.org.chain(e.emp_id).slice(0, 2).includes(c.me.id), direct: boss === c.me.id,
           score: r.score == null ? null : Number(r.score), rank: r.rank || '', comment: r.comment || '', improve: r.improve || '', self_note: r.self_note || '',
+          score1: r.score1 != null ? Number(r.score1) : (r.score != null && r.score2 == null ? Number(r.score) : null), score2: r.score2 == null ? null : Number(r.score2), comment2: r.comment2 || '', status: r.status || '',
+          role: c.org.chain(e.emp_id)[0] === c.me.id ? 'direct' : c.org.chain(e.emp_id)[1] === c.me.id ? 'indirect' : 'view', hasInd: c.org.chain(e.emp_id).length >= 2,
+          indirect: (() => { const x = c.org.chain(e.emp_id)[1]; return x ? (c.org.emp(x) || {}).name : ''; })(),
           reviewer: r.reviewer_id ? (c.org.emp(r.reviewer_id) || {}).name : '', updated_at: r.updated_at || null }, dn(e.unit_code)); })
         .sort((x, y) => (x.dsort - y.dsort) || x.dept.localeCompare(y.dept, 'zh-Hant') || (x.usort - y.usort) || x.unit.localeCompare(y.unit, 'zh-Hant') || String(x.emp_id).localeCompare(String(y.emp_id)));
       return { period, all, myDept: dn((c.org.emp(c.me.id) || {}).unit_code).dept, rows: out };
     },
+    /** 考績（依《薪資與獎金管理辦法》）：每季一次；80 分＝符合標準與預期、100 分＝超出預期，分數要有數據佐證；
+        考績分數＝直屬主管 80%＋間接主管（直屬主管的主管）20%，沒有間接主管就是直屬主管的分數；低於 60 分當季不發獎金 */
     async reviewSave(c, a) {
       const id = S(a.emp_id), period = S(a.period);
       if (!/^\d{4}Q[1-4]$/.test(period)) fail('期別格式是 2026Q1。');
       const rel = c.rel(id), e = c.org.emp(id); if (!e) fail('找不到這位同仁。');
-      const isBoss = c.org.chain(id).includes(c.me.id);
+      const chain = c.org.chain(id), role = chain[0] === c.me.id ? 'direct' : chain[1] === c.me.id ? 'indirect' : chain.includes(c.me.id) ? 'upper' : null;
       const old = await one('SELECT * FROM hr_reviews WHERE emp_id=? AND period=?', [id, period]);
       if (a.self_note !== undefined && rel === 'self') {
         if (!old) fail('主管還沒填這一季的考績。');
         await sql('UPDATE hr_reviews SET self_note=?, updated_at=?, updated_by=? WHERE id=?', [S(a.self_note).slice(0, 4000), nowStr(), c.me.id, old.id]);
       } else {
-        if (!isBoss) fail('只有直屬主管（或上層主管）可以填考績。');
-        const score = num(a.score); if (score != null && (score < 0 || score > 100)) fail('分數要在 0 到 100。');
-        const rank = score == null ? null : score >= 90 ? '優' : score >= 85 ? '甲' : score >= 75 ? '乙' : '丙';
-        const v = [score, rank, S(a.comment).slice(0, 4000), S(a.improve).slice(0, 4000), c.me.id, '已評', nowStr(), c.me.id];
-        if (old) await sql('UPDATE hr_reviews SET score=?, `rank`=?, comment=?, improve=?, reviewer_id=?, status=?, updated_at=?, updated_by=? WHERE id=?', v.concat([old.id]));
-        else await sql('INSERT INTO hr_reviews (score,`rank`,comment,improve,reviewer_id,status,updated_at,updated_by,emp_id,period,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', v.concat([id, period, nowStr()]));
+        if (!role) fail('只有直屬主管或上層主管可以填考績。');
+        if (role === 'upper') fail('考績由直屬主管（80%）和間接主管（20%）評分；你是更上層的主管，可以看但不用評。');
+        const score = a.score === '' || a.score == null ? null : num(a.score); if (score != null && (score < 0 || score > 100)) fail('分數要在 0 到 100。');
+        const o = old || {};
+        let s1 = o.score1 != null ? Number(o.score1) : (o.score != null && o.score2 == null ? Number(o.score) : null), s2 = o.score2 != null ? Number(o.score2) : null;
+        const f = {};
+        if (role === 'direct') { s1 = score; Object.assign(f, { score1: score, comment: S(a.comment).slice(0, 4000), improve: S(a.improve).slice(0, 4000), reviewer_id: c.me.id }); }
+        else { s2 = score; Object.assign(f, { score2: score, comment2: S(a.comment2 !== undefined ? a.comment2 : a.comment).slice(0, 4000), reviewer2_id: c.me.id }); }
+        const hasInd = chain.length >= 2;
+        const fin = s1 == null ? null : hasInd && s2 != null ? Math.round((s1 * 0.8 + s2 * 0.2) * 10) / 10 : s1;
+        Object.assign(f, { score: fin, rank: fin == null ? null : fin < 60 ? '不發' : '', status: s1 == null ? '待直屬' : hasInd && s2 == null ? '待間接' : '已評' });
+        const cols = Object.keys(f);
+        if (old) await sql('UPDATE hr_reviews SET ' + cols.map(k => '`' + k + '`=?').join(',') + ', updated_at=?, updated_by=? WHERE id=?', cols.map(k => f[k]).concat([nowStr(), c.me.id, old.id]));
+        else await sql('INSERT INTO hr_reviews (emp_id,period,' + cols.map(k => '`' + k + '`').join(',') + ',created_at,updated_at,updated_by) VALUES (?,?' + ',?'.repeat(cols.length) + ',?,?,?)', [id, period].concat(cols.map(k => f[k]), [nowStr(), nowStr(), c.me.id]));
       }
       audit(c.me.id, '考績', id + ' ' + period);
-      if (a.quiet) return { ok: true, rank: (await one('SELECT `rank` FROM hr_reviews WHERE emp_id=? AND period=?', [id, period]) || {}).rank || '' };
+      if (a.quiet) { const r = await one('SELECT score, score1, score2, status FROM hr_reviews WHERE emp_id=? AND period=?', [id, period]) || {}; return { ok: true, score: r.score, status: r.status }; }
       return API.person(c, { id });
     },
 
