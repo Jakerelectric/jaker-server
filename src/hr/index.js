@@ -190,6 +190,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
 
   /* ---------- 人員資料的組合 ---------- */
   function annualSummary(emp, leaves, adjust, onDate) {
+    if (emp.staffing === '非編制') return null;   // 非編制（只支薪）沒有特休
     const p = annualPeriod(emp.join_date, onDate);
     if (!p) return null;
     const inP = l => l.is_annual && String(l.start_at).slice(0, 10) >= p.start && String(l.start_at).slice(0, 10) < p.end;
@@ -201,7 +202,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   }
   function empPublic(org, e) {
     const u = org.units.get(e.unit_code);
-    return { emp_id: e.emp_id, name: e.name, unit_code: e.unit_code, unit: u ? u.name : (e.admin_dept || ''), title: e.title, ext: e.ext, status: e.status };
+    return { emp_id: e.emp_id, name: e.name, unit_code: e.unit_code, unit: u ? u.name : (e.admin_dept || ''), title: e.title, ext: e.ext, status: e.status, staffing: e.staffing || '編制內' };
   }
 
   /* ---------- API ---------- */
@@ -581,6 +582,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         if (sup && c.org.chain(sup).includes(id)) fail('直屬主管設定會形成循環（對方是你的部屬）。');
         f = Object.assign({ name: clip(a.name, 60), unit_code: S(a.unit_code) || null, title: clip(a.title, 60), grade: num(a.grade), step: num(a.step), supervisor_id: sup,
           join_date: dateOrNull(a.join_date), leave_date: dateOrNull(a.leave_date), status: ['在職', '留停', '離職'].includes(a.status) ? a.status : '在職' }, contact);
+        if (a.staffing !== undefined || !e) f.staffing = a.staffing === '非編制' || /^JO/i.test(id) && a.staffing === undefined ? '非編制' : '編制內';
         if (f.grade != null && (f.grade < 1 || f.grade > 10)) fail('職等要在 1 到 10 之間。');
       }
       if (a.photo) f.photo_file = await saveFile(c.me, a.photo, 'photo');
@@ -628,7 +630,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         流水號是同年同月「所有身分一起」往下編（例如 JF1120501、JM1120502、JF1120503） */
     async empNextId(c, a) {
       if (!(c.hr || c.admin)) fail('只有人資可以新增人員。');
-      const kind = S(a.kind).toUpperCase(); if (!'ACEFIMP'.includes(kind) || kind.length !== 1) fail('請選工作身分。');
+      const kind = S(a.kind).toUpperCase(); if (!'ACEFIMPO'.includes(kind) || kind.length !== 1) fail('請選工作身分。');   // O＝非編制（有支薪但不在公司編制）
       const d = dateOrNull(a.join_date) || todayStr(), roc = Number(d.slice(0, 4)) - 1911, ym = String(roc).padStart(3, '0') + d.slice(5, 7);
       const used = new Set(Array.from(c.org.emps.keys()).map(x => String(x).toUpperCase()));
       (await sql("SELECT emp_id FROM hr_account_requests WHERE status='待審' AND emp_id IS NOT NULL")).forEach(r => used.add(String(r.emp_id).toUpperCase()));
@@ -1006,7 +1008,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const period = /^\d{4}Q[1-4]$/.test(S(a.period)) ? S(a.period) : (() => { const t = todayStr(); return t.slice(0, 4) + 'Q' + Math.ceil(Number(t.slice(5, 7)) / 3); })();
       const all = c.hr || c.admin || c.gm;
       const dn = code => { const d = c.org.deptOf(code), u = d && c.org.units.get(d); return { dept: u ? u.name : '總經理室', dsort: u ? Number(u.sort) || 0 : -1 }; };
-      const list = Array.from(c.org.emps.values()).filter(e => e.status === '在職' && e.emp_id !== c.me.id && (all || c.org.chain(e.emp_id).includes(c.me.id)));
+      const list = Array.from(c.org.emps.values()).filter(e => e.status === '在職' && e.staffing !== '非編制' && e.emp_id !== c.me.id && (all || c.org.chain(e.emp_id).includes(c.me.id)));
       if (!list.length) fail('你沒有需要打考績的同仁。');
       const rows = list.length ? await sql('SELECT * FROM hr_reviews WHERE period=? AND emp_id IN (?)', [period, list.map(e => e.emp_id)]) : [];
       const by = new Map(rows.map(r => [r.emp_id, r]));
@@ -1248,7 +1250,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
   function teamOf(c, empId) {
     const top = code => c.org.deptOf(code);
     const e = c.org.emp(empId), t = e ? top(e.unit_code) : null;
-    return Array.from(c.org.emps.values()).filter(x => x.status !== '離職' && x.emp_id !== empId &&
+    return Array.from(c.org.emps.values()).filter(x => x.status !== '離職' && x.staffing !== '非編制' && x.emp_id !== empId &&
       ((t && top(x.unit_code) === t) || c.org.chain(x.emp_id).includes(c.me.id))).map(x => x.emp_id);
   }
   async function overlapLeaves(c, empId, s, e, exceptNo) {

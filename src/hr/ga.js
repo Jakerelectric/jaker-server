@@ -28,7 +28,7 @@ module.exports = function gaApi(h) {
     }
     return out;
   }
-  const active = c => Array.from(c.org.emps.values()).filter(e => e.status !== '離職');
+  const active = c => Array.from(c.org.emps.values()).filter(e => e.status !== '離職' && e.staffing !== '非編制');   // 非編制（只支薪）不列在便當名單
   const unitName = (c, code) => { const u = c.org.units.get(code); return u ? u.name : ''; };
   // 所屬的「部」（便當畫面依部門分組用）；董事會、總經理室算同一組
   const deptName = (c, code) => { const d = c.org.deptOf(code), u = d && c.org.units.get(d); return u ? u.name : '總經理室'; };

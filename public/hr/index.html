@@ -380,7 +380,7 @@ VIEWS.ga = async (m, arg) => {
 /* 部門篩選列：可以幫很多人登記的人（總經理室、總務），先選部門再操作，預設只顯示自己的部門，避免看錯行 */
 const deptSel = key => { try { return localStorage.getItem('hr.dept.' + key) || ''; } catch (e) { return ''; } };
 const deptSet = (key, v) => { try { localStorage.setItem('hr.dept.' + key, v); } catch (e) {} };
-const EMP_KINDS = [{ v: 'F', t: 'F 正職' }, { v: 'C', t: 'C 約聘人員' }, { v: 'M', t: 'M 移工' }, { v: 'I', t: 'I 實習生' }, { v: 'P', t: 'P 打工、工讀、兼差' }, { v: 'A', t: 'A 顧問' }, { v: 'E', t: 'E 外派人員' }];
+const EMP_KINDS = [{ v: 'F', t: 'F 正職' }, { v: 'C', t: 'C 約聘人員' }, { v: 'M', t: 'M 移工' }, { v: 'I', t: 'I 實習生' }, { v: 'P', t: 'P 打工、工讀、兼差' }, { v: 'A', t: 'A 顧問' }, { v: 'E', t: 'E 外派人員' }, { v: 'O', t: 'O 非編制（有支薪但不在公司編制）' }];
 function deptBar(key, list, myDept) {
   const order = []; list.slice().sort((a, b) => (a.dsort ?? 0) - (b.dsort ?? 0)).forEach(x => { const d = x.dept || '（未分部門）'; if (!order.includes(d)) order.push(d); });
   let cur = deptSel(key); if (cur !== '全部' && !order.includes(cur)) cur = order.includes(myDept) ? myDept : '全部';
@@ -897,7 +897,7 @@ async function personView(m, id) {
     '<div>' + esc(e.unit || '') + (e.title ? '・' + esc(e.title) : '') + '</div>' + (jd.goal ? '<div class="mute">「' + esc(jd.goal) + '」</div>' : '') + '<div class="mute">直屬主管：' + esc(e.boss_name || '—') + '</div></div></div>';
   const basic = all ? '<form id="pf"><div class="fg">' + F('emp_id', '員工編號') + F('name', '姓名') + F('unit_code', '單位', 'select', opt(p.units.map(u => ({ v: u.code, t: u.name })), e.unit_code, '（未設定）')) + F('title', '職稱') +
       F('grade', '職等（1–10）', 'number') + F('step', '職級', 'number') + F('supervisor_id', '直屬主管', 'select', opt(p.staff.filter(s => s.emp_id !== e.emp_id).map(s => ({ v: s.emp_id, t: s.name + '（' + s.emp_id + '）' })), e.supervisor_id, '（依單位主管）')) +
-      F('join_date', '到職日', 'date') + F('leave_date', '離職日', 'date') + F('status', '狀態', 'select', opt(['在職', '留停', '離職'], e.status)) + '</div>' +
+      F('join_date', '到職日', 'date') + F('leave_date', '離職日', 'date') + F('status', '狀態', 'select', opt(['在職', '留停', '離職'], e.status)) + F('staffing', '編制', 'select', opt(['編制內', '非編制'], e.staffing || '編制內')) + '</div>' +
       '<label class="f"><span>照片（可不換）</span><input type="file" name="_photo" accept="image/*"></label><button class="btn p">儲存基本資料</button></form>'
     : '<div class="grid">' + kv('員工編號', e.emp_id) + kv('職等', e.grade ? e.grade + ' 等' : '') + kv('到職日', d10(e.join_date).replace(/-/g, '/')) + kv('年資', yrs) + '</div>';
   // 聯絡資料
@@ -966,20 +966,21 @@ VIEWS.people = async m => {
   let q = '';
   const draw = () => {
     const rows = p.list.filter(x => !q || [x.emp_id, x.name, x.unit, x.title].join(' ').includes(q));
-    $('#pl').innerHTML = '<tr><th>員工編號</th><th>姓名</th><th>單位</th><th>職稱</th><th>分機</th><th>狀態</th></tr>' + rows.map(x => '<tr><td>' + esc(x.emp_id) + '</td><td><a href="#person/' + encodeURIComponent(x.emp_id) + '">' + esc(x.name) + '</a></td><td>' + esc(x.unit) + '</td><td>' + esc(x.title || '') + '</td><td>' + esc(x.ext || '') + '</td><td>' + (x.status === '在職' ? '' : '<span class="tag bad">' + esc(x.status) + '</span>') + '</td></tr>').join('');
+    $('#pl').innerHTML = '<tr><th>員工編號</th><th>姓名</th><th>單位</th><th>職稱</th><th>分機</th><th>狀態</th></tr>' + rows.map(x => '<tr><td>' + esc(x.emp_id) + '</td><td><a href="#person/' + encodeURIComponent(x.emp_id) + '">' + esc(x.name) + '</a></td><td>' + esc(x.unit) + '</td><td>' + esc(x.title || '') + '</td><td>' + esc(x.ext || '') + '</td><td>' + (x.status === '在職' ? '' : '<span class="tag bad">' + esc(x.status) + '</span>') + (x.staffing === '非編制' ? ' <span class="tag">非編制</span>' : '') + '</td></tr>').join('');
   };
   m.innerHTML = '<div class="card"><h2>人員（' + p.list.length + '）<span class="sp"></span>' + (p.canEdit ? '<button class="btn s" id="imp">匯入 Excel</button><button class="btn s p" id="np">新增人員</button>' : '') + '</h2><input type="text" id="pq" placeholder="搜尋"><div class="tw"><table id="pl"></table></div></div>';
   draw(); $('#pq').oninput = e => { q = e.target.value.trim(); draw(); };
   if ($('#imp')) $('#imp').onclick = () => peopleImport(p.units, () => VIEWS.people(m));
-  if ($('#np')) { $('#np').onclick = () => { formModal('新增人員', '<p class="mute">員工編號依「傑克電機人員編碼方式」自動產生：J＋工作身分＋到職的民國年（3 碼）＋月（2 碼）＋當月流水號（2 碼，各身分一起編）。例：正職、民國 74 年 3 月第一位 → JF0740301。需要的話可以手動改。</p><div class="fg">' +
+  if ($('#np')) { $('#np').onclick = () => { formModal('新增人員', '<p class="mute">員工編號依「傑克電機人員編碼方式」自動產生：J＋工作身分＋到職的民國年（3 碼）＋月（2 碼）＋當月流水號（2 碼，各身分一起編）。例：正職、民國 74 年 3 月第一位 → JF0740301。需要的話可以手動改。選「O 非編制」的人會出現在薪資，但不列入特休、考績、便當與加班名單。</p><div class="fg">' +
       '<label class="f"><span>工作身分</span><select name="kind">' + opt(EMP_KINDS, 'F') + '</select></label><label class="f"><span>到職日</span><input type="date" name="join_date" value="' + ME.today + '" required></label>' +
       '<label class="f"><span>員工編號</span><div class="row" style="flex-wrap:nowrap"><input type="text" name="emp_id" required style="flex:1"><button type="button" class="btn s" id="npgen">依原則編號</button></div><span class="mute" id="nphint" style="font-size:12px"></span></label>' +
       '<label class="f"><span>姓名</span><input type="text" name="name" required></label><label class="f"><span>單位</span><select name="unit_code">' + opt(p.units.map(u => ({ v: u.code, t: u.name })), '', '（未設定）') + '</select></label></div>',
-      async v => { delete v.kind; await api('personSave', Object.assign(v, { is_new: true })); location.hash = 'person/' + encodeURIComponent(v.emp_id); }, null);
+      async v => { const k = v.kind; delete v.kind; await api('personSave', Object.assign(v, { is_new: true, staffing: k === 'O' ? '非編制' : '編制內' })); location.hash = 'person/' + encodeURIComponent(v.emp_id); }, null);
       const box = Array.from(document.querySelectorAll('.modal')).pop(), f = box.querySelector('form') || box, idIn = f.querySelector('[name=emp_id]');
       let auto = true; idIn.oninput = () => { auto = false; };
-      const gen = async force => { if (!auto && !force) return; try { const r = await api('empNextId', { kind: f.querySelector('[name=kind]').value, join_date: f.querySelector('[name=join_date]').value });
-        idIn.value = r.emp_id; auto = true; $('#nphint').textContent = '民國 ' + Number(r.ym.slice(0, 3)) + ' 年 ' + Number(r.ym.slice(3)) + ' 月第 ' + r.seq + ' 位'; } catch (e) { toast(e.message, true); } };
+      let seq = 0;   // 連續改身分／日期時，只採用最後一次的結果
+      const gen = async force => { if (!auto && !force) return; const my = ++seq; try { const r = await api('empNextId', { kind: f.querySelector('[name=kind]').value, join_date: f.querySelector('[name=join_date]').value });
+        if (my !== seq) return; idIn.value = r.emp_id; auto = true; $('#nphint').textContent = '民國 ' + Number(r.ym.slice(0, 3)) + ' 年 ' + Number(r.ym.slice(3)) + ' 月第 ' + r.seq + ' 位'; } catch (e) { toast(e.message, true); } };
       f.querySelector('[name=kind]').onchange = () => gen(); f.querySelector('[name=join_date]').onchange = () => gen(); $('#npgen').onclick = () => gen(true); gen(true); }; }
   void units;
 };
