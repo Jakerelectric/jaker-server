@@ -487,9 +487,20 @@ async function setupHr(app, { cfg, ROOT, log }) {
         if (S(e.ext) === S(ext)) { same++; continue; }
         await sql('UPDATE hr_employees SET ext=?, updated_at=?, updated_by=? WHERE emp_id=?', [ext, nowStr(), c.me.id, e.emp_id]); updated++;
       }
-      audit(c.me.id, '批次更新分機', '', { updated, same, unknown: unknown.length });
+      // 共用分機（會議室、守衛室、各樓層…）：同名或同分機號碼的就更新，沒有就新增
+      let shared = 0; const ex = await sql('SELECT * FROM hr_extensions');
+      const nz = v => S(v).replace(/[\s　]+/g, '');
+      for (const x of (Array.isArray(a.shared) ? a.shared : []).slice(0, 300)) {
+        const name = clip(x.name, 60), ext = clip(x.ext, 20); if (!S(name) || !S(ext)) continue;
+        const hit = ex.find(y => nz(y.name) === nz(name)) || ex.find(y => nz(y.ext) === nz(ext));
+        if (hit) { if (nz(hit.name) === nz(name) && nz(hit.ext) === nz(ext)) continue;
+          await sql('UPDATE hr_extensions SET name=?, ext=?, updated_at=?, updated_by=? WHERE id=?', [name, ext, nowStr(), c.me.id, hit.id]); hit.name = name; hit.ext = ext; }
+        else { await sql('INSERT INTO hr_extensions (dept,name,title,ext,sort,updated_at,updated_by,created_at) VALUES (?,?,?,?,?,?,?,?)', [clip(x.dept, 60) || '公共區域', name, null, ext, num(x.sort), nowStr(), c.me.id, nowStr()]); ex.push({ name, ext }); }
+        shared++;
+      }
+      audit(c.me.id, '批次更新分機', '', { updated, same, unknown: unknown.length, shared });
       c.org = await loadOrg();
-      return { updated, same, unknown, board: await API.board(c) };
+      return { updated, same, unknown, shared, board: await API.board(c) };
     },
     async extRemove(c, a) { if (!canPublish(c)) fail('你沒有權限。'); await sql('DELETE FROM hr_extensions WHERE id=?', [a.id]); return API.board(c); },
     async docSave(c, a) {

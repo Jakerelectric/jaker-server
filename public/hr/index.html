@@ -438,18 +438,49 @@ VIEWS.home = async m => {
       drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
       $('#extXls').onclick = async () => { const X = await loadXlsx(); const ws = X.utils.aoa_to_sheet([['部門', '課／組', '姓名', '職稱', '分機']].concat(extRows.map(x => [x.dept, x.sub || '', x.name, x.title || '', x.ext])));
         ws['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 14 }]; const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '分機表'); X.writeFile(wb, '傑克電機分機表-' + ME.today.replace(/-/g, '') + '.xlsx'); };
-      if ($('#extImp')) $('#extImp').onclick = () => modal('<h3>匯入分機</h3><p class="mute">Excel 每一列要有「<b>工號</b>」或「<b>姓名</b>」，加上「<b>分機</b>」欄（可以直接用「下載 Excel」的檔案改好再匯入）。先用工號對人，沒有工號用姓名；分機空白會清掉這個人的分機。只改人員的分機，會議室、守衛室等共用分機請用「新增共用分機」。</p>' +
-        '<label class="f"><span>Excel 檔</span><input type="file" id="xf" accept=".xlsx,.xls,.csv"></label><div id="xp"></div><div class="row" style="margin-top:12px"><button class="btn p" id="xgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', (box, close) => {
-        let rows = [];
+      if ($('#extImp')) $('#extImp').onclick = () => modal('<h3>匯入分機</h3><p class="mute">可以直接用人資的<b>紙本分機表 Excel</b>（姓名、分機兩欄一組，部門當小標），也可以用「下載 Excel」的檔案（有工號／姓名／分機欄）。系統會先列出對照結果，確認後才寫入。人員用工號或姓名對（名字後面的職稱會自動去掉）；會議室、守衛室、各樓層這類會當成共用分機，同名或同號碼的會更新。</p>' +
+        '<label class="f"><span>Excel 檔</span><input type="file" id="xf" accept=".xlsx,.xls,.csv"></label><div id="xp"></div><div class="row" style="margin-top:12px"><button class="btn p" id="xgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', async (box, close) => {
+        let rows = [], shared = [];
+        const pp = await api('people').catch(() => ({ list: [], units: [] }));
+        const staff = pp.list.filter(x => x.status !== '離職'), uByName = new Map(pp.units.map(u => [u.name, u])), uByCode = new Map(pp.units.map(u => [u.code, u]));
+        const VAR = { '晧': '皓', '峯': '峰', '羣': '群', '裏': '裡', '綫': '線' };   // 常見異體字，對名字時視為同一字
+        const nz = v => String(v == null ? '' : v).replace(/[\s　]+/g, '').replace(/[晧峯羣裏綫]/g, ch => VAR[ch]);
+        const TITLE = /(董事長|總經理|副總經理|副總|協理|廠長|副部長|部長|經理|副理|課長|副課長|組長|副組長|主任|專員|助理)$/;
+        const PLACE = /室|桌|吧檯|樓|棟|間|鐘|廠|倉|區|線|台|\d|\(|（|^[A-Z]/;
+        const isExt = v => /^\s*(\d{2,5}|\d{2,4}-\d{6,8})\s*$/.test(String(v == null ? '' : v));
+        const deptOf = sec => { let u = uByName.get(sec) || pp.units.find(x => sec && (x.name.includes(sec) || sec.includes(x.name))); let g = 0;
+          while (u && u.parent_code && u.parent_code !== 'GM' && u.parent_code !== 'BOD' && g++ < 10) u = uByCode.get(u.parent_code); return u && u.code !== 'GM' && u.code !== 'BOD' ? u.name : (sec || '公共區域'); };
+        const findEmp = (raw) => { const n = nz(raw); let e = staff.find(x => nz(x.name) === n); if (e) return e;
+          const m = n.match(TITLE), base = m ? n.slice(0, -m[1].length) : n; e = staff.find(x => nz(x.name) === base); if (e) return e;
+          if (m && base.length === 1) { const c2 = staff.filter(x => nz(x.name).startsWith(base) && nz(x.title).includes(m[1])); if (c2.length === 1) return c2[0]; }   // 「莊 董事長」→ 姓莊、職稱董事長
+          return null; };
+        const parsePaper = t => { const out = [], sec = {};
+          t.forEach(r => { for (let c = 0; c < r.length - 1; c++) { const a = String(r[c] == null ? '' : r[c]).trim(), b2 = r[c + 1];
+            if (!a || isExt(a)) continue;
+            if (isExt(b2)) { out.push({ raw: a, ext: String(b2).trim(), sec: sec[c] || '' }); c++; }
+            else if ((b2 === '' || b2 == null) && a.length <= 12 && !/[：:]/.test(a)) sec[c] = a; } });
+          return out; };
         $('#xf', box).onchange = async e => { const f = e.target.files[0]; if (!f) return;
           try { const X = await loadXlsx(), wb = X.read(await f.arrayBuffer()), t = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
-            const hi = t.findIndex(r => r.some(c => /分機/.test(String(c))) && r.some(c => /工號|姓名/.test(String(c)))); if (hi < 0) throw new Error('找不到有「分機」和「工號／姓名」的標題列。');
-            const h = t[hi].map(c => String(c).replace(/\s+/g, '')), ci = h.findIndex(x => /^工號$|員工編號/.test(x)), ni = h.findIndex(x => /^姓名$/.test(x)), ei = h.findIndex(x => /分機/.test(x)), si = h.findIndex(x => /部門/.test(x));
-            rows = t.slice(hi + 1).filter(r => String(r[ci] || r[ni] || '').trim()).map(r => ({ emp_id: ci >= 0 ? String(r[ci]).trim() : '', name: ni >= 0 ? String(r[ni]).trim() : '', ext: String(r[ei] || '').trim(), _shared: si >= 0 && b.exts.some(x => x.name === String(r[ni]).trim() && x.dept === String(r[si]).trim()) })).filter(r => !r._shared);
-            $('#xp', box).innerHTML = '<p>共 <b>' + rows.length + '</b> 列（共用分機的列會略過）。</p>'; $('#xgo', box).disabled = !rows.length; } catch (err) { toast(err.message, true); } };
+            const hi = t.findIndex(r => r.some(c => /分機/.test(String(c))) && r.some(c => /^(工號|姓名)$/.test(nz(c))));
+            let items;
+            if (hi >= 0) { const h = t[hi].map(nz), ci = h.findIndex(x => /^工號$|員工編號/.test(x)), ni = h.findIndex(x => /^姓名$/.test(x)), ei = h.findIndex(x => /分機/.test(x)), di = h.findIndex(x => /部門/.test(x));
+              items = t.slice(hi + 1).filter(r => String(r[ci] || r[ni] || '').trim()).map(r => ({ raw: String(r[ni] || '').trim(), id: ci >= 0 ? String(r[ci]).trim() : '', ext: String(r[ei] || '').trim(), sec: di >= 0 ? String(r[di]).trim() : '' })); }
+            else items = parsePaper(t);
+            rows = []; shared = []; const miss = [];
+            items.forEach(x => { const emp = (x.id && staff.find(s => s.emp_id.toUpperCase() === x.id.toUpperCase())) || findEmp(x.raw);
+              if (emp) rows.push({ emp_id: emp.emp_id, name: emp.name, ext: x.ext, raw: x.raw });
+              else if (PLACE.test(x.raw) || !/^[\u4e00-\u9fff]{2,4}$/.test(nz(x.raw).replace(TITLE, ''))) shared.push({ name: x.raw, ext: x.ext, dept: deptOf(x.sec) });
+              else miss.push(x.raw + ' ' + x.ext); });
+            const cur = new Map(staff.map(s => [s.emp_id, nz(s.ext)])), chg = rows.filter(r => cur.get(r.emp_id) !== nz(r.ext));
+            $('#xp', box).innerHTML = '<p>讀到 <b>' + items.length + '</b> 筆：人員 <b>' + rows.length + '</b>（分機有變動 ' + chg.length + '）、共用分機 <b>' + shared.length + '</b>' + (miss.length ? '、<span class="warnline">對不到的人 ' + miss.length + '</span>' : '') + '。</p>' +
+              (miss.length ? '<p class="warnline">對不到（名字跟人員資料不一樣，不會匯入，請到人員資料直接改或修正 Excel）：' + miss.map(esc).join('、') + '</p>' : '') +
+              '<details><summary>人員對照（' + rows.length + '）</summary><div class="tw"><table><tr><th>表上</th><th>對到</th><th>分機</th></tr>' + rows.map(r => '<tr><td>' + esc(r.raw) + '</td><td>' + esc(r.name) + ' <span class="mute">' + esc(r.emp_id) + '</span></td><td>' + esc(r.ext) + (cur.get(r.emp_id) !== nz(r.ext) ? ' <span class="tag pri">' + (cur.get(r.emp_id) ? '原 ' + esc(cur.get(r.emp_id)) : '新') + '</span>' : '') + '</td></tr>').join('') + '</table></div></details>' +
+              (shared.length ? '<details><summary>共用分機（' + shared.length + '）</summary><div class="tw"><table><tr><th>名稱</th><th>分機</th><th>放在</th></tr>' + shared.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.ext) + '</td><td>' + esc(x.dept) + '</td></tr>').join('') + '</table></div></details>' : '');
+            $('#xgo', box).disabled = !rows.length && !shared.length; } catch (err) { toast(err.message, true); } };
         $('#xgo', box).onclick = async () => { $('#xgo', box).disabled = true;
-          try { const r = await api('extImport', { rows }); close(); b.people = r.board.people; b.exts = r.board.exts;
-            toast('已更新 ' + r.updated + ' 人' + (r.same ? '，' + r.same + ' 人沒變' : '') + (r.unknown.length ? '；對不到：' + r.unknown.slice(0, 10).join('、') : '')); draw(); } catch (err) { toast(err.message, true); $('#xgo', box).disabled = false; } };
+          try { const r = await api('extImport', { rows: rows.map(x => ({ emp_id: x.emp_id, ext: x.ext })), shared }); close(); b.people = r.board.people; b.exts = r.board.exts;
+            toast('已更新 ' + r.updated + ' 人' + (r.same ? '，' + r.same + ' 人沒變' : '') + (r.shared ? '；共用分機 ' + r.shared + ' 筆' : '') + (r.unknown.length ? '；對不到：' + r.unknown.slice(0, 10).join('、') : '')); draw(); } catch (err) { toast(err.message, true); $('#xgo', box).disabled = false; } };
       });
     }
   };
