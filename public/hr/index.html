@@ -449,7 +449,7 @@ VIEWS.home = async m => {
     },
     away: () => '<div class="card"><h2>本週休假人員<span class="sp"></span><span class="who">' + esc(b.week.from.slice(5).replace('-', '/')) + ' ～ ' + esc(b.week.to.slice(5).replace('-', '/')) + '・只顯示誰不在，不顯示假別</span></h2>' +
       (b.week.away.length ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>職務代理人</th></tr>' + b.week.away.map(a => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.unit) + '</td><td>' + esc(d16(a.start_at).slice(5).replace('-', '/')) + ' ～ ' + esc(d16(a.end_at).slice(5).replace('-', '/')) + '</td><td>' + esc(a.agent || '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div>',
-    ext: () => '<div class="card"><h2>分機表<span class="sp"></span><button class="btn s" id="extXls">下載 Excel</button>' + (P ? '<button class="btn s" id="extImp">匯入分機（Excel）</button><button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div id="extt"></div></div>',
+    ext: () => '<div class="card"><h2>分機表<span class="sp"></span><button class="btn s" id="extXls">下載 Excel</button>' + (P ? '<button class="btn s" id="extImp">匯入分機（Excel）</button><button class="btn s" id="newExt">新增電話／共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div id="extt"></div></div>',
     doc: () => { const docs = groupBy(b.docs, 'category');
       return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
         (Object.keys(docs).length ? '<div class="dl dh"><span>名稱</span><span>版本</span><span>生效日</span><span></span></div>' : '') +
@@ -460,7 +460,7 @@ VIEWS.home = async m => {
     if (HOME_TAB === 'ext') {
       // 依部門分組，像紙本分機表：每個部一張小卡，課／組分小標；共用分機（會議室、守衛室…）放在所屬部門最後，公司電話放最後
       const extRows = b.people.map(p => ({ dept: p.dept || p.unit, dsort: p.dsort, sub: p.dept === p.unit ? '' : p.unit, usort: p.usort, name: p.name, title: p.title, ext: p.ext }))
-        .concat(b.exts.map(x => Object.assign({ shared: true, sub: '公共區域', usort: 999 }, x)));
+        .concat(b.exts.map(x => Object.assign({}, x, { shared: true, sub: x.title || '公共區域', title: '', usort: 999 + (Number(x.sort) || 0) })));
       const dOrder = {}; extRows.forEach(x => { if (x.dsort != null && dOrder[x.dept] == null) dOrder[x.dept] = x.dsort; });
       const drawExt = q => {
         const rows = extRows.filter(x => !q || [x.dept, x.sub, x.name, x.title, x.ext].join(' ').includes(q));
@@ -468,7 +468,7 @@ VIEWS.home = async m => {
         const ds = Object.keys(g).sort((a, b2) => (dOrder[a] ?? (/電話|總機/.test(a) ? 9999 : 500)) - (dOrder[b2] ?? (/電話|總機/.test(b2) ? 9999 : 500)));
         const cards = ds.map(d => { const l = g[d].sort((a, b2) => (a.usort - b2.usort) || String(a.sub).localeCompare(String(b2.sub)) || String(a.ext).localeCompare(String(b2.ext))); let last = null, subs = 0;
           const html = '<div class="extc"><div class="exth">' + esc(d) + '</div>' + l.map(x => { const h = x.sub !== last && x.sub ? '<div class="exts">' + esc(x.sub) + '</div>' : ''; if (h) subs++; last = x.sub;
-            return h + '<div class="extr"><span>' + esc(x.name) + (x.title ? ' <span class="mute">' + esc(x.title) + '</span>' : '') + '</span><b>' + esc(x.ext) + '</b>' + (x.shared && P ? '<button class="btn s bad" data-rmext="' + x.id + '" title="刪除這個共用分機">✕</button>' : '') + '</div>'; }).join('') + '</div>';
+            return h + '<div class="extr"><span>' + esc(x.name) + (x.title ? ' <span class="mute">' + esc(x.title) + '</span>' : '') + '</span><b>' + esc(x.ext) + '</b>' + (x.shared && P ? '<button class="btn s" data-edext="' + x.id + '" title="修改">✎</button><button class="btn s bad" data-rmext="' + x.id + '" title="刪除">✕</button>' : '') + '</div>'; }).join('') + '</div>';
           return { html, h: 2 + l.length + subs * 0.8 }; });
         // 依螢幕寬度決定欄數，每張卡片放進目前最短的那一欄（瀑布式），寬螢幕就多欄、手機就一欄
         const lay = () => { const box = $('#extt'); if (!box) return; if (!cards.length) { box.innerHTML = '<div class="empty">找不到</div>'; return; }
@@ -543,7 +543,19 @@ VIEWS.home = async m => {
     else if (t.id === 'newAnn') annForm(null, re, b.publishers);
     else if (t.id === 'impCal') calImport(re);
     else if (t.id === 'newCal') formModal('新增行事曆', '<label class="f"><span>日期</span><input type="date" name="day" required></label><label class="f"><span>類別</span><select name="kind">' + opt(['公司', '假日', '人事']) + '</select></label><label class="f"><span>內容</span><input type="text" name="title" required></label><label><input type="checkbox" name="workday"> 這天要上班（補班日）</label>', v => api('calSave', v), re);
-    else if (t.id === 'newExt') formModal('新增共用分機', '<div class="fg"><label class="f"><span>單位／地點</span><input type="text" name="dept"></label><label class="f"><span>名稱</span><input type="text" name="name" placeholder="例：會議室、警衛室"></label><label class="f"><span>分機</span><input type="text" name="ext" required></label><label class="f"><span>排序</span><input type="number" name="sort"></label></div>', v => api('extSave', v), re);
+    else if (t.id === 'newExt' || d.edext) {
+      // 不是個人分機的電話都在這裡：會議室、守衛室、二廠／三廠的電話、總機、傳真…；「部門」決定放在哪張卡片，「課／組或區域」是卡片裡的小標
+      const x = d.edext ? b.exts.find(y => y.id == d.edext) || {} : {};
+      const depts = Array.from(new Set(b.people.map(p => p.dept).filter(Boolean).concat(b.exts.map(y => y.dept).filter(Boolean), ['公司電話'])));
+      const subs = Array.from(new Set(b.people.map(p => p.unit).filter(Boolean).concat(b.exts.map(y => y.title).filter(Boolean), ['公共區域', '二廠', '三廠'])));
+      formModal(x.id ? '修改電話／共用分機' : '新增電話／共用分機', '<p class="mute">不是個人的分機都放這裡，例如會議室、守衛室、二廠／三廠的電話、總機、傳真。可以填 4 碼分機，也可以填完整電話（例如 03-4777397）。</p><div class="fg">' +
+        '<label class="f"><span>部門（放在哪一張卡片）</span><input type="text" name="dept" list="extDl" value="' + esc(x.dept || '') + '" required></label>' +
+        '<label class="f"><span>課／組或區域（卡片裡的小標，可不填）</span><input type="text" name="title" list="extSl" value="' + esc(x.title || '') + '" placeholder="例：製造二課、二廠、公共區域"></label>' +
+        '<label class="f"><span>名稱</span><input type="text" name="name" value="' + esc(x.name || '') + '" required placeholder="例：二廠總機、製造二課辦公室、守衛室"></label>' +
+        '<label class="f"><span>分機或電話</span><input type="text" name="ext" value="' + esc(x.ext || '') + '" required placeholder="例：2299 或 03-4777397"></label>' +
+        '<label class="f"><span>排序（小的在前，可不填）</span><input type="number" name="sort" value="' + esc(x.sort == null ? '' : x.sort) + '"></label></div>' +
+        '<datalist id="extDl">' + depts.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist><datalist id="extSl">' + subs.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>',
+        v => api('extSave', Object.assign(v, x.id ? { id: x.id } : {})), re); }
     else if (t.id === 'newDoc') formModal('上傳規章或表單', '<div class="fg"><label class="f"><span>分類</span><select name="category">' + opt(['規章制度', '表單下載', '員工守則', '其他']) + '</select></label><label class="f"><span>名稱</span><input type="text" name="title" required placeholder="同名稱上傳會取代舊版"></label><label class="f"><span>版本</span><input type="text" name="version" placeholder="例：115 年版"></label><label class="f"><span>生效日</span><input type="date" name="effective_on"></label></div><label class="f"><span>檔案（Word、PDF、Excel）</span><input type="file" name="_file" required></label>',
       async (v, el) => api('docSave', Object.assign(v, { file: await fileToB64(el.querySelector('[name=_file]').files[0]) })), re);
   };
