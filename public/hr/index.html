@@ -24,7 +24,9 @@ header p{margin:0 0 0 auto;font-size:12px;opacity:.8;text-align:right;max-width:
 .brandlogin{display:block;width:min(300px,80%);margin:4px auto 14px}
 .big,.stat .num{font-family:Oswald,"Noto Sans TC",sans-serif;letter-spacing:.5px}
 @media (max-width:760px){header .lg,header .sep{display:none}header .mk{display:block}header p{display:none}}
-.wrap{max-width:980px;margin:0 auto;padding:14px}
+/* 版面寬度跟著螢幕：小螢幕滿版，大螢幕左右各留 24px，最寬 1920px（不再固定成 A4 寬） */
+:root{--W:min(calc(100vw - 48px),1920px)}
+.wrap{max-width:var(--W);margin:0 auto;padding:14px}
 .bar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .bar .lb{font-size:13px;color:var(--sub)}.bar .me{font-weight:600}
 .role{font-size:13px;background:var(--soft);color:var(--brand);padding:3px 10px;border-radius:99px}
@@ -115,8 +117,7 @@ a.tab{text-decoration:none}
 .kr{padding:10px 0;border-bottom:1px solid var(--line)}.kr .kt{font-weight:600;margin-bottom:4px}.kr .ks{font-size:14px;line-height:1.7;margin:4px 0 0 2px;padding-left:10px;border-left:3px solid var(--line)}
 mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
 /* 大螢幕：內容放寬 */
-@media (min-width:1280px){.wrap{max-width:1200px}header{padding-left:calc((100% - 1200px)/2 + 14px);padding-right:calc((100% - 1200px)/2 + 14px)}}
-@media (min-width:1680px){.wrap{max-width:1400px}header{padding-left:calc((100% - 1400px)/2 + 14px);padding-right:calc((100% - 1400px)/2 + 14px)}}
+header{padding-left:max(18px,calc((100% - var(--W))/2 + 14px));padding-right:max(18px,calc((100% - var(--W))/2 + 14px))}
 /* 平板：選單換行，不用左右滑 */
 @media (max-width:900px){.nav{flex-wrap:wrap;overflow:visible}.nav a{padding:8px 12px}}
 /* 手機 */
@@ -136,13 +137,13 @@ mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
 .ded{color:#b42318}
 th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.grp-tot{background:#eef2f8}
 /* 分機表：像紙本一樣緊湊，部門卡片用「報紙欄」排列（不會留大空白），一行一人 */
-.extg{column-width:210px;column-gap:10px}
-.extc{break-inside:avoid;display:inline-block;width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 10px 4px;background:#fff;margin:0 0 10px}
+.extg{display:grid;gap:12px;align-items:start}.extcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.extc{border:1px solid var(--line);border-radius:8px;padding:6px 10px 4px;background:#fff}
 .exth{font-weight:700;font-size:14px;color:#fff;background:var(--brand);margin:-6px -10px 4px;padding:3px 10px;border-radius:7px 7px 0 0}
 .exts{font-size:11px;color:var(--brand);margin:5px 0 0;font-weight:700}
 .extr{display:flex;align-items:center;gap:4px;padding:1px 0;font-size:13.5px;line-height:1.5;border-bottom:1px dotted var(--line)}.extr:last-child{border-bottom:0}.extr>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.extr .mute{font-size:11.5px}
 .extr b{font-family:Oswald,sans-serif;font-size:14.5px;letter-spacing:.3px;color:var(--ink)}.extr .btn{padding:0 5px;font-size:11px;line-height:1.4}
-@media print{header,.bar,.nav,.tabs,.kb,#extq,.card h2 .btn,.foot{display:none!important}.extg{column-width:170px}}
+@media print{header,.bar,.nav,.tabs,.kbq,#extq,.card h2 .btn,.foot{display:none!important}}
 .kj{cursor:pointer}.kj:hover{background:var(--soft)}
 .krd{display:flex;flex-direction:column;max-height:calc(100vh - 80px)}.krh{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--line)}.krh .sp{flex:1}
 .krb{display:flex;gap:14px;min-height:0;flex:1;margin-top:8px}.krt{width:200px;flex:none;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:13px}.krt a{display:block;padding:3px 4px;border-radius:4px;text-decoration:none}.krt a:hover{background:var(--soft)}
@@ -465,9 +466,16 @@ VIEWS.home = async m => {
         const rows = extRows.filter(x => !q || [x.dept, x.sub, x.name, x.title, x.ext].join(' ').includes(q));
         const g = {}; rows.forEach(x => (g[x.dept] = g[x.dept] || []).push(x));
         const ds = Object.keys(g).sort((a, b2) => (dOrder[a] ?? (/電話|總機/.test(a) ? 9999 : 500)) - (dOrder[b2] ?? (/電話|總機/.test(b2) ? 9999 : 500)));
-        $('#extt').innerHTML = rows.length ? '<div class="extg">' + ds.map(d => { const l = g[d].sort((a, b2) => (a.usort - b2.usort) || String(a.sub).localeCompare(String(b2.sub)) || String(a.ext).localeCompare(String(b2.ext))); let last = null;
-          return '<div class="extc"><div class="exth">' + esc(d) + '</div>' + l.map(x => { const h = x.sub !== last && x.sub ? '<div class="exts">' + esc(x.sub) + '</div>' : ''; last = x.sub;
-            return h + '<div class="extr"><span>' + esc(x.name) + (x.title ? ' <span class="mute">' + esc(x.title) + '</span>' : '') + '</span><b>' + esc(x.ext) + '</b>' + (x.shared && P ? '<button class="btn s bad" data-rmext="' + x.id + '" title="刪除這個共用分機">✕</button>' : '') + '</div>'; }).join('') + '</div>'; }).join('') + '</div>' : '<div class="empty">找不到</div>'; };
+        const cards = ds.map(d => { const l = g[d].sort((a, b2) => (a.usort - b2.usort) || String(a.sub).localeCompare(String(b2.sub)) || String(a.ext).localeCompare(String(b2.ext))); let last = null, subs = 0;
+          const html = '<div class="extc"><div class="exth">' + esc(d) + '</div>' + l.map(x => { const h = x.sub !== last && x.sub ? '<div class="exts">' + esc(x.sub) + '</div>' : ''; if (h) subs++; last = x.sub;
+            return h + '<div class="extr"><span>' + esc(x.name) + (x.title ? ' <span class="mute">' + esc(x.title) + '</span>' : '') + '</span><b>' + esc(x.ext) + '</b>' + (x.shared && P ? '<button class="btn s bad" data-rmext="' + x.id + '" title="刪除這個共用分機">✕</button>' : '') + '</div>'; }).join('') + '</div>';
+          return { html, h: 2 + l.length + subs * 0.8 }; });
+        // 依螢幕寬度決定欄數，每張卡片放進目前最短的那一欄（瀑布式），寬螢幕就多欄、手機就一欄
+        const lay = () => { const box = $('#extt'); if (!box) return; if (!cards.length) { box.innerHTML = '<div class="empty">找不到</div>'; return; }
+          const n = Math.max(1, Math.min(cards.length, Math.floor((box.clientWidth + 12) / 242))), cols = Array.from({ length: n }, () => ({ h: 0, html: '' }));
+          cards.forEach(c => { const t = cols.reduce((a, b2) => (b2.h < a.h ? b2 : a)); t.html += c.html; t.h += c.h; });
+          box.innerHTML = '<div class="extg" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))">' + cols.map(c => '<div class="extcol">' + c.html + '</div>').join('') + '</div>'; };
+        lay(); window.onresize = () => { if (document.getElementById('extt')) lay(); }; };
       drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
       $('#extXls').onclick = async () => { const X = await loadXlsx(); const ws = X.utils.aoa_to_sheet([['部門', '課／組', '姓名', '職稱', '分機']].concat(extRows.map(x => [x.dept, x.sub || '', x.name, x.title || '', x.ext])));
         ws['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 14 }]; const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '分機表'); X.writeFile(wb, '傑克電機分機表-' + ME.today.replace(/-/g, '') + '.xlsx'); };
