@@ -569,6 +569,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
     async personSave(c, a) {
       const id = S(a.emp_id), e = c.org.emp(id);
       const all = c.hr || c.admin;
+      if (a.is_new && e) fail('員工編號 ' + id + ' 已經是「' + e.name + '」在用，請換一個（可以按「依原則編號」重新產生）。');   // 新增時不能蓋掉別人
       if (!e && !all) fail('找不到這位同仁。');
       if (!all && id !== c.me.id) fail('你沒有權限修改這位同仁的資料。');
       const contact = { ext: clip(a.ext, 20), mobile: clip(a.mobile, 40), email: clip(a.email, 120), emg_name: clip(a.emg_name, 60), emg_relation: clip(a.emg_relation, 20), emg_phone: clip(a.emg_phone, 40) };
@@ -622,6 +623,18 @@ async function setupHr(app, { cfg, ROOT, log }) {
       }
       audit(c.me.id, '匯入人員', '', { added, updated, bad: bad.length });
       return { added, updated, bad, noBoss: Array.from(noBoss) };
+    },
+    /** 依「傑克電機人員編碼方式」產生下一個員工編號：J＋身分碼＋民國年3碼＋月2碼＋流水號2碼；
+        流水號是同年同月「所有身分一起」往下編（例如 JF1120501、JM1120502、JF1120503） */
+    async empNextId(c, a) {
+      if (!(c.hr || c.admin)) fail('只有人資可以新增人員。');
+      const kind = S(a.kind).toUpperCase(); if (!'ACEFIMP'.includes(kind) || kind.length !== 1) fail('請選工作身分。');
+      const d = dateOrNull(a.join_date) || todayStr(), roc = Number(d.slice(0, 4)) - 1911, ym = String(roc).padStart(3, '0') + d.slice(5, 7);
+      const used = new Set(Array.from(c.org.emps.keys()).map(x => String(x).toUpperCase()));
+      (await sql("SELECT emp_id FROM hr_account_requests WHERE status='待審' AND emp_id IS NOT NULL")).forEach(r => used.add(String(r.emp_id).toUpperCase()));
+      let max = 0; for (const x of used) { const m = /^J[A-Z](\d{5})(\d{2})$/.exec(x); if (m && m[1] === ym) max = Math.max(max, Number(m[2])); }
+      if (max >= 99) fail('這個月的流水號已經用到 99。');
+      return { emp_id: 'J' + kind + ym + String(max + 1).padStart(2, '0'), seq: max + 1, ym };
     },
     async jdSave(c, a) {
       if (!(c.hr || c.admin)) fail('只有人資可以修改職務說明書。');
