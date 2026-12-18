@@ -395,7 +395,12 @@ async function setupHr(app, { cfg, ROOT, log }) {
       const cal = await sql('SELECT * FROM hr_calendar WHERE day >= ? AND day < ? ORDER BY day', [year + '-01-01', (Number(year) + 2) + '-01-01']);
       const docs = await sql('SELECT d.*, f.name AS file_name, f.text_at, CHAR_LENGTH(f.text_content) AS text_len, (SELECT COUNT(*) FROM hr_documents o WHERE o.category=d.category AND o.title=d.title) AS versions FROM hr_documents d LEFT JOIN hr_files f ON f.id=d.file_id WHERE d.latest=1 ORDER BY d.category, d.title');
       const exts = await sql('SELECT * FROM hr_extensions ORDER BY sort, id');
-      const people = Array.from(c.org.emps.values()).filter(e => e.status !== '離職' && e.ext).map(e => empPublic(c.org, e));
+      // 分機表依「部」分組：往上找到總經理室下面那一層；董事會、總經理室合成一組
+      const deptOf = code => { let u = c.org.units.get(code), guard = 0;
+        while (u && u.parent_code && u.parent_code !== 'GM' && u.parent_code !== 'BOD' && guard++ < 10) u = c.org.units.get(u.parent_code);
+        if (!u || u.code === 'GM' || u.code === 'BOD') return { dept: '董事長、總經理室', dsort: -1 };
+        return { dept: u.name, dsort: Number(u.sort) || 0 }; };
+      const people = Array.from(c.org.emps.values()).filter(e => e.status !== '離職' && e.ext).map(e => Object.assign(empPublic(c.org, e), deptOf(e.unit_code), { usort: Number((c.org.units.get(e.unit_code) || {}).sort) || 0 }));
       // 本週休假人員（不顯示假別）
       const d0 = new Date(t + 'T00:00:00Z'), mon = addDays(t, -((d0.getUTCDay() + 6) % 7)), sun = addDays(mon, 6);
       const away = await sql("SELECT l.emp_id, l.start_at, l.end_at, l.hours, l.agent_id FROM hr_leave_requests l WHERE l.status='已核准' AND l.start_at <= ? AND l.end_at >= ? ORDER BY l.start_at", [sun + ' 23:59:59', mon + ' 00:00:00']);
@@ -467,6 +472,24 @@ async function setupHr(app, { cfg, ROOT, log }) {
       if (a.id) await sql('UPDATE hr_extensions SET dept=?,name=?,title=?,ext=?,sort=?,updated_at=?,updated_by=? WHERE id=?', v.concat([a.id]));
       else await sql('INSERT INTO hr_extensions (dept,name,title,ext,sort,updated_at,updated_by,created_at) VALUES (?,?,?,?,?,?,?,?)', v.concat([nowStr()]));
       return API.board(c);
+    },
+    /** 分機批次更新：rows = [{emp_id 或 name, ext}]，先用工號、沒有再用姓名（同名不自動對）；ext 空白＝清掉分機 */
+    async extImport(c, a) {
+      if (!canPublish(c)) fail('你沒有權限。');
+      const rows = (Array.isArray(a.rows) ? a.rows : []).slice(0, 1000);
+      const byName = new Map(), dup = new Set();
+      for (const e of c.org.emps.values()) if (e.status !== '離職') { const n = S(e.name).replace(/\s+/g, ''); if (byName.has(n)) dup.add(n); byName.set(n, e); }
+      let updated = 0, same = 0; const unknown = [];
+      for (const r of rows) {
+        const n = S(r.name).replace(/\s+/g, ''), e = (S(r.emp_id) && c.org.emp(S(r.emp_id))) || (!dup.has(n) && byName.get(n));
+        if (!e) { unknown.push(S(r.name) || S(r.emp_id)); continue; }
+        const ext = clip(r.ext, 20) || null;
+        if (S(e.ext) === S(ext)) { same++; continue; }
+        await sql('UPDATE hr_employees SET ext=?, updated_at=?, updated_by=? WHERE emp_id=?', [ext, nowStr(), c.me.id, e.emp_id]); updated++;
+      }
+      audit(c.me.id, '批次更新分機', '', { updated, same, unknown: unknown.length });
+      c.org = await loadOrg();
+      return { updated, same, unknown, board: await API.board(c) };
     },
     async extRemove(c, a) { if (!canPublish(c)) fail('你沒有權限。'); await sql('DELETE FROM hr_extensions WHERE id=?', [a.id]); return API.board(c); },
     async docSave(c, a) {

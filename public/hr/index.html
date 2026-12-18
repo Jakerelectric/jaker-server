@@ -135,6 +135,10 @@ mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
   .tw:has(.items){overflow:visible}}
 .ded{color:#b42318}
 th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.grp-tot{background:#eef2f8}
+.extg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.extc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}.exth{font-weight:700;color:var(--brand);border-bottom:2px solid var(--brand);padding-bottom:4px;margin-bottom:4px}
+.exts{font-size:12px;color:var(--sub);margin:8px 0 2px;font-weight:600}.extr{display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px dashed var(--line)}.extr>span{flex:1}
+.extr b{font-family:Oswald,sans-serif;font-size:16px;letter-spacing:.5px;color:var(--ink)}.extr .btn{padding:0 6px}
 </style>
 </head>
 <body>
@@ -407,7 +411,7 @@ VIEWS.home = async m => {
     },
     away: () => '<div class="card"><h2>本週休假人員<span class="sp"></span><span class="who">' + esc(b.week.from.slice(5).replace('-', '/')) + ' ～ ' + esc(b.week.to.slice(5).replace('-', '/')) + '・只顯示誰不在，不顯示假別</span></h2>' +
       (b.week.away.length ? '<div class="tw"><table><tr><th>姓名</th><th>部門</th><th>時間</th><th>職務代理人</th></tr>' + b.week.away.map(a => '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.unit) + '</td><td>' + esc(d16(a.start_at).slice(5).replace('-', '/')) + ' ～ ' + esc(d16(a.end_at).slice(5).replace('-', '/')) + '</td><td>' + esc(a.agent || '') + '</td></tr>').join('') + '</table></div>' : '<div class="empty">本週沒有人休假</div>') + '</div>',
-    ext: () => '<div class="card"><h2>分機表<span class="sp"></span>' + (P ? '<button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div class="tw"><table id="extt"></table></div></div>',
+    ext: () => '<div class="card"><h2>分機表<span class="sp"></span><button class="btn s" id="extXls">下載 Excel</button>' + (P ? '<button class="btn s" id="extImp">匯入分機（Excel）</button><button class="btn s" id="newExt">新增共用分機</button>' : '') + '</h2><input type="text" class="q" id="extq" placeholder="搜尋姓名、部門、分機"><div id="extt"></div></div>',
     doc: () => { const docs = groupBy(b.docs, 'category');
       return '<div class="card"><h2>規章與表單<span class="sp"></span>' + (P ? '<button class="btn s p" id="newDoc">上傳</button>' : '') + '</h2>' +
         (Object.keys(docs).length ? '<div class="dl dh"><span>名稱</span><span>版本</span><span>生效日</span><span></span></div>' : '') +
@@ -416,10 +420,33 @@ VIEWS.home = async m => {
   const draw = () => {
     m.innerHTML = kbBox('') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="tab' + (k === HOME_TAB ? ' on' : '') + '" data-tab="' + k + '">' + t + (k === 'ann' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + '</button>').join('') + '</div>' + (sec[HOME_TAB] || sec.ann)();
     if (HOME_TAB === 'ext') {
-      const extRows = b.people.map(p => ({ dept: p.unit, name: p.name, title: p.title, ext: p.ext })).concat(b.exts.map(x => Object.assign({ shared: true }, x)));
-      const drawExt = q => { $('#extt').innerHTML = '<tr><th>部門</th><th>姓名</th><th>職稱</th><th>分機</th></tr>' + extRows.filter(x => !q || [x.dept, x.name, x.title, x.ext].join(' ').includes(q))
-        .map(x => '<tr><td>' + esc(x.dept) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.title || '') + '</td><td><b>' + esc(x.ext) + '</b>' + (x.shared && P ? ' <button class="btn s bad" data-rmext="' + x.id + '">刪</button>' : '') + '</td></tr>').join(''); };
+      // 依部門分組，像紙本分機表：每個部一張小卡，課／組分小標；共用分機（會議室、守衛室…）放在所屬部門最後，公司電話放最後
+      const extRows = b.people.map(p => ({ dept: p.dept || p.unit, dsort: p.dsort, sub: p.dept === p.unit ? '' : p.unit, usort: p.usort, name: p.name, title: p.title, ext: p.ext }))
+        .concat(b.exts.map(x => Object.assign({ shared: true, sub: '公共區域', usort: 999 }, x)));
+      const dOrder = {}; extRows.forEach(x => { if (x.dsort != null && dOrder[x.dept] == null) dOrder[x.dept] = x.dsort; });
+      const drawExt = q => {
+        const rows = extRows.filter(x => !q || [x.dept, x.sub, x.name, x.title, x.ext].join(' ').includes(q));
+        const g = {}; rows.forEach(x => (g[x.dept] = g[x.dept] || []).push(x));
+        const ds = Object.keys(g).sort((a, b2) => (dOrder[a] ?? (/電話|總機/.test(a) ? 9999 : 500)) - (dOrder[b2] ?? (/電話|總機/.test(b2) ? 9999 : 500)));
+        $('#extt').innerHTML = rows.length ? '<div class="extg">' + ds.map(d => { const l = g[d].sort((a, b2) => (a.usort - b2.usort) || String(a.sub).localeCompare(String(b2.sub)) || String(a.ext).localeCompare(String(b2.ext))); let last = null;
+          return '<div class="extc"><div class="exth">' + esc(d) + '</div>' + l.map(x => { const h = x.sub !== last && x.sub ? '<div class="exts">' + esc(x.sub) + '</div>' : ''; last = x.sub;
+            return h + '<div class="extr"><span>' + esc(x.name) + (x.title ? ' <span class="mute">' + esc(x.title) + '</span>' : '') + '</span><b>' + esc(x.ext) + '</b>' + (x.shared && P ? '<button class="btn s bad" data-rmext="' + x.id + '" title="刪除這個共用分機">✕</button>' : '') + '</div>'; }).join('') + '</div>'; }).join('') + '</div>' : '<div class="empty">找不到</div>'; };
       drawExt(''); $('#extq').oninput = e => drawExt(e.target.value.trim());
+      $('#extXls').onclick = async () => { const X = await loadXlsx(); const ws = X.utils.aoa_to_sheet([['部門', '課／組', '姓名', '職稱', '分機']].concat(extRows.map(x => [x.dept, x.sub || '', x.name, x.title || '', x.ext])));
+        ws['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 14 }]; const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '分機表'); X.writeFile(wb, '傑克電機分機表-' + ME.today.replace(/-/g, '') + '.xlsx'); };
+      if ($('#extImp')) $('#extImp').onclick = () => modal('<h3>匯入分機</h3><p class="mute">Excel 每一列要有「<b>工號</b>」或「<b>姓名</b>」，加上「<b>分機</b>」欄（可以直接用「下載 Excel」的檔案改好再匯入）。先用工號對人，沒有工號用姓名；分機空白會清掉這個人的分機。只改人員的分機，會議室、守衛室等共用分機請用「新增共用分機」。</p>' +
+        '<label class="f"><span>Excel 檔</span><input type="file" id="xf" accept=".xlsx,.xls,.csv"></label><div id="xp"></div><div class="row" style="margin-top:12px"><button class="btn p" id="xgo" disabled>匯入</button><button class="btn" data-close>取消</button></div>', (box, close) => {
+        let rows = [];
+        $('#xf', box).onchange = async e => { const f = e.target.files[0]; if (!f) return;
+          try { const X = await loadXlsx(), wb = X.read(await f.arrayBuffer()), t = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+            const hi = t.findIndex(r => r.some(c => /分機/.test(String(c))) && r.some(c => /工號|姓名/.test(String(c)))); if (hi < 0) throw new Error('找不到有「分機」和「工號／姓名」的標題列。');
+            const h = t[hi].map(c => String(c).replace(/\s+/g, '')), ci = h.findIndex(x => /^工號$|員工編號/.test(x)), ni = h.findIndex(x => /^姓名$/.test(x)), ei = h.findIndex(x => /分機/.test(x)), si = h.findIndex(x => /部門/.test(x));
+            rows = t.slice(hi + 1).filter(r => String(r[ci] || r[ni] || '').trim()).map(r => ({ emp_id: ci >= 0 ? String(r[ci]).trim() : '', name: ni >= 0 ? String(r[ni]).trim() : '', ext: String(r[ei] || '').trim(), _shared: si >= 0 && b.exts.some(x => x.name === String(r[ni]).trim() && x.dept === String(r[si]).trim()) })).filter(r => !r._shared);
+            $('#xp', box).innerHTML = '<p>共 <b>' + rows.length + '</b> 列（共用分機的列會略過）。</p>'; $('#xgo', box).disabled = !rows.length; } catch (err) { toast(err.message, true); } };
+        $('#xgo', box).onclick = async () => { $('#xgo', box).disabled = true;
+          try { const r = await api('extImport', { rows }); close(); b.people = r.board.people; b.exts = r.board.exts;
+            toast('已更新 ' + r.updated + ' 人' + (r.same ? '，' + r.same + ' 人沒變' : '') + (r.unknown.length ? '；對不到：' + r.unknown.slice(0, 10).join('、') : '')); draw(); } catch (err) { toast(err.message, true); $('#xgo', box).disabled = false; } };
+      });
     }
   };
   draw(); kbBind();
