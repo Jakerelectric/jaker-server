@@ -157,6 +157,7 @@ tr.ugrp td{background:var(--soft);color:var(--brand);font-weight:700;font-size:1
 .rvgb{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:8px;font-size:13.5px}.rvgb h4{margin:4px 0;color:var(--brand)}.rvgb ul{margin:0;padding-left:18px}.rvgb li{margin:2px 0}
 .rvsc td{padding:2px 6px;border-bottom:1px dotted var(--line);font-size:13px}.rvsc td:first-child{width:40px;text-align:right;font-family:Oswald,sans-serif}
 .rvt input[type=number]{width:72px}
+header a.home{display:flex;align-items:center;gap:16px;color:#fff;text-decoration:none;cursor:pointer;align-self:stretch}header a.home:hover .tt h1{text-decoration:underline;text-underline-offset:4px}
 </style>
 </head>
 <body>
@@ -202,8 +203,9 @@ const opt = (list, val, blank) => (blank !== undefined ? '<option value="">' + e
 const dtLocal = s => s ? String(s).slice(0, 16).replace(' ', 'T') : '';
 
 /* ---------------- 登入 ---------------- */
-const HDR = () => '<header><img class="lg" src="/hr/static/brand/logo-white.png" alt="傑克電機股份有限公司 JAKER ELECTRIC CO., LTD."><img class="mk" src="/hr/static/brand/mark-white.png" alt="傑克電機"><span class="sep"></span>' +
-  '<div class="tt"><h1>人資系統</h1><div class="en">HUMAN RESOURCES</div></div><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header>';
+// 點 LOGO 或「人資系統」回首頁（公佈欄）
+const HDR = () => '<header><a class="home" href="#home" title="回首頁" onclick="if(location.hash===\'#home\'||location.hash===\'\'){event.preventDefault();window.scrollTo(0,0);window.dispatchEvent(new HashChangeEvent(\'hashchange\'));}"><img class="lg" src="/hr/static/brand/logo-white.png" alt="傑克電機股份有限公司 JAKER ELECTRIC CO., LTD."><img class="mk" src="/hr/static/brand/mark-white.png" alt="傑克電機"><span class="sep"></span>' +
+  '<div class="tt"><h1>人資系統</h1><div class="en">HUMAN RESOURCES</div></div></a><p>公佈欄・請假加班・出差・請購請款・薪資・簽核・行政服務</p></header>';
 const FOOT = '<div class="foot"><img src="/hr/static/brand/mark.png" alt=""><span>傑克電機股份有限公司</span><span class="en">JAKER ELECTRIC CO., LTD.</span></div>';
 function showLogin(mode, pre) {
   mode = mode || 'login'; pre = pre || {};
