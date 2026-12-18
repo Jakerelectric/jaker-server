@@ -30,6 +30,9 @@ module.exports = function gaApi(h) {
   }
   const active = c => Array.from(c.org.emps.values()).filter(e => e.status !== '離職');
   const unitName = (c, code) => { const u = c.org.units.get(code); return u ? u.name : ''; };
+  // 所屬的「部」（便當畫面依部門分組用）；董事會、總經理室算同一組
+  const deptName = (c, code) => { const d = c.org.deptOf(code), u = d && c.org.units.get(d); return u ? u.name : '總經理室'; };
+  const deptSort = (c, code) => { const d = c.org.deptOf(code), u = d && c.org.units.get(d); return u ? Number(u.sort) || 0 : -1; };
 
   async function mealCutoff() {
     const st = await settingsGet();
@@ -49,7 +52,7 @@ module.exports = function gaApi(h) {
       const rows = await sql('SELECT * FROM hr_meal_orders WHERE day=? ORDER BY meal, id', [day]);
       const mgr = isMgr(c), team = myTeam(c), cut = await mealCutoff();
       const canEdit = new Set(mgr ? active(c).map(e => e.emp_id) : [c.me.id].concat(team));
-      const people = active(c).filter(e => canEdit.has(e.emp_id)).map(e => ({ emp_id: e.emp_id, name: e.name, unit: unitName(c, e.unit_code), unit_code: e.unit_code }))
+      const people = active(c).filter(e => canEdit.has(e.emp_id)).map(e => ({ emp_id: e.emp_id, name: e.name, unit: unitName(c, e.unit_code), unit_code: e.unit_code, dept: deptName(c, e.unit_code), dsort: deptSort(c, e.unit_code) }))
         .sort((x, y) => (x.emp_id === c.me.id ? -1 : y.emp_id === c.me.id ? 1 : 0) || String(x.unit).localeCompare(String(y.unit), 'zh-Hant') || String(x.emp_id).localeCompare(String(y.emp_id)));
       const mine = rows.filter(r => !r.emp_id ? mgr : canEdit.has(r.emp_id)).map(r => Object.assign(r, { name: r.emp_id ? ((c.org.emp(r.emp_id) || {}).name || r.emp_id) : '' }));
       // 統計：每餐各種類份數、各單位份數（大家都看得到份數，名單只看得到自己能登記的人）
@@ -60,7 +63,7 @@ module.exports = function gaApi(h) {
         const un = r.emp_id ? unitName(c, r.unit_code) || '（未分單位）' : '客人'; s.byUnit[un] = (s.byUnit[un] || 0) + q;
       }
       return { day, today: todayStr(), now: nowHM(), cutoff: cut, open: { 午餐: await open(day, '午餐'), 晚餐: await open(day, '晚餐') },
-        types, people, orders: mine, sum, mgr, isLead: team.length > 0 };
+        types, people, orders: mine, sum, mgr, isLead: team.length > 0, myDept: deptName(c, (c.org.emp(c.me.id) || {}).unit_code), myUnit: unitName(c, (c.org.emp(c.me.id) || {}).unit_code) };
     },
     /** 一次存一個人一天的午餐／晚餐勾選：{ day, emp_id, meals: { 午餐: type_id|null, 晚餐: type_id|null } } */
     async mealSet(c, a) {

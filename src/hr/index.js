@@ -811,7 +811,8 @@ async function setupHr(app, { cfg, ROOT, log }) {
         team: await (async () => { const ids = teamOf(c); if (!ids.length) return null;
           const un = id => { const e = c.org.emp(id) || {}; const u = c.org.units.get(e.unit_code); return u ? u.name : ''; };
           const ots = await sql("SELECT * FROM hr_overtime WHERE emp_id IN (?) AND (status IN ('簽核中','已核准') OR day >= ?) AND status<>'已取消' ORDER BY day DESC, id DESC LIMIT 200", [ids, addDays(todayStr(), -31)]);
-          return { members: ids.map(id => ({ emp_id: id, name: (c.org.emp(id) || {}).name || id, unit: un(id) })).sort((x, y) => x.unit.localeCompare(y.unit, 'zh-Hant') || x.name.localeCompare(y.name, 'zh-Hant')),
+          const dn = id => { const d = c.org.deptOf((c.org.emp(id) || {}).unit_code), u = d && c.org.units.get(d); return u ? u.name : '總經理室'; };
+          return { myDept: dn(c.me.id), members: ids.map(id => ({ emp_id: id, name: (c.org.emp(id) || {}).name || id, unit: un(id), dept: dn(id) })).sort((x, y) => x.unit.localeCompare(y.unit, 'zh-Hant') || x.name.localeCompare(y.name, 'zh-Hant')),
             ots: ots.map(o => Object.assign(o, { name: (c.org.emp(o.emp_id) || {}).name || o.emp_id })) }; })() };
     },
     async otSubmit(c, a) {
@@ -987,6 +988,23 @@ async function setupHr(app, { cfg, ROOT, log }) {
     },
 
     /* ===== 考績 ===== */
+    /** 考績總表：主管看自己底下（含下下層）所有人某一季的考績，可以直接填；人資、總經理看全部（只能填自己底下的人） */
+    async reviewBoard(c, a) {
+      const period = /^\d{4}Q[1-4]$/.test(S(a.period)) ? S(a.period) : (() => { const t = todayStr(); return t.slice(0, 4) + 'Q' + Math.ceil(Number(t.slice(5, 7)) / 3); })();
+      const all = c.hr || c.admin || c.gm;
+      const dn = code => { const d = c.org.deptOf(code), u = d && c.org.units.get(d); return { dept: u ? u.name : '總經理室', dsort: u ? Number(u.sort) || 0 : -1 }; };
+      const list = Array.from(c.org.emps.values()).filter(e => e.status === '在職' && e.emp_id !== c.me.id && (all || c.org.chain(e.emp_id).includes(c.me.id)));
+      if (!list.length) fail('你沒有需要打考績的同仁。');
+      const rows = list.length ? await sql('SELECT * FROM hr_reviews WHERE period=? AND emp_id IN (?)', [period, list.map(e => e.emp_id)]) : [];
+      const by = new Map(rows.map(r => [r.emp_id, r]));
+      const out = list.map(e => { const r = by.get(e.emp_id) || {}, u = c.org.units.get(e.unit_code), boss = c.org.bossOf(e.emp_id);
+        return Object.assign({ emp_id: e.emp_id, name: e.name, title: e.title, unit: u ? u.name : '', usort: u ? Number(u.sort) || 0 : 0, boss: boss ? (c.org.emp(boss) || {}).name : '',
+          canEdit: c.org.chain(e.emp_id).includes(c.me.id), direct: boss === c.me.id,
+          score: r.score == null ? null : Number(r.score), rank: r.rank || '', comment: r.comment || '', improve: r.improve || '', self_note: r.self_note || '',
+          reviewer: r.reviewer_id ? (c.org.emp(r.reviewer_id) || {}).name : '', updated_at: r.updated_at || null }, dn(e.unit_code)); })
+        .sort((x, y) => (x.dsort - y.dsort) || x.dept.localeCompare(y.dept, 'zh-Hant') || (x.usort - y.usort) || x.unit.localeCompare(y.unit, 'zh-Hant') || String(x.emp_id).localeCompare(String(y.emp_id)));
+      return { period, all, myDept: dn((c.org.emp(c.me.id) || {}).unit_code).dept, rows: out };
+    },
     async reviewSave(c, a) {
       const id = S(a.emp_id), period = S(a.period);
       if (!/^\d{4}Q[1-4]$/.test(period)) fail('期別格式是 2026Q1。');
@@ -1005,6 +1023,7 @@ async function setupHr(app, { cfg, ROOT, log }) {
         else await sql('INSERT INTO hr_reviews (score,`rank`,comment,improve,reviewer_id,status,updated_at,updated_by,emp_id,period,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', v.concat([id, period, nowStr()]));
       }
       audit(c.me.id, '考績', id + ' ' + period);
+      if (a.quiet) return { ok: true, rank: (await one('SELECT `rank` FROM hr_reviews WHERE emp_id=? AND period=?', [id, period]) || {}).rank || '' };
       return API.person(c, { id });
     },
 

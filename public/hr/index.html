@@ -150,6 +150,9 @@ th.grp-earn{background:#eaf4ec}th.grp-ded{background:#fdecea;color:#b42318}th.gr
 .krx{flex:1;overflow:auto;padding-right:6px;line-height:1.8}.krx p{margin:0 0 8px}.krx p.kh{font-weight:700;color:var(--brand);margin-top:14px}.krx p.khit{background:#fffbea;border-left:3px solid #f5b400;padding-left:8px}
 .krx mark{background:#ffe066;padding:0 1px;border-radius:2px}.krx mark.cur{background:#ff9f1c;color:#000;outline:2px solid #ff9f1c}
 @media (max-width:700px){.krt{display:none}}
+.dbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}.dchip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:3px 12px;cursor:pointer;font-size:13px;color:var(--ink)}.dchip small{color:var(--sub)}.dchip.on{background:var(--brand);border-color:var(--brand);color:#fff}.dchip.on small{color:#dbe8ff}
+tr.ugrp td{background:var(--soft);color:var(--brand);font-weight:700;font-size:13px;padding:4px 8px}.mt select.on{border-color:var(--brand);background:#eef5ff}
+.rvt textarea{min-height:34px;padding:4px 6px;font-size:13px}.rvt td{vertical-align:middle}.rvt .saved{border-color:var(--ok);background:#eefaf1}
 </style>
 </head>
 <body>
@@ -246,7 +249,7 @@ function showLogin(mode, pre) {
 
 /* ---------------- 版面 ---------------- */
 const PAGES = [
-  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['exp', '💰 請購請款'], ['ga', '🍱 行政'], ['pay', '🧾 薪資'], ['approve', '✅ 簽核'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
+  ['home', '📌 公佈欄'], ['me', '👤 我的資料'], ['leave', '🗓️ 請假'], ['ot', '⏰ 加班'], ['trip', '🚗 出差'], ['exp', '💰 請購請款'], ['ga', '🍱 行政'], ['pay', '🧾 薪資'], ['approve', '✅ 簽核'], ['review', '📝 考績'], ['people', '👥 人員資料'], ['admin', '⚙️ 系統設定']
 ];
 async function boot() {
   if (!TOKEN) return showLogin();
@@ -267,7 +270,7 @@ async function showNotices() {
     '<div class="row" style="margin-top:10px"><button class="btn" data-close>關閉</button></div>');
 }
 function navHtml(cur) {
-  const show = p => p === 'people' ? (ME.isManager || ME.roles.some(r => ['系統管理員', '總經理', '人資主管', '人資'].includes(r)))
+  const show = p => p === 'people' || p === 'review' ? (ME.isManager || ME.roles.some(r => ['系統管理員', '總經理', '人資主管', '人資'].includes(r)))
     : p === 'admin' ? ME.roles.some(r => ['系統管理員', '人資主管', '人資'].includes(r)) : true;
   return PAGES.filter(p => show(p[0])).map(([k, t]) => '<a href="#' + k + '" class="' + (k === cur ? 'on' : '') + '">' + t +
     (k === 'approve' && ME.pendingApprovals ? '<span class="dot">' + ME.pendingApprovals + '</span>' : '') + (k === 'home' && ME.unacked ? '<span class="dot">' + ME.unacked + '</span>' : '') + (k === 'admin' && ME.accountRequests ? '<span class="dot">' + ME.accountRequests + '</span>' : '') + '</a>').join('');
@@ -328,6 +331,43 @@ async function kbReader(kind, id, terms, at) {
   });
 }
 
+/* ---------------- 考績：主管一次看自己底下所有人這一季的考績，直接填分數和意見 ---------------- */
+let RV_P = '';
+VIEWS.review = async m => {
+  const d = await api('reviewBoard', { period: RV_P }); RV_P = d.period;
+  const rk = s2 => s2 == null || s2 === '' ? '' : s2 >= 90 ? '優' : s2 >= 85 ? '甲' : s2 >= 75 ? '乙' : '丙';
+  const ptag = r => r ? '<span class="tag ' + (r === '優' ? 'ok' : r === '丙' ? 'bad' : 'pri') + '">' + r + '</span>' : '';
+  const [y, q] = [Number(d.period.slice(0, 4)), Number(d.period.slice(5))], prev = q > 1 ? y + 'Q' + (q - 1) : (y - 1) + 'Q4', next = q < 4 ? y + 'Q' + (q + 1) : (y + 1) + 'Q1';
+  const db = deptBar('review', d.rows, d.myDept), editable = d.rows.filter(r => r.canEdit), done = editable.filter(r => r.score != null).length;
+  let lastU = null;
+  m.innerHTML = '<div class="card"><h2>考績　' + y + ' 年第 ' + q + ' 季<span class="sp"></span><button class="btn s" data-per="' + prev + '">◀ 上一季</button><button class="btn s" data-per="' + next + '">下一季 ▶</button></h2>' +
+    '<div class="stats" style="margin-bottom:8px"><div class="stat"><div class="num">' + editable.length + '</div><div class="lb">我要評的人</div></div><div class="stat"><div class="num">' + done + '</div><div class="lb">已評</div></div><div class="stat' + (editable.length - done ? ' w' : '') + '"><div class="num">' + (editable.length - done) + '</div><div class="lb">還沒評</div></div>' +
+    (d.all ? '<div class="stat"><div class="num">' + d.rows.filter(r => r.score != null).length + ' / ' + d.rows.length + '</div><div class="lb">全公司已評</div></div>' : '') + '</div>' +
+    (d.rows.length > 15 ? db.html : '') +
+    '<div class="row" style="margin-bottom:6px"><input type="search" id="rvq" placeholder="找姓名（會找全部部門）" style="flex:1;min-width:140px"><label><input type="checkbox" id="rvtodo"> 只看還沒評的</label></div>' +
+    '<div class="tw"><table class="rvt"><tr><th>同仁</th><th style="width:90px">分數</th><th style="width:50px">等第</th><th>主管意見</th><th>改善建議</th><th>本人回饋</th></tr>' +
+    d.rows.map(r => { const g = r.dept + r.unit !== lastU ? '<tr class="ugrp" data-dept="' + esc(r.dept) + '"><td colspan="6">' + esc(r.dept === r.unit || !r.unit ? r.dept : r.dept + '／' + r.unit) + '</td></tr>' : ''; lastU = r.dept + r.unit;
+      return g + '<tr data-emp="' + esc(r.emp_id) + '" data-dept="' + esc(r.dept) + '" data-k="' + esc((r.name + ' ' + r.emp_id).toLowerCase()) + '" data-done="' + (r.score != null ? 1 : 0) + '"><td><a href="#person/' + encodeURIComponent(r.emp_id) + '">' + esc(r.name) + '</a> <span class="mute">' + esc(r.title || '') + '</span>' + (r.boss && !r.direct ? '<div class="mute" style="font-size:11px">直屬：' + esc(r.boss) + '</div>' : '') + '</td>' +
+        (r.canEdit ? '<td><input type="number" min="0" max="100" data-f="score" value="' + (r.score == null ? '' : r.score) + '" style="width:80px"></td><td data-rank>' + ptag(r.rank) + '</td><td><textarea data-f="comment" rows="1">' + esc(r.comment) + '</textarea></td><td><textarea data-f="improve" rows="1">' + esc(r.improve) + '</textarea></td>'
+          : '<td>' + (r.score == null ? '<span class="mute">未評</span>' : r.score) + '</td><td>' + ptag(r.rank) + '</td><td style="white-space:pre-wrap">' + esc(r.comment) + '</td><td style="white-space:pre-wrap">' + esc(r.improve) + '</td>') +
+        '<td class="mute" style="white-space:pre-wrap">' + esc(r.self_note || '') + '</td></tr>'; }).join('') + '</table></div>' +
+    '<p class="note">分數打完、離開欄位就會自動存（意見也一樣）。等第：90 分以上「優」、85–89「甲」、75–84「乙」、74 以下「丙」。只有直屬主管和上層主管能填；人資、總經理可以看全部的進度。同仁本人可以在「我的資料」看到自己的考績並寫回饋。</p></div>';
+  let dcur = db.cur;
+  const flt = () => { const v = $('#rvq').value.trim().toLowerCase(), todo = $('#rvtodo').checked;
+    m.querySelectorAll('tr[data-emp]').forEach(tr => { tr.style.display = (v ? tr.dataset.k.includes(v) : (d.rows.length <= 15 || dcur === '全部' || tr.dataset.dept === dcur)) && (!todo || tr.dataset.done === '0') ? '' : 'none'; });
+    m.querySelectorAll('tr.ugrp').forEach(g => { let x = g.nextElementSibling, any = false; while (x && !x.classList.contains('ugrp')) { if (x.style.display !== 'none') any = true; x = x.nextElementSibling; } g.style.display = any ? '' : 'none'; }); };
+  $('#rvq').oninput = flt; $('#rvtodo').onchange = flt;
+  m.querySelectorAll('[data-dsel]').forEach(bt => bt.onclick = () => { dcur = bt.dataset.dsel; deptSet('review', dcur); m.querySelectorAll('[data-dsel]').forEach(x => x.classList.toggle('on', x === bt)); flt(); });
+  m.querySelectorAll('[data-per]').forEach(bt => bt.onclick = () => { RV_P = bt.dataset.per; VIEWS.review(m); });
+  m.querySelectorAll('tr[data-emp] [data-f]').forEach(inp => inp.onchange = async () => {
+    const tr = inp.closest('tr'), v = {}; tr.querySelectorAll('[data-f]').forEach(x => { v[x.dataset.f] = x.value; });
+    if (v.score !== '' && (Number(v.score) < 0 || Number(v.score) > 100)) { toast('分數要在 0 到 100', true); return; }
+    try { await api('reviewSave', { emp_id: tr.dataset.emp, period: d.period, score: v.score === '' ? null : v.score, comment: v.comment, improve: v.improve, quiet: true });
+      tr.querySelector('[data-rank]').innerHTML = ptag(rk(v.score === '' ? '' : Number(v.score))); tr.dataset.done = v.score === '' ? '0' : '1'; inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 900); toast('已存 ' + tr.querySelector('a').textContent);
+    } catch (e) { toast(e.message, true); } });
+  flt();
+};
+
 /* ---------------- 行政：便當、場地（從行政服務搬過來） ---------------- */
 VIEWS.ga = async (m, arg) => {
   const tab = (arg || 'meal').split('/')[0];
@@ -337,6 +377,15 @@ VIEWS.ga = async (m, arg) => {
   if (tab === 'set' && MGR) return gaSet(m, head(MGR));
   return gaMeal(m, head(MGR));
 };
+/* 部門篩選列：可以幫很多人登記的人（總經理室、總務），先選部門再操作，預設只顯示自己的部門，避免看錯行 */
+const deptSel = key => { try { return localStorage.getItem('hr.dept.' + key) || ''; } catch (e) { return ''; } };
+const deptSet = (key, v) => { try { localStorage.setItem('hr.dept.' + key, v); } catch (e) {} };
+function deptBar(key, list, myDept) {
+  const order = []; list.slice().sort((a, b) => (a.dsort ?? 0) - (b.dsort ?? 0)).forEach(x => { const d = x.dept || '（未分部門）'; if (!order.includes(d)) order.push(d); });
+  let cur = deptSel(key); if (cur !== '全部' && !order.includes(cur)) cur = order.includes(myDept) ? myDept : '全部';
+  const n = d => list.filter(x => (x.dept || '（未分部門）') === d).length;
+  return { cur, html: '<div class="dbar" data-dkey="' + key + '"><span class="mute">部門</span>' + ['全部'].concat(order).map(d => '<button type="button" class="dchip' + (d === cur ? ' on' : '') + '" data-dsel="' + esc(d) + '">' + esc(d) + ' <small>' + (d === '全部' ? list.length : n(d)) + '</small></button>').join('') + '</div>' };
+}
 async function gaMeal(m, head, day, keepQ) {
   const d = await api('mealDay', { day: day || new URLSearchParams(location.hash.split('?')[1] || '').get('day') || '' });
   const q = keepQ || '';
@@ -345,22 +394,34 @@ async function gaMeal(m, head, day, keepQ) {
   const tom = new Date(Date.parse(d.today) + 864e5).toISOString().slice(0, 10);
   const sumHtml = ['午餐', '晚餐'].map(ml => { const s = d.sum[ml]; return '<div class="side"><b>' + ml + '　共 ' + s.total + ' 份</b>' + (s.total ? '<div>' + Object.entries(s.byType).map(([k, v]) => esc(k) + ' ' + v).join('、') + '</div><div class="mute" style="font-size:13px">' + Object.entries(s.byUnit).map(([k, v]) => esc(k) + ' ' + v).join('、') + '</div>' : '') + '</div>'; }).join('');
   const st = ml => d.open[ml] ? '<span class="tag ok">' + ml + ' ' + d.cutoff[ml] + ' 截止</span>' : '<span class="tag warn">' + ml + '已截止</span>';
+  // 人多的時候依部門→單位分組，上面選部門；自己那一列永遠在最上面
+  const big = d.people.length > 15, db = deptBar('meal', d.people, d.myDept);
+  const me = d.people.filter(p => p.emp_id === ME.id), others = d.people.filter(p => p.emp_id !== ME.id).sort((x, y) => (x.dsort - y.dsort) || String(x.dept).localeCompare(String(y.dept), 'zh-Hant') || String(x.unit).localeCompare(String(y.unit), 'zh-Hant'));
+  const prow = p => { const a = ord(p.emp_id, '午餐'), b = ord(p.emp_id, '晚餐');
+    return '<tr data-emp="' + esc(p.emp_id) + '" data-dept="' + esc(p.dept || '') + '" data-unit="' + esc(p.unit || '') + '" data-k="' + esc((p.name + ' ' + p.unit + ' ' + p.emp_id).toLowerCase()) + '"' + (p.emp_id === ME.id ? ' data-me="1"' : '') + '><td>' + esc(p.name) + (p.emp_id === ME.id ? ' <span class="tag">我</span>' : '') + '</td>' +
+      ['午餐', '晚餐'].map((ml, i) => { const o = i ? b : a; return '<td><select data-meal="' + ml + '"' + (!d.mgr && !d.open[ml] ? ' disabled' : '') + ' style="width:auto"' + (o ? ' class="on"' : '') + '>' + tOpts(o && o.type_id, d.mgr) + '</select></td>'; }).join('') + '</tr>'; };
+  let lastU = null; const rowsHtml = me.map(prow).join('') + others.map(p => { const g = big && p.dept + p.unit !== lastU ? '<tr class="ugrp" data-dept="' + esc(p.dept || '') + '" data-unit="' + esc(p.unit || '') + '"><td colspan="3">' + esc(p.dept === p.unit || !p.unit ? (p.dept || '') : p.dept + '／' + p.unit) + '</td></tr>' : ''; lastU = p.dept + p.unit; return g + prow(p); }).join('');
   m.innerHTML = head + '<div class="card"><h2>便當登記<span class="sp"></span><span class="who">' + st('午餐') + ' ' + st('晚餐') + '</span></h2>' +
     '<div class="row"><input type="date" id="md" value="' + d.day + '" style="width:auto"><button class="btn s" data-day="' + d.today + '">今天</button><button class="btn s" data-day="' + tom + '">明天</button>' +
-    (d.mgr || d.people.length > 8 ? '<input type="search" id="mq" placeholder="找姓名、單位" value="' + esc(q) + '" style="flex:1;min-width:140px">' : '') + '</div>' +
-    '<div class="tw"><table class="mt"><thead><tr><th>同仁</th><th>單位</th><th>午餐</th><th>晚餐</th></tr></thead><tbody>' +
-    d.people.map(p => { const a = ord(p.emp_id, '午餐'), b = ord(p.emp_id, '晚餐');
-      return '<tr data-emp="' + esc(p.emp_id) + '" data-k="' + esc((p.name + ' ' + p.unit + ' ' + p.emp_id).toLowerCase()) + '"><td>' + esc(p.name) + (p.emp_id === ME.id ? ' <span class="tag">我</span>' : '') + '</td><td class="mute">' + esc(p.unit) + '</td>' +
-        ['午餐', '晚餐'].map((ml, i) => { const o = i ? b : a; return '<td><select data-meal="' + ml + '"' + (!d.mgr && !d.open[ml] ? ' disabled' : '') + ' style="width:auto">' + tOpts(o && o.type_id, d.mgr) + '</select></td>'; }).join('') + '</tr>'; }).join('') +
-    '</tbody></table></div><p class="note">勾選就會存。過了截止時間要改，請找總務。' + (d.isLead ? '你是主管，可以幫單位同仁登記。' : '') + '「高級便當」只有總務等管理人員能登記。</p></div>' +
+    (d.mgr || d.people.length > 8 ? '<input type="search" id="mq" placeholder="找姓名、單位（會找全部部門）" value="' + esc(q) + '" style="flex:1;min-width:140px">' : '') + '</div>' +
+    (big ? db.html : '') +
+    '<div class="tw"><table class="mt"><thead><tr><th>同仁</th><th>午餐</th><th>晚餐</th></tr></thead><tbody>' +
+    rowsHtml +
+    '</tbody></table></div><div class="mute" id="mcount" style="margin-top:6px"></div><p class="note">勾選就會存。過了截止時間要改，請找總務。' + (d.isLead ? '你是主管，可以幫單位同仁登記。' : '') + '「高級便當」只有總務等管理人員能登記。</p></div>' +
     '<div class="card"><h2>' + esc(d.day.replace(/-/g, '/')) + ' 統計</h2><div class="grid2">' + sumHtml + '</div>' +
     (d.mgr ? '<h3 style="margin-top:12px">客人便當</h3>' + (d.orders.filter(o => !o.emp_id).map(o => '<div class="row">' + esc(o.meal) + '｜' + esc((d.types.find(t => t.id === o.type_id) || {}).name || '') + ' × ' + o.qty + '｜' + esc(o.guest_name || '') + (o.note ? '（' + esc(o.note) + '）' : '') + ' <button class="btn s bad" data-rmg="' + o.id + '">刪除</button></div>').join('') || '<div class="mute">沒有</div>') +
       '<form id="gf" class="row" style="margin-top:8px"><select name="meal" style="width:auto"><option>午餐</option><option>晚餐</option></select><select name="type_id" style="width:auto">' + d.types.map(t => '<option value="' + t.id + '"' + (Number(t.guest) ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select><input type="number" name="qty" value="1" min="1" max="200" style="width:80px"><input type="text" name="guest_name" placeholder="客人（例如：台電來訪）" style="flex:1;min-width:140px"><button class="btn">新增</button></form>' : '') + '</div>';
   const go = dd => gaMeal(m, head, dd, ($('#mq') || {}).value);
   $('#md').onchange = e => go(e.target.value);
   m.querySelectorAll('[data-day]').forEach(b => b.onclick = () => go(b.dataset.day));
-  const flt = () => { const v = (($('#mq') || {}).value || '').trim().toLowerCase(); m.querySelectorAll('tr[data-k]').forEach(tr => { tr.style.display = !v || tr.dataset.k.includes(v) ? '' : 'none'; }); };
-  if ($('#mq')) { $('#mq').oninput = flt; flt(); }
+  let dcur = db.cur;
+  const flt = () => { const v = (($('#mq') || {}).value || '').trim().toLowerCase(); let n = 0, l = 0, dn = 0;
+    m.querySelectorAll('tr[data-k]').forEach(tr => { const ok = tr.dataset.me || (v ? tr.dataset.k.includes(v) : (!big || dcur === '全部' || tr.dataset.dept === dcur)); tr.style.display = ok ? '' : 'none';
+      if (ok) { n++; tr.querySelectorAll('select').forEach((s2, i) => { if (s2.value) i ? dn++ : l++; }); } });
+    m.querySelectorAll('tr.ugrp').forEach(g => { let x = g.nextElementSibling, any = false; while (x && !x.classList.contains('ugrp')) { if (x.style.display !== 'none') any = true; x = x.nextElementSibling; } g.style.display = any ? '' : 'none'; });
+    const c2 = $('#mcount'); if (c2) c2.textContent = '目前顯示 ' + n + ' 人：午餐 ' + l + ' 份、晚餐 ' + dn + ' 份' + (big && !v && dcur !== '全部' ? '（只顯示「' + dcur + '」，其他部門請在上面切換）' : ''); };
+  m.querySelectorAll('[data-dsel]').forEach(bt => bt.onclick = () => { dcur = bt.dataset.dsel; deptSet('meal', dcur); m.querySelectorAll('[data-dsel]').forEach(x => x.classList.toggle('on', x === bt)); flt(); });
+  if ($('#mq')) $('#mq').oninput = flt; flt();
   m.querySelectorAll('select[data-meal]').forEach(sel => sel.onchange = async () => {
     const tr = sel.closest('tr'), meals = {}; meals[sel.dataset.meal] = sel.value || null;
     try { await run('mealSet', { day: d.day, emp_id: tr.dataset.emp, meals }, '已存'); } catch (e) { }
@@ -1062,8 +1123,9 @@ function otTeamHtml(d) {
     '<div class="fg"><label class="f"><span>開始</span>' + dtInput('start_at', '', '17:30', true) + '</label><label class="f"><span>結束</span>' + dtInput('end_at', '', '19:30', true) + '</label></div>' +
     '<label class="f"><span>事由</span><textarea name="reason" rows="2" required placeholder="例如：趕出貨、設備搶修"></textarea></label>' +
     '<div class="row" style="margin-bottom:8px"><label><input type="radio" name="comp_r" value="0" checked> 領加班費</label><label><input type="radio" name="comp_r" value="1"> 換補休</label></div>' +
-    '<div class="row"><b>組員</b><input type="search" id="tq" placeholder="打字找姓名" style="flex:1;min-width:120px"><button type="button" class="btn s" id="tall">全選</button><button type="button" class="btn s" id="tnone">全不選</button><span class="mute" id="tcnt">已選 0 人</span></div>' +
-    '<div class="tmem">' + units.map(u => '<div class="tu"><b class="mute">' + esc(u || '（未分單位）') + '</b>' + T.members.filter(x => x.unit === u).map(x => '<label data-k="' + esc((x.name + ' ' + x.emp_id).toLowerCase()) + '"><input type="checkbox" name="tm" value="' + esc(x.emp_id) + '"> ' + esc(x.name) + '</label>').join('') + '</div>').join('') + '</div>' +
+    (T.members.length > 15 ? deptBar('ot', T.members, T.myDept).html : '') +
+    '<div class="row"><b>組員</b><input type="search" id="tq" placeholder="打字找姓名（會找全部部門）" style="flex:1;min-width:120px"><button type="button" class="btn s" id="tall">全選目前顯示的</button><button type="button" class="btn s" id="tnone">全不選</button><span class="mute" id="tcnt">已選 0 人</span></div>' +
+    '<div class="tmem">' + units.map(u => { const mm = T.members.filter(x => x.unit === u); return '<div class="tu" data-dept="' + esc(mm[0].dept || '') + '"><b class="mute">' + esc(u || '（未分單位）') + ' <button type="button" class="btn s" data-tuall="1" style="padding:0 6px;font-size:11px">整個單位</button></b>' + mm.map(x => '<label data-k="' + esc((x.name + ' ' + x.emp_id).toLowerCase()) + '"><input type="checkbox" name="tm" value="' + esc(x.emp_id) + '"> ' + esc(x.name) + '</label>').join('') + '</div>'; }).join('') + '</div><div class="mute" id="tsel" style="margin-top:4px"></div>' +
     '<button class="btn p" style="margin-top:10px">送出（每人各一張加班單）</button><p class="note">你是組員的直屬主管時，你這一關會直接算核准；上面還有其他主管要簽的，會照常送簽。每人會各自檢查當天時數、每月上限和重複申請，不符合的會列出來，其他人照常送出。組員會收到 🔔 通知。</p></form><div id="tres"></div></div>' +
     '<div class="card"><h2>組員加班<span class="sp"></span>' + (wait.length ? '<button class="btn s p" id="tcf">依申請時數確認勾選的（' + wait.length + ' 張待確認）</button>' : '') + '</h2>' +
     (T.ots.length ? '<div class="tw"><table><tr><th>' + (wait.length ? '<input type="checkbox" id="tcall">' : '') + '</th><th>同仁</th><th>日期</th><th>類別</th><th>預計</th><th>實際</th><th>處理</th><th>狀態</th><th></th></tr>' +
@@ -1074,10 +1136,18 @@ function otTeamHtml(d) {
 }
 function otTeamBind(m, d) {
   const f = $('#tof'); if (!f) return;
-  const boxes = () => Array.from(f.querySelectorAll('[name=tm]')), cnt = () => { $('#tcnt').textContent = '已選 ' + boxes().filter(b => b.checked).length + ' 人'; };
+  const nm = id => (d.team.members.find(x => x.emp_id === id) || {}).name || id;
+  const boxes = () => Array.from(f.querySelectorAll('[name=tm]')), cnt = () => { const on = boxes().filter(b => b.checked); $('#tcnt').textContent = '已選 ' + on.length + ' 人';
+    $('#tsel').textContent = on.length ? '已選：' + on.map(b => nm(b.value)).join('、') : ''; };   // 切換部門時，已勾的人也看得到，不會不小心多送
   f.onchange = cnt;
-  $('#tq').oninput = e => { const q = e.target.value.trim().toLowerCase(); f.querySelectorAll('.tmem label').forEach(l => { l.style.display = !q || l.dataset.k.includes(q) ? '' : 'none'; });
-    f.querySelectorAll('.tmem .tu').forEach(u => { u.style.display = Array.from(u.querySelectorAll('label')).some(l => l.style.display !== 'none') ? '' : 'none'; }); };
+  let dcur = d.team.members.length > 15 ? deptBar('ot', d.team.members, d.team.myDept).cur : '全部';
+  const flt = () => { const q = $('#tq').value.trim().toLowerCase();
+    f.querySelectorAll('.tmem .tu').forEach(u => { const inD = q || dcur === '全部' || u.dataset.dept === dcur; let any = false;
+      u.querySelectorAll('label').forEach(l => { const ok = inD && (!q || l.dataset.k.includes(q)); l.style.display = ok ? '' : 'none'; if (ok) any = true; }); u.style.display = any ? '' : 'none'; }); };
+  $('#tq').oninput = flt;
+  f.querySelectorAll('[data-dsel]').forEach(bt => bt.onclick = () => { dcur = bt.dataset.dsel; deptSet('ot', dcur); f.querySelectorAll('[data-dsel]').forEach(x => x.classList.toggle('on', x === bt)); flt(); });
+  f.querySelectorAll('[data-tuall]').forEach(bt => bt.onclick = () => { bt.closest('.tu').querySelectorAll('label').forEach(l => { if (l.style.display !== 'none') l.querySelector('input').checked = true; }); cnt(); });
+  flt();
   $('#tall').onclick = () => { boxes().forEach(b => { if (b.closest('label').style.display !== 'none') b.checked = true; }); cnt(); };
   $('#tnone').onclick = () => { boxes().forEach(b => { b.checked = false; }); cnt(); };
   f.start_at__d.onchange = () => { if (!f.end_at__d.value) f.end_at__d.value = f.start_at__d.value; };
